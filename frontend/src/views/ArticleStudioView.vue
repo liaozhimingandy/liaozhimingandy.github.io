@@ -269,13 +269,13 @@ watch(taskCenterVisible, (visible) => {
 async function openTask(t: GenerationTask): Promise<void> {
   if (t.status === 'failed') return
   taskCenterVisible.value = false
-  if (t.status === 'done' && t.article_uuid) {
+  if (t.status === 'done' && t.article_id) {
     clearPolling()
     generating.value = false
     genError.value = ''
     articleError.value = ''
     step.value = 3
-    await loadArticle(t.article_uuid)
+    await loadArticle(t.article_id)
     return
   }
   // queued / running / waiting_approval：查表恢复到对应界面
@@ -283,9 +283,15 @@ async function openTask(t: GenerationTask): Promise<void> {
 }
 
 /* ==================== 话题加载 ==================== */
-/** 视图形态：卡片（默认）/ 列表；按采集源筛选（hot_source） */
+/** 视图形态：卡片（默认）/ 列表（分段控件左右切换，与筛选器同行）；
+ *  按采集源筛选（hot_source） */
 const topicViewMode = ref<'card' | 'list'>('card')
 const sourceFilter = ref('')
+
+/** 分页：每页只展示热度最高的 10 条（后端按 total_score 降序返回，
+ *  这里客户端分页切片即可，避免一屏塞下全部话题） */
+const TOPICS_PAGE_SIZE = 10
+const topicPage = ref(1)
 
 const allSources = computed<string[]>(() => {
   const set = new Set<string>()
@@ -301,8 +307,24 @@ const sourceOptions = computed(() => [
 ])
 
 const filteredTopics = computed<ArticleTopic[]>(() => {
-  if (!sourceFilter.value) return topics.value
-  return topics.value.filter((t) => (t.sources || []).includes(sourceFilter.value))
+  // 兜底按热度降序（后端本就按 total_score 排序，这里保证筛选后仍有序）
+  const list = sourceFilter.value
+    ? topics.value.filter((t) => (t.sources || []).includes(sourceFilter.value))
+    : [...topics.value]
+  return list.sort((a, b) => (b.total_score || 0) - (a.total_score || 0))
+})
+
+/** 当前页话题：热度最高的 10 条/页 */
+const pagedTopics = computed<ArticleTopic[]>(() => {
+  const start = (topicPage.value - 1) * TOPICS_PAGE_SIZE
+  return filteredTopics.value.slice(start, start + TOPICS_PAGE_SIZE)
+})
+
+// 筛选条件变化回到第 1 页；总页数收缩时夹住当前页
+watch(sourceFilter, () => { topicPage.value = 1 })
+watch(() => filteredTopics.value.length, (n) => {
+  const maxPage = Math.max(1, Math.ceil(n / TOPICS_PAGE_SIZE))
+  if (topicPage.value > maxPage) topicPage.value = maxPage
 })
 
 async function loadTopics(): Promise<void> {
@@ -311,6 +333,7 @@ async function loadTopics(): Promise<void> {
   try {
     const res = await listTopics(100)
     topics.value = res.items
+    topicPage.value = 1
     if (!res.items.length) {
       topicsError.value = '暂无可生成的话题，请等待后台采集聚合，或联系管理员手动触发。'
     }
@@ -551,8 +574,8 @@ async function viewTaskArticle(t: GenerationTask): Promise<void> {
   clearPolling()
   generating.value = false
   step.value = 3
-  if (t.article_uuid) {
-    await loadArticle(t.article_uuid)
+  if (t.article_id) {
+    await loadArticle(t.article_id)
   } else {
     articleError.value = '任务已完成但未返回文章标识，请稍后从任务中心重试。'
   }
@@ -726,12 +749,13 @@ async function resumeFromTasks(taskIds: string[]): Promise<void> {
 }
 
 onMounted(async () => {
-  const uuid = route.query.uuid
+  // ?uuid= 直达文章预览（历史外链约定键名保留；值即文章主键 UUIDv7）
+  const articleId = route.query.uuid
   const taskId = route.query.task
   const tasksParam = route.query.tasks
-  if (typeof uuid === 'string' && uuid) {
+  if (typeof articleId === 'string' && articleId) {
     step.value = 3
-    await loadArticle(uuid)
+    await loadArticle(articleId)
     void refreshTaskList()
   } else if (typeof taskId === 'string' && taskId) {
     await resumeFromTask(taskId)
@@ -798,19 +822,31 @@ onUnmounted(() => {
 
       <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
         <h2 class="text-[16px] font-semibold">热点话题</h2>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-nowrap">
+          <!-- 卡片/列表：手写分段控件（TDesign radio-button 部分版本会竖排，
+               改用原生按钮保证左右排列），始终与筛选器同行不换行 -->
+          <div class="view-switch" role="group" aria-label="视图切换">
+            <button
+              type="button"
+              class="view-switch__btn"
+              :class="{ 'view-switch__btn--active': topicViewMode === 'card' }"
+              @click="topicViewMode = 'card'"
+            >卡片</button>
+            <button
+              type="button"
+              class="view-switch__btn"
+              :class="{ 'view-switch__btn--active': topicViewMode === 'list' }"
+              @click="topicViewMode = 'list'"
+            >列表</button>
+          </div>
           <t-select
             v-model="sourceFilter"
             :options="sourceOptions"
             placeholder="按采集源筛选"
             size="small"
-            class="w-44"
+            class="w-36"
             clearable
           />
-          <t-radio-group v-model="topicViewMode" variant="default-filled" size="small">
-            <t-radio-button value="card">卡片</t-radio-button>
-            <t-radio-button value="list">列表</t-radio-button>
-          </t-radio-group>
           <t-button size="small" variant="text" :loading="topicsLoading" @click="loadTopics">
             <template #icon><RefreshIcon /></template>
             刷新
@@ -827,7 +863,7 @@ onUnmounted(() => {
       <!-- 列表视图：一行一个话题，信息密度更高 -->
       <div v-else-if="topicViewMode === 'list'" class="topic-list">
         <button
-          v-for="topic in filteredTopics"
+          v-for="topic in pagedTopics"
           :key="topic.event_id"
           type="button"
           class="topic-row"
@@ -866,7 +902,7 @@ onUnmounted(() => {
 
       <div v-else class="topic-grid">
         <button
-          v-for="topic in filteredTopics"
+          v-for="topic in pagedTopics"
           :key="topic.event_id"
           type="button"
           class="topic-card"
@@ -897,6 +933,21 @@ onUnmounted(() => {
         </button>
       </div>
 
+      <!-- 分页：每页热度最高的 10 条（超过一页才显示） -->
+      <div
+        v-if="filteredTopics.length > TOPICS_PAGE_SIZE"
+        class="flex justify-center mt-3"
+      >
+        <t-pagination
+          v-model="topicPage"
+          size="small"
+          :total="filteredTopics.length"
+          :page-size="TOPICS_PAGE_SIZE"
+          :show-page-size="false"
+          :show-jumper="false"
+        />
+      </div>
+
       <!-- 触发生成阶段的错误（如 503 生成服务未配置）必须留在选题页可见，
            不能依赖 Step 2 的提示——失败时 step 仍是 1，用户会以为「点了没反应」。 -->
       <t-alert v-if="genError" theme="warning" class="mb-4">
@@ -905,7 +956,12 @@ onUnmounted(() => {
 
       <div class="sticky-bar">
         <div class="flex items-center flex-wrap gap-3">
-          <t-checkbox v-model="needReview">生成后需要人工审核</t-checkbox>
+          <!-- need_review 前端传参：勾选=大纲/终审两处人工审核；不勾=全自动
+               生成直到出稿。默认勾选，请求值优先于后端 ARTICLE_HITL_ENABLED -->
+          <t-checkbox v-model="needReview">
+            需要人工审核
+            <span class="text-[12px] text-ink-3">（不勾选则自动通过审核、直接生成终稿）</span>
+          </t-checkbox>
           <span class="text-[13px] text-ink-3">
             {{
               selectedCount
@@ -964,7 +1020,7 @@ onUnmounted(() => {
               重试
             </t-button>
             <t-button
-              v-if="t.status === 'done' && t.article_uuid"
+              v-if="t.status === 'done' && t.article_id"
               size="small"
               variant="outline"
               @click="viewTaskArticle(t)"
@@ -1049,7 +1105,7 @@ onUnmounted(() => {
           <div class="min-w-0">
             <h2 class="text-[18px] font-semibold truncate">{{ articleTitle || '未命名文章' }}</h2>
             <p class="text-[12px] text-ink-3 mt-1">
-              生成于 {{ formatTime(article.create_time) }} · 模型 {{ article.model || '—' }}
+              生成于 {{ formatTime(article.created_at) }} · 模型 {{ article.model || '—' }}
             </p>
           </div>
           <div class="preview-actions">
@@ -1136,6 +1192,48 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* 卡片/列表切换：手写分段控件，不依赖 TDesign 组件（其 radio-button
+   部分版本会无视 direction 竖向堆叠），左右排列由 flex 自身保证；
+   flex:none 禁止在 flex-nowrap 工具栏里被压缩——压缩 + overflow:hidden
+   会把右侧「列表」两个字裁掉 */
+.view-switch {
+  display: inline-flex;
+  flex: none;
+  flex-direction: row;
+  align-items: stretch;
+  white-space: nowrap;
+  border: 1px solid #dcdcdc;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.view-switch__btn {
+  appearance: none;
+  border: none;
+  margin: 0;
+  padding: 4px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  color: #4b5b76;
+  background: transparent;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.view-switch__btn + .view-switch__btn {
+  border-left: 1px solid #dcdcdc;
+}
+
+.view-switch__btn:hover {
+  color: #1a6eeb;
+  background: #f2f7ff;
+}
+
+.view-switch__btn--active {
+  color: #fff;
+  background: #1a6eeb;
+}
 .topic-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));

@@ -39,8 +39,8 @@ export interface GenerationTask {
   status: 'queued' | 'running' | 'waiting_approval' | 'done' | 'failed'
   error: string
   thread_id: string
-  article_id: number
-  article_uuid: string
+  /** 完成后指向文章主键（UUIDv7 字符串）；进行中为空串 */
+  article_id: string
   /** 当前执行到哪一步（工作流节点名，如 generate_draft / review / done） */
   current_step: string
   /** 是否人工审核（重启续跑/重试时后端用这个重建首段输入） */
@@ -55,9 +55,10 @@ export interface GenerationTask {
   review_options: ReviewDecision[]
 }
 
-/** 文章详情（后端 Article 表模型公共视图，字段 exclude_none） */
+/** 文章详情（后端 Article 表模型公共视图，字段 exclude_none）
+ * 主键 id 为 UUIDv7 字符串；时间字段统一 *_at 后缀。 */
 export interface ArticleDetail {
-  id: number
+  id: string
   event_id: number
   event_title: string | null
   outline: string
@@ -74,9 +75,8 @@ export interface ArticleDetail {
   status: string
   is_current: boolean
   thread_id: string | null
-  uuid: string
-  create_time: string
-  update_time: string
+  created_at: string
+  updated_at: string
 }
 
 /** 调度器状态（管理员可见，本页仅展示采集/聚合概况） */
@@ -102,7 +102,7 @@ export function generateArticle(eventId: number, needReview?: boolean): Promise<
   })
 }
 
-/** ③ 查询单个任务状态：done 时带 article_uuid */
+/** ③ 查询单个任务状态：done 时带 article_id（UUIDv7 字符串） */
 export function getTask(taskId: string): Promise<GenerationTask> {
   return request(`/v1/articles/tasks/${encodeURIComponent(taskId)}`)
 }
@@ -133,7 +133,7 @@ export function listTasks(limit = 20): Promise<{ items: GenerationTask[] }> {
 
 /** 文章列表（不含正文大字段） */
 export function listArticles(params: { eventId?: number; limit?: number } = {}): Promise<{
-  items: Array<{ uuid: string; event_id: number; event_title: string | null; status: string; create_time: string }>
+  items: Array<{ id: string; event_id: number; event_title: string | null; status: string; created_at: string }>
   total: number
 }> {
   const q = new URLSearchParams()
@@ -144,8 +144,8 @@ export function listArticles(params: { eventId?: number; limit?: number } = {}):
 }
 
 /** 文章详情：多平台正文、图片、来源都在这里 */
-export function getArticle(uuid: string): Promise<ArticleDetail> {
-  return request(`/v1/articles/${encodeURIComponent(uuid)}`)
+export function getArticle(articleId: string): Promise<ArticleDetail> {
+  return request(`/v1/articles/${encodeURIComponent(articleId)}`)
 }
 
 /** 调度器状态（管理员接口；普通用户调用会得到 403，由调用方吞掉） */

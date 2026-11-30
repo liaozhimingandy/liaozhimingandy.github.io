@@ -25,7 +25,9 @@ const routes = read('src/router/index.ts')
 const api = read('src/services/portal/articleApi.ts')
 const pkg = read('package.json')
 const config = readRepo('backend/app/core/config.py')
-const llmSrc = readRepo('backend/app/article/llm.py')
+const nodesSrc = readRepo('backend/app/article/graph/nodes.py')
+const runtimeSrc = readRepo('backend/app/article/graph/runtime.py')
+const saverSrc = readRepo('backend/app/article/graph/saver.py')
 const routerSrc = readRepo('backend/app/article/router.py')
 const modelsSrc = readRepo('backend/app/article/models.py')
 const serviceSrc = readRepo('backend/app/article/service.py')
@@ -94,9 +96,9 @@ test('人工审核可配置：选题页开关 + 后端配置兜底', () => {
   assert.match(studio, /t-checkbox v-model="needReview"/, '选题页缺少人工审核开关')
   // 后端：配置项 + 审核节点自动通过 + 请求参数优先
   assert.match(config, /ARTICLE_HITL_ENABLED/, '后端缺少人工审核配置项')
-  assert.match(llmSrc, /need_review/, '工作流 state 缺少 need_review 字段')
+  assert.match(nodesSrc, /need_review/, '工作流 state 缺少 need_review 字段')
   assert.match(
-    llmSrc,
+    nodesSrc,
     /if not state\.get\("need_review", True\)/,
     '审核节点未按配置自动通过',
   )
@@ -148,7 +150,7 @@ test('审批提交必须异步返回（同步跑下一段会撞前端 15s 超时
   // 超时被误报「网络错误」，用户以为提交失败实际工作流还在跑。
   assert.match(
     serviceSrc,
-    /asyncio\.create_task\(_run_resume_segment\(\)/,
+    /_spawn_background\(\s*_run_resume_segment\(\)/,
     '审批后的下一段仍在 POST 内同步执行，必然超时',
   )
 })
@@ -178,21 +180,38 @@ test('任务中心：查任务列表 + 步骤文案 + 进行中提醒 + 可跳�
   assert.match(studio, /inProgressTasks/, '选题页缺少进行中任务提醒')
   assert.match(studio, /@click="openTask\(t\)"/, '任务列表项未接线点击跳转')
   assert.match(studio, /resumeFromTask\(t\.task_id\)/, '进行中任务无法跳回进度/审批界面')
-  assert.match(studio, /loadArticle\(t\.article_uuid\)/, '已完成任务无法跳回文章预览')
+  assert.match(studio, /loadArticle\(t\.article_id\)/, '已完成任务无法跳回文章预览')
 })
 
 test('话题列表/卡片双视图 + 按采集源筛选 + 卡片展示来源', () => {
   // 回归背景：话题只有卡片视图且看不出素材来自哪个采集源，用户无法按源筛选。
   assert.match(studio, /topicViewMode/, '缺少卡片/列表视图切换状态')
-  assert.match(studio, /t-radio-button value="card"/, '缺少卡片视图切换')
-  assert.match(studio, /t-radio-button value="list"/, '缺少列表视图切换')
+  // 卡片/列表切换改用手写分段控件（TDesign radio-button 部分版本无视
+  // direction 会竖向堆叠），断言两个按钮 + 激活态类
+  assert.match(studio, /view-switch__btn--active/, '缺少切换按钮激活态样式')
+  assert.match(studio, /topicViewMode = 'card'/, '缺少卡片视图切换')
+  assert.match(studio, /topicViewMode = 'list'/, '缺少列表视图切换')
   assert.match(studio, /sourceFilter/, '缺少按采集源筛选状态')
   assert.match(studio, /sourceOptions/, '筛选下拉未接线')
   assert.match(studio, /filteredTopics/, '筛选未作用到话题列表')
+  assert.match(studio, /TOPICS_PAGE_SIZE/, '话题未按每页 10 条分页')
+  assert.match(studio, /t-pagination[\s\S]*?:total="filteredTopics\.length"/, '话题缺少分页器')
+  assert.match(
+    studio, /v-for="topic in pagedTopics"[\s\S]*?v-for="topic in pagedTopics"/,
+    '卡片/列表两个视图都应渲染分页后的话题',
+  )
+  // 视图切换（卡片/列表）必须与筛选器同一行左右排列，不允许换行堆叠成上下
+  const switchIdx = studio.indexOf('class="view-switch"')
+  const selectIdx = studio.indexOf('<t-select')
+  assert.ok(
+    switchIdx >= 0 && selectIdx > switchIdx,
+    '卡片/列表切换应排在采集源筛选左侧（同一行左右布局）',
+  )
   assert.match(api, /sources:\s*string\[\]/, 'ArticleTopic 缺少采集源字段')
   assert.match(studio, /topic-card__source/, '卡片未展示采集源标签')
-  // 后端契约：话题接口返回采集源（联表 hot_source 去重）
-  assert.match(routerSrc, /sources_by_event/, '后端未联表查询采集源')
+  // 后端契约：话题接口返回采集源（联表 hot_source 去重，查询下沉在 service 层）
+  assert.match(routerSrc, /list_topics_with_sources/, '话题接口未走批量采集源查询')
+  assert.match(serviceSrc, /sources_by_event/, '后端未联表查询采集源')
   assert.match(routerSrc, /sources: list\[str\]/, 'TopicItem 缺少 sources 字段')
 })
 
@@ -203,9 +222,9 @@ test('失败任务可重试：检查点续跑 + 启动自动接续', () => {
   assert.match(studio, /handleRetry/, '前端未接线重试按钮')
   assert.match(routerSrc, /tasks\/\{task_id\}\/retry/, '后端缺少重试路由')
   // 后端：段执行瞬时故障重试，从 checkpoint 续跑而不是从头重来
-  assert.match(llmSrc, /def has_checkpoint/, '缺少检查点存在性探测')
-  assert.match(llmSrc, /def pending_interrupt/, '缺少审核点还原探测')
-  assert.match(llmSrc, /ConnectionPool/, '检查点未用连接池（连接中断无法自动重连）')
+  assert.match(runtimeSrc, /def has_checkpoint/, '缺少检查点存在性探测')
+  assert.match(runtimeSrc, /def pending_interrupt/, '缺少审核点还原探测')
+  assert.match(saverSrc, /ConnectionPool/, '检查点未用连接池（连接中断无法自动重连）')
   assert.match(
     serviceSrc,
     /step_input = None if await _has_checkpoint/,
@@ -215,7 +234,7 @@ test('失败任务可重试：检查点续跑 + 启动自动接续', () => {
   assert.match(serviceSrc, /async def retry_task/, '缺少失败任务重试服务')
   assert.match(
     serviceSrc,
-    /asyncio\.create_task\(\s*run_generation_segment\(row\.task_id/,
+    /_spawn_background\(\s*run_generation_segment\(row\.task_id/,
     '启动恢复未自动接续中断任务（仍标记失败）',
   )
 })
