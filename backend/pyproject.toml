@@ -2,7 +2,6 @@
 name = "backend"
 version = "0.4.0"
 description = "AP backend: static SPA host + zero-knowledge config store + article pipeline"
-readme = "README.md"
 requires-python = ">=3.14"  # uuid.uuid7() 内置于 3.14；调度器 Event.wait 语义亦以 3.14 为准
 dependencies = [
     "fastapi>=0.165.0",
@@ -23,6 +22,12 @@ dependencies = [
 [[tool.uv.index]]
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
+
+# setuptools 显式声明只打包 app：flat-layout 下有 app/sql/logs/standalone
+# 多个顶层目录，官方 langgraph build 的 `pip install -e .` 会因自动发现
+# 报「Multiple top-level packages discovered」而失败。
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [project.optional-dependencies]
 # article 流水线的采集/聚合依赖（uv sync --extra article）。

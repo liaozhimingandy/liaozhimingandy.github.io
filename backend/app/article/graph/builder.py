@@ -28,13 +28,18 @@ from .state import ArticleState
 _GRAPH = None
 
 
-def build_graph(checkpointer=None):
-    """装配并编译工作流图（可显式注入 checkpointer）。
+def assemble_graph() -> StateGraph:
+    """只装配节点与边，返回**未编译**的 StateGraph。
 
     全仓唯一一份边/节点装配：FastAPI、standalone、worker 的生产图走
     get_graph()（惰性单例）；测试或特殊场景需要隔离 checkpointer 时，
     显式传 MemorySaver 等实例复用**同一份装配**——不允许在别处手写
     第二套 StateGraph 装配（由 test_decoupling 的源码扫描守卫）。
+
+    LangGraph Server 官方 CLI（langgraph dev / build / up）也走这里：
+    平台会自动接管持久化并注入自己的 checkpointer，因此工厂必须返回
+    未编译的 StateGraph，不能触发 saver.get_checkpointer()（本地 .env
+    里配的是生产库 DSN，误连会在库上执行 checkpoint 建表）。
     """
     builder = StateGraph(ArticleState)
     for name, fn in (
@@ -49,8 +54,24 @@ def build_graph(checkpointer=None):
         builder.add_node(name, fn)
 
     wire_edges(builder)
-    return builder.compile(checkpointer=checkpointer if checkpointer is not None
-                           else get_checkpointer())
+    return builder
+
+
+def build_graph(checkpointer=None):
+    """装配并编译工作流图（可显式注入 checkpointer）。"""
+    return assemble_graph().compile(
+        checkpointer=checkpointer if checkpointer is not None
+        else get_checkpointer()
+    )
+
+
+def server_graph() -> StateGraph:
+    """LangGraph Server 图工厂（langgraph.json 的 graphs 入口）。
+
+    返回未编译图，由官方 Server 调用 compile() 并注入平台 checkpointer；
+    因此不会读取 .env 里的 AP_PG_* 生产库配置。
+    """
+    return assemble_graph()
 
 
 def get_graph():

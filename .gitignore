@@ -19,6 +19,9 @@ backend/app/article/images/
 # 后端运行日志（ERROR+ 按天轮转，保留 7 天）
 backend/logs/
 
+# LangGraph CLI 本地 dev 状态（checkpoint/thread 持久化，非源码）
+backend/.langgraph_api/
+
 # Log files
 npm-debug.log*
 yarn-debug.log*

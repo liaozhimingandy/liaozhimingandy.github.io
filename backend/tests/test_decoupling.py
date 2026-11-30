@@ -273,6 +273,34 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertEqual(offenders, [],
                          f"以下文件自行装配 StateGraph（第二份 Graph 构建）：{offenders}")
 
+    def test_server_graph_never_touches_checkpointer(self) -> None:
+        """官方 CLI 图工厂不得触发 saver（本地 .env 配的是生产库 DSN）。
+
+        LangGraph Server 会自动接管持久化并注入平台 checkpointer；工厂
+        若调用 get_checkpointer() 会在本地开发时连上生产 Postgres 并建表。
+        """
+        from langgraph.graph import StateGraph
+
+        from app.article.graph import builder
+
+        with mock.patch.object(
+            builder, "get_checkpointer",
+            side_effect=AssertionError("server_graph 不应初始化 checkpointer"),
+        ):
+            graph = builder.server_graph()
+            compiled = graph.compile()
+        self.assertIsInstance(graph, StateGraph)
+        self.assertIsNone(compiled.checkpointer)
+
+    def test_langgraph_json_points_to_safe_factory(self) -> None:
+        """langgraph.json 必须使用 server_graph（未编译、无自定义 checkpointer）。"""
+        import json
+
+        cfg = json.loads((BACKEND_DIR / "langgraph.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["dependencies"], ["."])
+        self.assertIn("server_graph", cfg["graphs"]["article"])
+        self.assertNotIn("get_graph", cfg["graphs"]["article"])
+
 
 class TestLifecycle(unittest.IsolatedAsyncioTestCase):
     """统一生命周期：create_application 初始化顺序与资源释放。"""
