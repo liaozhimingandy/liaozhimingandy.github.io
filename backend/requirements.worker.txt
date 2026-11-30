@@ -1,0 +1,23 @@
+# LangGraph worker 专用依赖（backend/Dockerfile.worker 镜像用）。
+# worker 进程链路：worker -> article.service -> dal/models（SQLModel）+
+# graph（langgraph/langchain-openai/httpx2）+ core（database/config/logger/thread-pool）。
+# 与 API 镜像的差异：不装 Web 层（fastapi/uvicorn）、鉴权（PyJWT）、
+# 采集类（requests/trafilatura）与聚类可选件（jieba/numpy/simhash）——
+# worker 不启动 scheduler，cluster 模块根本不会被 import。
+# 版本与 requirements.txt 严格对齐（同一套 uv.lock 验证过的组合）。
+
+# 统一日志出口（app/core/logger.py）
+loguru==0.8.0
+# 配置单例（.env 自动加载；pydantic-settings 已传递依赖 python-dotenv）
+pydantic-settings==2.16.3
+# 数据层：SQLModel + SQLAlchemy 异步 + SQLite 内存降级 + Postgres 生产库
+sqlmodel==0.0.50
+sqlalchemy[asyncio]==2.1.9
+aiosqlite==0.22.1
+psycopg[binary,pool]==3.3.9
+# 文章生成工作流：LangGraph + OpenAI 兼容网关
+langchain-openai==1.8.5
+langgraph==1.2.24
+langgraph-checkpoint-postgres==3.2.1
+# HTTP 客户端用 httpx2（httpx 后继库，API 兼容；openai SDK 3.x 内部同源依赖）
+httpx2==2.16.2

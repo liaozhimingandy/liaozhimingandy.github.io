@@ -1,0 +1,46 @@
+# LangGraph worker 运行时镜像：只跑 `python -m app.article.worker`（任务表消费者）。
+#
+# 与 backend/Dockerfile（API 镜像）的差异：
+#   - 无 HTTP 端口：worker 不起 uvicorn，不暴露端口、无 /v1/health 探针；
+#     存活监控靠容器进程本身 + 任务表心跳（heartbeat_at 超
+#     ARTICLE_WORKER_STALE_SECONDS 由其他 worker 接管，业务层自愈）。
+#   - 依赖用 requirements.worker.txt 精简子集（无 fastapi/uvicorn/PyJWT/采集类）。
+#   - 不拷 sql/：迁移全部在代码内（core.lifecycle -> article_service.migrate_*），
+#     worker 启动时会自己执行幂等迁移。
+#   - ARTICLE_EXECUTION_MODE=worker 与 API 侧互斥：API 必须同样设成 worker，
+#     只登记/审批任务，不执行生成（否则双重消费）。
+#
+# 基础镜像可覆盖（国内云主机走镜像加速）：
+#   docker build --build-arg PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.14-slim \
+#     -f Dockerfile.worker .
+ARG PYTHON_IMAGE=python:3.14-slim
+FROM ${PYTHON_IMAGE}
+
+# 运行时：非 root 用户，缩小攻击面
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# 仅装 worker 链路依赖（与 requirements.txt 版本严格对齐）
+COPY requirements.worker.txt /app/requirements.worker.txt
+RUN pip install --no-cache-dir -r /app/requirements.worker.txt
+
+# 应用代码（迁移在代码内，无需 sql/ 与 main.py）
+COPY app/ /app/app/
+
+RUN useradd --system --create-home --shell /usr/sbin/nologin graphworker \
+    && chown -R graphworker:graphworker /app
+USER graphworker
+
+# 双保险：镜像默认即 worker 模式（compose/env 可再显式覆盖）
+ENV ARTICLE_EXECUTION_MODE=worker
+
+# 健康检查：worker 没有 HTTP 探针，退化为「进程能完成一次初始化自检」——
+# 验证关键依赖可导入 + 配置可加载（不做真实 DB 连接，避免误杀网络抖动中的实例）
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "from app.article.worker import ArticleWorker; from app.core.config import get_settings; get_settings()" || exit 1
+
+# 常驻消费任务表：轮询 -> CAS 领取 -> 线程池执行图段 -> 段级落库/心跳
+CMD ["python", "-m", "app.article.worker"]

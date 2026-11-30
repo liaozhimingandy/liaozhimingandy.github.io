@@ -75,6 +75,30 @@ class TestNoFastAPIInWorkflowCore(unittest.TestCase):
                          f"无 FastAPI 环境导入工作流失败：\n{proc.stderr[-2000:]}")
         self.assertIn("STANDALONE_IMPORT_OK", proc.stdout)
 
+    def test_import_portal_models_and_worker_without_fastapi(self) -> None:
+        """无 FastAPI 环境：portal.models（建表路径）+ worker 入口必须可导入。
+
+        回归背景：app/portal/__init__.py 曾顶层 import router（FastAPI），
+        导致 LangGraph worker 镜像（不装 fastapi）在 init_tables ->
+        `from ..portal import models` 时直接 ModuleNotFoundError，worker
+        容器无法完成初始化。现在路由经 PEP 562 惰性导出，此测试防回归。
+        """
+        code = (
+            "import sys\n"
+            "sys.modules['fastapi'] = None\n"
+            "sys.modules['starlette'] = None\n"
+            "from app.portal import models\n"
+            "from app.article.worker import ArticleWorker, main\n"
+            "from app.core.config import get_settings\n"
+            "get_settings()\n"
+            "print('PORTAL_WORKER_IMPORT_OK')\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", code], cwd=BACKEND_DIR,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0,
+                         f"无 FastAPI 环境导入 portal.models/worker 失败：\n{proc.stderr[-2000:]}")
+        self.assertIn("PORTAL_WORKER_IMPORT_OK", proc.stdout)
+
     def test_standalone_script_help_runs_without_fastapi(self) -> None:
         """standalone 入口 --help 可独立运行（argparse，不触 DB/LLM）。
 

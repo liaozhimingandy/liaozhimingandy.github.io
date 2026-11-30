@@ -2,12 +2,17 @@
 # AP（Also Apps）后端镜像：构建 + 推送（GHCR 必推，Docker Hub / 阿里云 ACR 可选）
 #
 # 本项目实际情况（与原通用模板不同，改动前务必核对）：
-#   - Dockerfile 在 backend/Dockerfile，构建上下文必须是 ./backend
-#     （COPY requirements.txt / app/ / sql/ 都相对 backend/），不是仓库根。
-#   - 镜像内只有 /app/main.py、/app/sql/、/app/requirements.txt；
+#   - Dockerfile 在 backend/Dockerfile（API：FastAPI + uvicorn）和
+#     backend/Dockerfile.worker（LangGraph worker：python -m app.article.worker，
+#     无 HTTP 端口的常驻任务消费者）；构建上下文必须是 ./backend
+#     （COPY requirements*.txt / app/ 都相对 backend/），不是仓库根。
+#   - 两个镜像用同一个 build/verify job 的 matrix 构建，共享凭据探测结果；
+#     标签策略完全一致（dev/sha-<commit>/latest/APP_VERSION）。
+#   - 镜像内只有 /app/main.py（API）、/app/app/、/app/requirements*.txt；
 #     没有 VERSION 文件、没有 src/、没有前端 dist（前端由 GitHub Pages 托管）。
-#   - 镜像只提供 /v1/* API；容器内是 HTTP :8080，HTTPS 由 api.alsoapp.com
+#   - API 镜像提供 /v1/* API：容器内是 HTTP :8080，HTTPS 由 api.alsoapp.com
 #     反向代理终结 TLS 后再转到容器，不需要把证书塞进镜像。
+#   - worker 镜像不监听端口：verify 用依赖导入冒烟替代 /v1/health 探针。
 #   - 版本号唯一来源是 backend/app/config.py 的 APP_VERSION，不再依赖 VERSION 文件。
 #
 # 触发：
@@ -62,7 +67,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE_NAME: fastapi-ap
+  IMAGE_NAME: fastapi-ap          # API 镜像（matrix 外的默认值，报告用）
+  WORKER_IMAGE_NAME: fastapi-ap-worker
   BACKEND_CONTEXT: ./backend
   BACKEND_DOCKERFILE: ./backend/Dockerfile
   DEFAULT_PLATFORMS: linux/amd64
@@ -215,7 +221,7 @@ jobs:
             if [ -n "${HUB_USER:-}" ] && [ -n "${HUB_PASS:-}" ]; then
               if printf '%s' "${HUB_PASS}" | docker login docker.io -u "${HUB_USER}" --password-stdin >/dev/null 2>&1; then
                 PUSH_HUB="true"
-                echo "::notice title=Docker Hub 可用::将同步推送到 ${HUB_USER}/${IMAGE_NAME}"
+                echo "::notice title=Docker Hub 可用::将同步推送到 ${HUB_USER}/{fastapi-ap,fastapi-ap-worker}"
               else
                 echo "::warning title=Docker Hub 凭据无效::本次跳过 Docker Hub，GHCR 仍会正常推送"
               fi
@@ -245,14 +251,23 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
-  # 2) 构建并推送：一次构建，同时打上各仓库的标签
+  # 2) 构建并推送：一次构建，同时打上各仓库的标签。
+  #    matrix 双目标：API 镜像 + LangGraph worker 镜像（共享 meta 凭据探测）。
   # ---------------------------------------------------------------------------
   build:
-    name: 构建并推送
+    name: 构建并推送 ${{ matrix.target.name }}
     needs: [changes, meta]
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: fastapi-ap
+            dockerfile: Dockerfile
+          - name: fastapi-ap-worker
+            dockerfile: Dockerfile.worker
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -301,6 +316,8 @@ jobs:
           PUSH_HUB: ${{ needs.meta.outputs.push_hub }}
           PUSH_ACR: ${{ needs.meta.outputs.push_acr }}
           OWNER: ${{ github.repository_owner }}
+          # matrix 目标镜像名（fastapi-ap / fastapi-ap-worker）
+          TARGET_NAME: ${{ matrix.target.name }}
           HUB_USER: ${{ secrets.DOCKERHUB_USERNAME || secrets.DOCKER_USERNAME }}
           HUB_REPOSITORY: ${{ vars.DOCKER_REPOSITORY }}
           ACR_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
@@ -308,18 +325,18 @@ jobs:
         run: |
           set -euo pipefail
           OWNER_LC="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
-          GHCR_IMAGE="ghcr.io/${OWNER_LC}/${IMAGE_NAME}"
+          GHCR_IMAGE="ghcr.io/${OWNER_LC}/${TARGET_NAME}"
 
           REPOS=("${GHCR_IMAGE}")
           if [ "${PUSH_HUB}" = "true" ]; then
             if [ -n "${HUB_REPOSITORY:-}" ]; then
               REPOS+=("${HUB_REPOSITORY}")
             else
-              REPOS+=("$(printf '%s' "${HUB_USER}" | tr '[:upper:]' '[:lower:]')/${IMAGE_NAME}")
+              REPOS+=("$(printf '%s' "${HUB_USER}" | tr '[:upper:]' '[:lower:]')/${TARGET_NAME}")
             fi
           fi
           if [ "${PUSH_ACR}" = "true" ]; then
-            REPOS+=("${ACR_REGISTRY}/${ACR_NAMESPACE}/${IMAGE_NAME}")
+            REPOS+=("${ACR_REGISTRY}/${ACR_NAMESPACE}/${TARGET_NAME}")
           fi
 
           TAGS=()
@@ -347,22 +364,23 @@ jobs:
         if: needs.meta.outputs.should_push == 'true'
         uses: docker/build-push-action@v6
         with:
-          # Dockerfile 在 backend/Dockerfile；省略 file 时用默认的
-          # {context}/Dockerfile，避免「file 相对 context 还是相对根」的歧义
+          # Dockerfile 由 matrix.target.dockerfile 指定（Dockerfile / Dockerfile.worker）；
+          # 省略 file 时用默认的 {context}/Dockerfile，这里必须显式传
           context: ${{ env.BACKEND_CONTEXT }}
+          file: ${{ env.BACKEND_CONTEXT }}/${{ matrix.target.dockerfile }}
           push: true
           platforms: ${{ needs.meta.outputs.platforms }}
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             PYTHON_IMAGE=${{ vars.PYTHON_IMAGE || 'python:3.14-slim' }}
           labels: |
-            org.opencontainers.image.title=fastapi-ap
+            org.opencontainers.image.title=${{ matrix.target.name }}
             org.opencontainers.image.description=tools zero-knowledge config API
             org.opencontainers.image.version=${{ needs.meta.outputs.app_version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=fastapi-ap
-          cache-to: type=gha,scope=fastapi-ap,mode=max
+          cache-from: type=gha,scope=${{ matrix.target.name }}
+          cache-to: type=gha,scope=${{ matrix.target.name }},mode=max
           provenance: false
           sbom: false
 
@@ -374,19 +392,30 @@ jobs:
           echo "本地构建标签：${TAG}"
           docker build \
             --build-arg "PYTHON_IMAGE=${{ vars.PYTHON_IMAGE || 'python:3.14-slim' }}" \
-            --file "${BACKEND_DOCKERFILE}" --tag "${TAG}" "${BACKEND_CONTEXT}"
+            --file "${{ env.BACKEND_CONTEXT }}/${{ matrix.target.dockerfile }}" \
+            --tag "${TAG}" "${{ env.BACKEND_CONTEXT }}"
           docker image inspect "${TAG}" >/dev/null
           echo "本地镜像构建成功：${TAG}"
 
   # ---------------------------------------------------------------------------
-  # 3) 真实拉起容器验 /v1/health（镜像内是 memory store，不依赖云数据库）
+  # 3) 真实拉起容器冒烟（按 matrix 分目标）：
+  #    API：文件布局 + /v1/health（镜像内 memory store，不依赖云数据库）；
+  #    worker：无 HTTP 端口，用「依赖导入 + 入口存在」冒烟替代探针。
   # ---------------------------------------------------------------------------
   verify:
-    name: 拉取并冒烟
+    name: 拉取并冒烟 ${{ matrix.target.name }}
     needs: [changes, meta, build]
     if: needs.changes.outputs.backend == 'true' && needs.meta.outputs.should_push == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: fastapi-ap
+            dockerfile: Dockerfile
+          - name: fastapi-ap-worker
+            dockerfile: Dockerfile.worker
     steps:
       - name: 登录 GHCR
         uses: docker/login-action@v3
@@ -395,7 +424,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 校验镜像内容与 /v1 接口
+      - name: 校验镜像内容与 /v1 接口（API）
+        if: matrix.target.name == 'fastapi-ap'
         env:
           OWNER: ${{ github.repository_owner }}
           SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
@@ -405,7 +435,7 @@ jobs:
           # job output。owner 常与 DOCKERHUB_USERNAME 同值，跨 job 传会得到空串，
           # 使 REF 退化成 ":sha-xxx"，docker pull 立即报 invalid reference format。
           OWNER_LC="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
-          REF="ghcr.io/${OWNER_LC}/${IMAGE_NAME}:sha-${SHORT_SHA}"
+          REF="ghcr.io/${OWNER_LC}/${{ matrix.target.name }}:sha-${SHORT_SHA}"
           echo "校验镜像引用：${REF}"
           docker pull "${REF}"
 
@@ -424,6 +454,28 @@ jobs:
           curl -fsS http://127.0.0.1:18080/v1/version
           echo ""
           echo "容器 /v1/health 与 /v1/version 冒烟通过"
+
+      - name: 校验镜像内容与 worker 入口（worker）
+        if: matrix.target.name == 'fastapi-ap-worker'
+        env:
+          OWNER: ${{ github.repository_owner }}
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
+          REF="ghcr.io/${OWNER_LC}/${{ matrix.target.name }}:sha-${SHORT_SHA}"
+          echo "校验镜像引用：${REF}"
+          docker pull "${REF}"
+
+          # 文件布局：worker 链路代码在位，且不含 API 专属文件（证明依赖确实精简）
+          docker run --rm --entrypoint sh "${REF}" -c \
+            'test -f /app/app/article/worker.py && test -f /app/app/article/graph/service.py && test -f /app/requirements.worker.txt && ! test -f /app/main.py'
+          echo "worker 文件布局校验通过（无 main.py，依赖为精简子集）"
+
+          # 冒烟：worker 关键链路可导入（langgraph/langchain/sqlmodel/psycopg 全链路）
+          docker run --rm --entrypoint python "${REF}" -c \
+            "from app.article.worker import ArticleWorker, main; from app.article.graph.service import get_graph_service; from app.core.config import get_settings; get_settings(); print('worker import smoke ok')"
+          echo "worker 依赖导入冒烟通过"
 
   # ---------------------------------------------------------------------------
   # 4) 汇总（含云主机可直接复制的拉取命令）
@@ -450,7 +502,8 @@ jobs:
           set -euo pipefail
           # 同 verify：镜像名现场拼，绝不跨 job 传（含 secret 子串的 output 会被丢弃）
           OWNER_LC="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
-          GHCR_IMAGE="ghcr.io/${OWNER_LC}/${IMAGE_NAME}"
+          API_IMAGE="ghcr.io/${OWNER_LC}/${IMAGE_NAME}"
+          WORKER_IMAGE="ghcr.io/${OWNER_LC}/${WORKER_IMAGE_NAME}"
           {
             echo "## 后端镜像构建报告"
             echo ""
@@ -458,7 +511,8 @@ jobs:
             echo "| --- | --- |"
             echo "| 版本标签 | \`${VERSION}\` |"
             echo "| 应用版本 | \`${APP_VERSION}\` |"
-            echo "| GHCR | \`${GHCR_IMAGE}:sha-${SHORT_SHA}\` |"
+            echo "| API 镜像 | \`${API_IMAGE}:sha-${SHORT_SHA}\` |"
+            echo "| worker 镜像 | \`${WORKER_IMAGE}:sha-${SHORT_SHA}\` |"
             echo "| Docker Hub | ${PUSH_HUB} |"
             echo "| 阿里云 ACR | ${PUSH_ACR} |"
             echo "| 阶段结果 | meta=${R_META} build=${R_BUILD} verify=${R_VERIFY} |"
@@ -466,7 +520,9 @@ jobs:
             echo '```bash'
             echo "# 云主机（HTTPS 反代 api.alsoapp.com → 127.0.0.1:8080）"
             echo "docker login ghcr.io -u <github-user> -p <PAT:read:packages>"
-            echo "docker pull ${GHCR_IMAGE}:sha-${SHORT_SHA}"
+            echo "docker pull ${API_IMAGE}:sha-${SHORT_SHA}"
+            echo "docker pull ${WORKER_IMAGE}:sha-${SHORT_SHA}"
+            echo "# worker 执行模式编排示例见 backend/docker-compose.worker.yml"
             echo '```'
             echo ""
             echo "> 部署建议固定 \`sha-<commit>\` 或具体版本，不要长期依赖 \`latest\`。"

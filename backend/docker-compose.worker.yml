@@ -1,0 +1,81 @@
+# =============================================================================
+# LangGraph worker 容器编排示例：API 与 worker 分容器部署（worker 执行模式）。
+#
+# 架构（与 app/article/worker.py 模块文档一致）：
+#   article_generation_task 表就是队列——
+#     fastapi-ap       只登记任务/落审批决定/失败重试（不执行任何 LangGraph 代码）；
+#     langgraph-worker 常驻轮询任务表，CAS 领取后在 ThreadPoolExecutor 执行图段。
+#
+# 关键约束：
+#   1. 两个服务都必须 ARTICLE_EXECUTION_MODE=worker（互斥模式，不要有 inline API）；
+#   2. 两个服务共用同一份 .env（数据库/LLM 网关/鉴权配置一致）；
+#   3. worker 可横向扩容：CAS 领取保证不重不漏，直接 `docker compose up
+#      --scale langgraph-worker=3` 即可；
+#   4. 心跳是段级粒度：ARTICLE_WORKER_STALE_SECONDS 必须大于单个工作流
+#      节点最长耗时（默认 900s）。
+# =============================================================================
+
+services:
+  fastapi-ap:
+    # API 镜像（backend/Dockerfile 构建，由 build-images.yml 推送）
+    image: ghcr.io/liaozhimingandy/fastapi-ap:latest # 建议固定 sha-<commit> 标签
+    restart: unless-stopped
+    container_name: prod-ap-alsoapp-api-01
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    env_file:
+      - .env
+    environment:
+      CORS_ORIGINS: "https://www.alsoapp.com"
+      APP_ENV: "production"
+      # 关键：API 侧只登记/审批，不执行生成（与 worker 互斥）
+      ARTICLE_EXECUTION_MODE: "worker"
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.fastapi-ap.rule=Host(`api.alsoapp.com`)"
+      - "traefik.http.routers.fastapi-ap.entrypoints=websecure"
+      - "traefik.http.routers.fastapi-ap.tls=true"
+      - "traefik.http.routers.fastapi-ap.service=fastapi-ap"
+      - "traefik.http.services.fastapi-ap.loadbalancer.server.port=8000"
+      - "traefik.http.routers.fastapi-ap.middlewares=compress@file,security-headers@file"
+
+  langgraph-worker:
+    # worker 镜像（backend/Dockerfile.worker 构建，镜像内默认即 worker 模式）
+    image: ghcr.io/liaozhimingandy/fastapi-ap-worker:latest # 建议固定 sha-<commit> 标签
+    restart: unless-stopped
+    container_name: prod-ap-alsoapp-worker-01
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    env_file:
+      - .env
+    environment:
+      APP_ENV: "production"
+      # 与 API 一致：队列消费模式（镜像内已默认，显式写出便于核对）
+      ARTICLE_EXECUTION_MODE: "worker"
+      # 执行并发度 = worker 线程池线程数（并行执行的图段数）
+      ARTICLE_WORKER_CONCURRENCY: "2"
+      # 任务表轮询间隔（秒）
+      ARTICLE_WORKER_POLL_INTERVAL: "3"
+      # 心跳失联阈值（秒），必须大于单节点最长耗时
+      ARTICLE_WORKER_STALE_SECONDS: "900"
+      # 生成模型与网关（如 .env 已有可去掉）
+      # LLM_BASE_URL: "https://llm.alsoapp.com/v1"
+      # LLM_API_KEY: "..."
+    # 无端口暴露：worker 不监听任何 socket，只连数据库
+    networks:
+      - proxy
+    # 停机宽限：给在跑的图段时间收尾；超时后的段由心跳超时被其他 worker 接管
+    stop_grace_period: 60s
+    # 日志轮转，防止长期常驻日志撑爆磁盘
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  proxy:
+    external: true
