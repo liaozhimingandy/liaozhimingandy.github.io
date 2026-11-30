@@ -293,13 +293,19 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIsNone(compiled.checkpointer)
 
     def test_langgraph_json_points_to_safe_factory(self) -> None:
-        """langgraph.json 必须使用 server_graph（未编译、无自定义 checkpointer）。"""
+        """langgraph/ 目录内配置必须用 server_graph，且相对路径指回 backend。"""
         import json
 
-        cfg = json.loads((BACKEND_DIR / "langgraph.json").read_text(encoding="utf-8"))
-        self.assertEqual(cfg["dependencies"], ["."])
+        cfg_path = BACKEND_DIR / "langgraph" / "langgraph.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        # 配置独立成目录后，基准目录从 backend/ 变为 backend/langgraph/，
+        # 这两项必须回指上级，否则 dev 找不到 app 包 / .env。
+        self.assertEqual(cfg["dependencies"], [".."])
+        self.assertEqual(cfg["env"], "../.env")
         self.assertIn("server_graph", cfg["graphs"]["article"])
         self.assertNotIn("get_graph", cfg["graphs"]["article"])
+        # 文档随配置同目录，避免两处维护
+        self.assertTrue((BACKEND_DIR / "langgraph" / "README.md").is_file())
 
     def test_dockerignore_excludes_runtime_artifacts(self) -> None:
         """采集图片/日志/dev 状态不得进入镜像（曾使镜像凭空多 543MB）。"""

@@ -8,26 +8,39 @@
 | **官方 LangGraph Server（本文）** | `langgraph dev` / `langgraph build` | 用官方 CLI 本地调试图、在 Studio 里可视化审核、构建标准 Agent Server 镜像 |
 
 官方 Server 自带 threads / runs / checkpoints / assistants API 与 Studio UI；
-本项目的 `article` 图已在 `langgraph.json` 中注册，可直接用 CLI 跑。
+本项目的 `article` 图已在 `langgraph/langgraph.json` 中注册，可直接用 CLI 跑。
+
+所有 LangGraph 专属文件集中在 `backend/langgraph/`：
+
+```
+backend/langgraph/
+├── langgraph.json   # 官方 CLI 配置（唯一配置源）
+└── README.md        # 本文：安装 / 开发 / 构建 / 边界
+```
+
+> 配置不在 `backend/` 根目录，因此**所有 CLI 命令都要显式带 `-c langgraph/langgraph.json`**
+> （`validate` / `build` / `up` / `dockerfile` 用 `-c`，`dev` 用 `--config`）。
+> 路径基准是配置文件所在目录，所以配置里的 `..` 指向 `backend/`。
 
 ## 1. 配置
 
-`backend/langgraph.json`：
+`backend/langgraph/langgraph.json`：
 
 ```json
 {
   "python_version": "3.14",
-  "dependencies": ["."],
+  "dependencies": [".."],
   "graphs": {
     "article": "app.article.graph.builder:server_graph"
   },
-  "env": ".env"
+  "env": "../.env"
 }
 ```
 
 - `python_version: "3.14"`：CLI 默认基础镜像是 `langchain/langgraph-api:3.11`，而本项目依赖
   Python 3.14 内置的 `uuid.uuid7()`；显式指定后 CLI 改用官方 `langchain/langgraph-api:3.14`。
-- `dependencies: ["."]`：安装当前 `pyproject.toml` 项目（图节点依赖 LLM/SQLAlchemy 等）。
+- `dependencies: [".."]`：从本目录向上一级安装 `backend/pyproject.toml` 项目（图节点依赖
+  LLM/SQLAlchemy 等）。CLI 会把 `backend/` 作为额外构建上下文 `COPY --from=backend`。
   对应地，`pyproject.toml` 里用 `[tool.setuptools.packages.find] include = ["app*"]`
   显式声明只打包 `app`——否则 flat-layout 下 `app/sql/logs/standalone` 多个顶层目录
   会让 `pip install -e .` 报「Multiple top-level packages discovered」。
@@ -35,12 +48,13 @@
   - 工厂返回**未编译**的 `StateGraph`，由平台调用 `compile()` 并注入自己的 checkpointer；
   - 生产 `get_graph()` 会调用 `saver.get_checkpointer()`，本地 `.env` 里配的是生产 Postgres DSN，
     误用会在本地开发时连上生产库并执行 checkpoint 建表。**已被守卫测试锁定**。
-- `env: ".env"`：加载 LLM 网关配置（Python 的 `.env` 不进 Git；构建镜像时 `.dockerignore`
+- `env: "../.env"`：加载 LLM 网关配置（Python 的 `.env` 不进 Git；构建镜像时 `backend/.dockerignore`
   会排除它，部署时通过环境变量注入即可）。
 
 > 图路径用**包模块路径**（`app.article.graph.builder:...`），不要用文件路径
-> `./app/article/graph/builder.py:...`——后者会被 CLI 当作独立模块加载，
-> 节点里的相对导入（`from .edges import ...`）会报 `attempted relative import with no known parent package`。
+> `../app/article/graph/builder.py:...`——后者会被 CLI 当作独立模块加载，
+> 节点里的相对导入（`from .edges import ...`）会报 `attempted relative import with no known parent package`；
+> 且文件路径相对本目录解析，迁移配置后更容易写错。
 
 ## 2. 安装 CLI（一次）
 
@@ -60,7 +74,7 @@ uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/si
 校验：
 
 ```bash
-./.venv/Scripts/langgraph.exe validate     # 应输出 valid, 1 graph found
+./.venv/Scripts/langgraph.exe validate -c langgraph/langgraph.json   # valid, 1 graph found
 ./.venv/Scripts/langgraph.exe --version
 ```
 
@@ -68,7 +82,7 @@ uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/si
 
 ```bash
 cd backend
-./.venv/Scripts/langgraph.exe dev --no-browser --allow-blocking
+./.venv/Scripts/langgraph.exe dev --config langgraph/langgraph.json --no-browser --allow-blocking
 ```
 
 - API：`http://127.0.0.1:2024`（默认端口）
@@ -117,11 +131,11 @@ curl -s -X POST "http://127.0.0.1:2024/threads/$THREAD/runs/wait" \
 
 ```bash
 cd backend
-./.venv/Scripts/langgraph.exe build -t article-agent:dev
+./.venv/Scripts/langgraph.exe build -c langgraph/langgraph.json -t article-agent:dev
 ```
 
 CLI 会按官方基础镜像（`langchain/langgraph-api:3.14`）生成 Dockerfile、安装 `dependencies`、
-拷贝 `langgraph.json` 和代码，最终产出标准 Agent Server 镜像；
+拷贝 `langgraph/langgraph.json` 和代码，最终产出标准 Agent Server 镜像；
 产物可用 `langgraph up --image article-agent:dev` 启动。
 
 提醒：
@@ -134,12 +148,12 @@ CLI 会按官方基础镜像（`langchain/langgraph-api:3.14`）生成 Dockerfil
   运行容器时通过环境变量注入 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`。
 - 若 `langgraph build` 卡在拉取基础镜像，可先 `docker pull langchain/langgraph-api:latest` 或
   使用 `--no-pull` 配合本地已有基础镜像。
-- 安全提示：可在 `langgraph.json` 顶层加 `"image_distro": "wolfi"` 改用 Wolfi 基础镜像。
+- 安全提示：可在 `langgraph/langgraph.json` 顶层加 `"image_distro": "wolfi"` 改用 Wolfi 基础镜像。
 
 类生产本地验证（可选，需要 Docker + LangSmith API key，生产需要 license）：
 
 ```bash
-./.venv/Scripts/langgraph.exe up --wait --port 8123
+./.venv/Scripts/langgraph.exe up -c langgraph/langgraph.json --wait --port 8123
 ```
 
 ## 5. 已知边界

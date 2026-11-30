@@ -191,8 +191,9 @@ graph 包无 DB Session｜线程池仅两处创建｜连接不导入建｜池参
 ## 13. 已知偏差与遗留风险
 
 1. **节点为同步实现**（上文 §3 说明，受 LLM SDK 同步通道限制）。
-2. **未加 langgraph.json**：不用 LangGraph CLI/Server，module 级导出与
-   惰性编译冲突，评估后放弃。
+2. **LangGraph Server 为独立运行方式**：`langgraph/langgraph.json` 用未编译
+   工厂 `server_graph()` 接入官方 CLI（与生产 `get_graph()` 的 checkpointer 隔离），
+   详见 `langgraph/README.md`；生产业务链路仍走 FastAPI + worker。
 3. **response_model 未全端点覆盖**：portal/configs 已用，article 返回裸 dict
    ——建议后续统一，改动面大未并入本轮。
 4. **心跳为段级粒度**：单节点超 900s 会被误判失联接管，部署时按最长节点调

@@ -1,8 +1,8 @@
 {
   "python_version": "3.14",
-  "dependencies": ["."],
+  "dependencies": [".."],
   "graphs": {
     "article": "app.article.graph.builder:server_graph"
   },
-  "env": ".env"
+  "env": "../.env"
 }
