@@ -1,5 +1,8 @@
 """graph 调试/编排 REST API（SSE 流式 + 状态/快照/图结构）。
 
+位于 article 层（app/article/graph_router.py，请求契约见 graph_schemas.py），
+graph/ 包只保留图相关实现（装配/节点/运行时/checkpointer），不放 Web 层。
+
 与文章业务接口（/v1/articles/*，任务语义在 service 层）解耦：
     - /graph/stream        SSE 流式执行（stream_mode="updates"），
                            事件：node_update / finish / error
@@ -27,12 +30,11 @@ from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlmodel.ext.asyncio.session import AsyncSession
 
-from ...core.database import get_session
-from ...portal.router import _api_error, require_principal
-from . import builder, runner, saver
-from .schemas import (
+from ..api_common import api_error as _api_error, require_principal
+from ..auth import Principal
+from .graph import builder, saver
+from .graph_schemas import (
     GraphCheckpointsResponse,
     GraphCheckpointItem,
     GraphStateRequest,
@@ -81,7 +83,7 @@ def _snapshot_public(snapshot) -> dict[str, Any]:
 @router.post("/graph/stream", tags=["graph"])
 async def graph_stream(
     body: GraphStreamRequest,
-    principal: Any = Depends(require_principal),
+    principal: Principal = Depends(require_principal),
 ) -> StreamingResponse:
     """SSE 流式执行工作流（stream_mode="updates"）。
 
@@ -159,10 +161,13 @@ async def graph_stream(
     )
 
 
+# 注意：get_state/update_state/checkpointer.list 是同步 LangGraph API，
+# 路由用同步 def（FastAPI 自动放线程池），避免阻塞事件循环拖慢 SSE 流；
+# graph_stream 保持 async——同步生成器 _gen 由 Starlette 在线程池迭代。
 @router.post("/graph/state", tags=["graph"])
-async def graph_state(
+def graph_state(
     body: GraphStateRequest,
-    principal: Any = Depends(require_principal),
+    principal: Principal = Depends(require_principal),
 ) -> dict[str, Any]:
     """读取指定 thread（可选 checkpoint）的状态：values / next / tasks。"""
     config: dict = {"configurable": {"thread_id": body.thread_id}}
@@ -180,9 +185,9 @@ async def graph_state(
 
 
 @router.post("/graph/update-state", tags=["graph"])
-async def graph_update_state(
+def graph_update_state(
     body: GraphUpdateStateRequest,
-    principal: Any = Depends(require_principal),
+    principal: Principal = Depends(require_principal),
 ) -> dict[str, Any]:
     """人工审核专用：直接修改 state 字段（大纲 pass/reject、修改意见等）。
 
@@ -206,11 +211,10 @@ async def graph_update_state(
 
 
 @router.get("/graph/checkpoints", tags=["graph"])
-async def graph_checkpoints(
+def graph_checkpoints(
     thread_id: str = Query(min_length=1),
     limit: int = Query(default=100, ge=1, le=500),
-    session: AsyncSession = Depends(get_session),
-    principal: Any = Depends(require_principal),
+    principal: Principal = Depends(require_principal),
 ) -> dict[str, Any]:
     """列出某 thread 的全部快照（新的在前），供前端 xyflow 画布回放。"""
     items: list[GraphCheckpointItem] = []
@@ -241,8 +245,8 @@ async def graph_checkpoints(
 
 
 @router.get("/graph/graph-schema", tags=["graph"])
-async def graph_schema(
-    principal: Any = Depends(require_principal),
+def graph_schema(
+    principal: Principal = Depends(require_principal),
 ) -> dict[str, Any]:
     """返回工作流 DAG 结构（graph.get_graph().to_json()），前端渲染流程图。"""
     try:

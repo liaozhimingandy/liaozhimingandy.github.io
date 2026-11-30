@@ -16,6 +16,7 @@ from ...core.logger import logger
 
 import json
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import and_, delete, or_
 from sqlalchemy.exc import IntegrityError
@@ -382,9 +383,9 @@ class RelDAO(BaseDAO[ArticleEventNewsRel]):
 
 # 列表接口需要返回的字段（不含 outline/draft 等正文大字段）
 _ARTICLE_BRIEF_COLUMNS = (
-    Article.id, Article.uuid, Article.event_id, Article.event_title,
+    Article.id, Article.event_id, Article.event_title,
     Article.images, Article.source_urls, Article.model, Article.status,
-    Article.is_current, Article.thread_id, Article.create_time, Article.update_time,
+    Article.is_current, Article.thread_id, Article.created_at, Article.updated_at,
 )
 
 
@@ -401,7 +402,7 @@ class TaskDAO(BaseDAO[ArticleGenerationTask]):
 
     async def create_task(self, task_id: str, event_id: int, event_title: str,
                           created_at: str, thread_id: str = "",
-                          article_uuid: str = "",
+                          article_id: str = "",
                           need_review: bool = True) -> ArticleGenerationTask:
         """登记一个 queued 任务；flush 回填主键，commit 由上层负责。"""
         task = ArticleGenerationTask(
@@ -410,7 +411,7 @@ class TaskDAO(BaseDAO[ArticleGenerationTask]):
             event_title=event_title,
             status="queued",
             thread_id=thread_id,
-            article_uuid=article_uuid,
+            article_id=article_id,
             need_review=bool(need_review),
             created_at=created_at,
         )
@@ -468,6 +469,18 @@ class TaskDAO(BaseDAO[ArticleGenerationTask]):
         )
         result = await self._execute(stmt, "in_progress_for_event")
         return result.first()
+
+    async def in_progress_event_ids(self, event_ids: list[int]) -> set[int]:
+        """批量：有进行中任务的事件 id 集合（话题列表一次查齐，避免 N+1）。"""
+        ids = sorted({int(i) for i in (event_ids or []) if int(i or 0) > 0})
+        if not ids:
+            return set()
+        stmt = select(ArticleGenerationTask.event_id).where(
+            ArticleGenerationTask.event_id.in_(ids),
+            ArticleGenerationTask.status.in_(_IN_PROGRESS_STATUSES),
+        )
+        result = await self._execute(stmt, "in_progress_event_ids")
+        return {int(row[0]) for row in result.all()}
 
     async def list_stale(self) -> list[ArticleGenerationTask]:
         """进程重启遗留的 running/queued 任务（无后台协程接管，需标记失败）。"""
@@ -542,18 +555,20 @@ class TaskDAO(BaseDAO[ArticleGenerationTask]):
 class ArticleDAO(BaseDAO[Article]):
     model = Article
 
-    async def save_new_version(self, data: dict) -> int:
+    async def save_new_version(self, data: dict) -> str:
         """保存生成结果（同 event 旧版本置为非当前）；返回新文章 id。
 
-        事务边界：两个写操作在同一会话，由上层统一 commit。
+        data 可携带预生成的 id（UUIDv7 字符串，任务登记时生成）；缺省时
+        由模型 default_factory 自动生成。事务边界：两个写操作在同一会话，
+        由上层统一 commit。
         """
         if not isinstance(data, dict):
-            return 0
+            return ""
         try:
             event_id = int(data.get("event_id"))
         except (TypeError, ValueError):
             _log("save_new_version 缺少合法 event_id，忽略")
-            return 0
+            return ""
 
         await self.exec_write(
             Article.__table__.update()
@@ -561,7 +576,15 @@ class ArticleDAO(BaseDAO[Article]):
             .values(is_current=False),
             "save_new_version.deprecate",
         )
+        pk = None
+        raw_id = str(data.get("id") or "").strip()
+        if raw_id:
+            try:
+                pk = UUID(raw_id)
+            except ValueError:
+                pk = None  # 形状非法则回退自动生成
         article = Article(
+            id=pk,
             event_id=event_id,
             event_title=str(data.get("event_title") or "").strip() or None,
             outline=str(data.get("outline") or ""),
@@ -575,11 +598,10 @@ class ArticleDAO(BaseDAO[Article]):
             model=str(data.get("model") or ""),
             status=str(data.get("status") or "drafted"),
             thread_id=str(data.get("thread_id") or "") or None,
-            uuid=str(data.get("uuid") or "").strip(),
         )
         await self.create(article)
         _log(f"article 保存成功：id={article.id}, event={event_id}")
-        return int(article.id or 0)
+        return str(article.id)
 
     async def list_articles(self, event_id: int | None = None, limit: int = 20,
                             include_history: bool = False) -> list[Article]:
@@ -596,11 +618,16 @@ class ArticleDAO(BaseDAO[Article]):
         rows = (await self._execute(stmt, "list_articles")).all()
         return [Article(**dict(row._mapping)) for row in rows]
 
-    async def get_by_uuid(self, article_uuid: str) -> Article | None:
-        raw = str(article_uuid or "").strip()
+    async def get_by_id(self, article_id: str) -> Article | None:
+        """按主键查文章（主键为 UUIDv7，接受字符串形式）。"""
+        raw = str(article_id or "").strip()
         if not raw:
             return None
+        try:
+            pk = UUID(raw)
+        except ValueError:
+            return None  # 非 UUID 形状的主键直接判不存在
         result = await self._execute(
-            select(Article).where(Article.uuid == raw).limit(1), "get_by_uuid",
+            select(Article).where(Article.id == pk).limit(1), "get_by_id",
         )
         return result.first()

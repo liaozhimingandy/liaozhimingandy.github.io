@@ -19,6 +19,7 @@ from collections import Counter
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..core import session_scope
+from ..core.thread_pool import run_blocking
 from .dal import EventDAO, NewsDAO, RelDAO, TopicDAO
 from .models import ArticleEvent
 from .utils import normalize_news_url
@@ -133,35 +134,6 @@ def _hamming(left: int, right: int) -> int:
     return ((int(left) & _MASK64) ^ (int(right) & _MASK64)).bit_count()
 
 
-def _encode(text: str):
-    if np is None:
-        return None
-    model = _get_model()
-    if model is None:
-        return None
-    try:
-        vector = model.encode(text, convert_to_numpy=True, normalize_embeddings=True)
-    except TypeError:
-        # 旧版 sentence-transformers 不支持 normalize_embeddings 参数
-        try:
-            vector = model.encode(text, convert_to_numpy=True)
-        except Exception as exc:
-            logger.info(f"[cluster] 向量编码失败：{type(exc).__name__}: {exc}")
-            return None
-    except Exception as exc:
-        logger.info(f"[cluster] 向量编码失败：{type(exc).__name__}: {exc}")
-        return None
-    try:
-        array = np.asarray(vector, dtype=float).reshape(-1)
-        norm = float(np.linalg.norm(array))
-        if norm > 0:
-            array = array / norm
-        return array
-    except Exception as exc:
-        logger.info(f"[cluster] 向量格式化失败：{type(exc).__name__}: {exc}")
-        return None
-
-
 def _load_embedding(raw):
     if np is None or raw is None:
         return None
@@ -185,30 +157,94 @@ def _cosine(left, right) -> float:
     return float(np.dot(left, right) / norm)
 
 
-async def _event_similarity(dao: EventDAO, event: ArticleEvent, topic_title: str):
-    """计算 topic 与 event 的余弦相似度；缺向量时生成并回写 event_embedding。"""
-    vector = _load_embedding(event.event_embedding)
-    if vector is None:
-        if event.event_embedding:
+def _simhash_values(titles: list[str]) -> list[int]:
+    """批量 SimHash（纯 CPU 密集，必须经 run_blocking 在线程池调用）。"""
+    return [_simhash_value(title) for title in titles]
+
+
+def _encode_many(texts: list[str]) -> list:
+    """批量向量编码（纯 CPU + 本地模型推理，必须经 run_blocking 在线程池调用）。
+
+    首次调用会加载 SentenceTransformer 模型（秒级到几十秒）——这类调用
+    直接跑在事件循环上会把所有 HTTP 请求卡住，前端 15s fetch 超时即
+    报"网络请求失败"。单条编码失败对应位置返回 None。
+    """
+    model = _get_model()
+    if np is None or model is None:
+        return [None] * len(texts)
+    indexed = [(i, t) for i, t in enumerate(texts) if str(t or "").strip()]
+    out: list = [None] * len(texts)
+    if not indexed:
+        return out
+    inputs = [t for _, t in indexed]
+    try:
+        vectors = model.encode(inputs, convert_to_numpy=True, normalize_embeddings=True)
+    except TypeError:
+        # 旧版 sentence-transformers 不支持 normalize_embeddings 参数
+        try:
+            vectors = model.encode(inputs, convert_to_numpy=True)
+        except Exception as exc:
+            logger.info(f"[cluster] 批量向量编码失败：{type(exc).__name__}: {exc}")
+            return out
+    except Exception as exc:
+        logger.info(f"[cluster] 批量向量编码失败：{type(exc).__name__}: {exc}")
+        return out
+    for (i, _), vector in zip(indexed, vectors):
+        try:
+            array = np.asarray(vector, dtype=float).reshape(-1)
+            norm = float(np.linalg.norm(array))
+            if norm > 0:
+                array = array / norm
+            out[i] = array
+        except Exception:
+            out[i] = None
+    return out
+
+
+def _cosine_pair(event_vector, topic_vector):
+    """两条向量的余弦相似度（纯内存运算，微秒级，事件循环内可直接跑）。"""
+    if event_vector is None or topic_vector is None:
+        return None
+    try:
+        return _cosine(event_vector, topic_vector)
+    except Exception as exc:
+        logger.info(f"[cluster] 余弦相似度计算失败：{type(exc).__name__}: {exc}")
+        return None
+
+
+async def _ensure_event_vectors(dao: EventDAO, events: list[ArticleEvent]) -> dict:
+    """补齐缺失的 event 向量并回写 DB；返回 {event_id: 向量}。
+
+    向量编码（含首次模型加载）经 run_blocking 在线程池执行；
+    缺向量的事件先批量编码再一次回写，回写失败仅记日志、匹配降级为 SimHash。
+    """
+    vectors: dict[int, object] = {}
+    missing: list[ArticleEvent] = []
+    bases: list[str] = []
+    for event in events:
+        vector = _load_embedding(event.event_embedding)
+        if vector is None and event.event_embedding:
             logger.info(f"[cluster] event#{event.id} 向量解析失败，尝试重建")
-        base = str(event.event_summary or event.event_title or "").strip()
-        if not base:
-            logger.info(f"[cluster] event#{event.id} 无标题/摘要，无法生成向量")
-            return None
-        vector = _encode(base)
+        vectors[int(event.id or 0)] = vector
+        if vector is None:
+            base = str(event.event_summary or event.event_title or "").strip()
+            if not base:
+                logger.info(f"[cluster] event#{event.id} 无标题/摘要，无法生成向量")
+            else:
+                missing.append(event)
+                bases.append(base)
+    if not missing:
+        return vectors
+    computed = await run_blocking(_encode_many, bases)
+    for event, vector in zip(missing, computed):
         if vector is None:
             logger.info(f"[cluster] event#{event.id} 向量生成失败，降级只用 SimHash")
-            return None
-        if await dao.update_embedding(int(event.id or 0), vector.tolist()):
-            event.event_embedding = vector.tolist()
-        else:
+            continue
+        vectors[int(event.id or 0)] = vector
+        event.event_embedding = vector.tolist()
+        if not await dao.update_embedding(int(event.id or 0), vector.tolist()):
             logger.info(f"[cluster] event#{event.id} 向量回写失败")
-
-    topic_vector = _encode(topic_title)
-    if topic_vector is None:
-        logger.info(f"[cluster] topic 向量生成失败，降级只用 SimHash：{topic_title}")
-        return None
-    return _cosine(vector, topic_vector)
+    return vectors
 
 
 def _log_compare(topic_title: str, event: ArticleEvent, dist: int, cosine, result: str):
@@ -262,13 +298,18 @@ def _build_event_summary(rows, old_summary="") -> str:
 
 
 async def _recompute_all_event_simhash(dao: EventDAO, events: list[ArticleEvent]) -> int:
-    """按当前解释器可用的 SimHash 实现重算全部 event，避免跨环境哈希不一致。"""
+    """按当前解释器可用的 SimHash 实现重算全部 event，避免跨环境哈希不一致。
+
+    哈希计算是纯 CPU 密集，经 run_blocking 在线程池执行——直接跑在
+    事件循环上会卡住所有 HTTP 请求（前端 15s 超时报"网络错误"）。
+    """
+    titles = [str(event.event_title or "") for event in events]
+    values = await run_blocking(_simhash_values, titles)
     pairs = []
-    for event in events:
-        value = str(_simhash_value(event.event_title or ""))
-        if str(event.simhash or "") != value:
-            pairs.append((int(event.id or 0), value))
-            event.simhash = value
+    for event, value in zip(events, values):
+        if str(event.simhash or "") != str(value):
+            pairs.append((int(event.id or 0), str(value)))
+            event.simhash = str(value)
     changed = await dao.update_simhashes(pairs)
     logger.info(f"[cluster] event simhash 重算：{changed}/{len(events)} 条更新")
     return changed
@@ -363,7 +404,17 @@ async def cluster_new_topics() -> None:
             logger.info("[cluster] 单次聚类完成")
             return
 
-        for topic in topics:
+        # CPU 密集计算（SimHash/向量编码）先批量预放进线程池，主循环里
+        # 只做内存比较与异步 DB 写——此前 _simhash_value/_encode 直接跑在
+        # 事件循环上（首次还要加载向量模型，几十秒），聚合一轮就把所有
+        # HTTP 请求卡死，前端 15s 超时批量报"网络请求失败"。
+        topic_hashes = await run_blocking(
+            _simhash_values, [str(topic.title or "") for topic in topics])
+        topic_vectors = await run_blocking(
+            _encode_many, [str(topic.title or "") for topic in topics])
+        event_vectors = await _ensure_event_vectors(events_dao, events)
+
+        for topic, topic_hash, topic_vector in zip(topics, topic_hashes, topic_vectors):
             topic_id = int(topic.id or 0)
             title = str(topic.title or "").strip()
             if not title:
@@ -371,7 +422,6 @@ async def cluster_new_topics() -> None:
             hot_score = int(topic.hot_score or 0)
 
             try:
-                topic_hash = _simhash_value(title)
                 matched_event = None
                 matched_dist = None
                 matched_cosine = None
@@ -393,7 +443,8 @@ async def cluster_new_topics() -> None:
                         _log_compare(title, event, dist, None, "海明距离过大，跳过")
                         continue
 
-                    cosine = await _event_similarity(events_dao, event, title)
+                    cosine = _cosine_pair(
+                        event_vectors.get(int(event.id or 0)), topic_vector)
                     if cosine is None:
                         _log_compare(title, event, dist, None, "向量不可用，跳过")
                         continue
@@ -416,13 +467,13 @@ async def cluster_new_topics() -> None:
                         f"event#{matched_event.id}（海明={matched_dist}，{cos_text}）"
                     )
                 else:
-                    topic_vector = _encode(title)
                     embedding = topic_vector.tolist() if topic_vector is not None else None
 
                     new_event = await events_dao.create_for_topic(
                         topic_id, title, hot_score, str(topic_hash), embedding,
                     )
                     events.append(new_event)
+                    event_vectors[int(new_event.id or 0)] = topic_vector
                     logger.info(
                         f"[cluster] 新建 event#{new_event.id}《{title}》"
                         f" <- topic#{topic_id}，simhash={topic_hash}"

@@ -21,7 +21,7 @@ service/tests/CLI 的既有 import 路径不破坏）。迁移映射：
         -> graph/runner.py
     graph 调试/编排接口（SSE stream、state、update-state、checkpoints、
         graph-schema）
-        -> graph/router.py（main.py 挂载）
+        -> graph_router.py（article 层，main.py 挂载）
 
 业务逻辑零改动：节点函数、提示词、解析逻辑逐行原样迁移，生成行为一致。
 """
@@ -34,6 +34,7 @@ from .graph.config import (  # noqa: F401  兼容旧引用：llm.LLM_MODEL 等
     unsafe_http_client,
 )
 from .graph.builder import get_graph  # noqa: F401
+from .graph.edges import route_outline  # noqa: F401  路由已拆到 edges
 from .graph.nodes import (  # noqa: F401  兼容旧引用与测试 patch 点
     auto_check,
     generate_draft,
@@ -42,9 +43,8 @@ from .graph.nodes import (  # noqa: F401  兼容旧引用与测试 patch 点
     human_final_review,
     human_review_outline,
     re_generate_outline,
-    route_outline,
 )
-from .graph.runner import (  # noqa: F401
+from .graph.runtime import (  # noqa: F401
     has_checkpoint,
     initial_state_from_material,
     pending_interrupt,
@@ -56,7 +56,7 @@ from .graph.runner import (  # noqa: F401
 
 def main(argv=None) -> int:
     """CLI 入口：python -m app.article.llm --event-id 2 --auto-approve（委托 runner）。"""
-    from .graph.runner import cli
+    from .graph.runner import cli  # noqa: F401  CLI 入口
 
     return cli(argv)
 

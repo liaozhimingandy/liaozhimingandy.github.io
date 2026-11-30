@@ -34,9 +34,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query
 
-from ..auth import AuthProvider, Principal, UnauthorizedError
+from ..api_common import (  # noqa: F401  公共依赖（历史调用点经本模块再导出）
+    _api_error,
+    get_auth_provider,
+    optional_principal,
+    require_admin,
+    require_principal,
+)
+from ..auth import Principal
 from ..core.database import get_session
 from .models import PortalError
 from .service import PortalService
@@ -46,48 +53,11 @@ router = APIRouter()
 
 
 # --------------------------------------------------------------------------- # 依赖与公共辅助
-def _api_error(status: int, code: str, message: str, **extra: Any) -> HTTPException:
-    detail: dict[str, Any] = {"error": code, "message": message}
-    detail.update(extra)
-    return HTTPException(status_code=status, detail=detail)
+# _api_error / 鉴权依赖已提升到 app/api_common.py（portal 与 article 共用），
+# 这里再导出保持既有导入路径（from .router import _api_error, ...）可用。
 
 
-def get_auth_provider(request: Request) -> AuthProvider:
-    """鉴权 provider（runtime.wire 在 lifespan 装配到 app.state）。"""
-    return request.app.state.auth_provider
-
-
-def optional_principal(request: Request) -> Principal | None:
-    """可选身份：公开接口允许匿名，带合法令牌时拿到 sub 用于私有应用过滤。"""
-    provider: AuthProvider = request.app.state.auth_provider
-    headers = {k: v for k, v in request.headers.items()}
-    try:
-        return provider.authenticate(headers=headers)
-    except UnauthorizedError:
-        return None
-
-
-def require_principal(request: Request) -> Principal:
-    """强制身份：用户态接口必须登录。"""
-    provider: AuthProvider = request.app.state.auth_provider
-    headers = {k: v for k, v in request.headers.items()}
-    try:
-        return provider.authenticate(headers=headers)
-    except UnauthorizedError as exc:
-        raise _api_error(401, exc.code, str(exc)) from None
-
-
-def require_admin(principal: Principal = Depends(require_principal)) -> Principal:
-    """管理员校验：白名单为空时 fail-closed，绝不裸奔。"""
-    from ..core.config import get_settings
-
-    admins = get_settings().portal_admin_sub_set
-    if not admins or principal.sub not in admins:
-        raise _api_error(403, "FORBIDDEN", "需要管理员权限")
-    return principal
-
-
-async def get_portal_service(
+def get_portal_service(
     session: AsyncSession = Depends(get_session),
 ) -> PortalService:
     """DI 链：请求级会话 -> 门户服务对象。"""

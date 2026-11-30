@@ -12,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# 仅装生产依赖（httpx 等测试依赖不进镜像）
+# 仅装生产依赖（dev/langchain 调试扩展不进镜像）
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 

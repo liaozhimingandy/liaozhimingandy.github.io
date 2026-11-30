@@ -15,13 +15,12 @@
     py -3.13 -m app.article.pipeline --stage cluster   # 只聚合
 """
 
-from ..core.logger import logger
-
 import argparse
 import asyncio
 import time
 
 from ..core import database
+from ..core.logger import logger
 from . import cluster, collector
 
 STAGE_COLLECT = "collect"

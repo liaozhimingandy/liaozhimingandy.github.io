@@ -76,15 +76,15 @@ class TestGraphService(unittest.TestCase):
 
     def test_delegates_to_runner(self) -> None:
         svc = GraphService()
-        with mock.patch("app.article.graph.runner.run_graph_step",
+        with mock.patch("app.article.graph.runtime.run_graph_step",
                         return_value={"status": "done"}) as p_step, \
-             mock.patch("app.article.graph.runner.has_checkpoint",
+             mock.patch("app.article.graph.runtime.has_checkpoint",
                         return_value=True), \
-             mock.patch("app.article.graph.runner.pending_interrupt",
+             mock.patch("app.article.graph.runtime.pending_interrupt",
                         return_value={"stage": "outline"}), \
-             mock.patch("app.article.graph.runner.resume_command",
+             mock.patch("app.article.graph.runtime.resume_command",
                         return_value="CMD") as p_cmd, \
-             mock.patch("app.article.graph.runner.initial_state_from_material",
+             mock.patch("app.article.graph.runtime.initial_state_from_material",
                         return_value={"event_title": "x"}) as p_init:
             self.assertEqual(svc.run_step({"a": 1}, "t1"), {"status": "done"})
             p_step.assert_called_once_with({"a": 1}, "t1")
@@ -183,10 +183,10 @@ class TestPlanTask(unittest.IsolatedAsyncioTestCase):
 
     async def test_decision_consumed_as_resume(self) -> None:
         task_id = await self._seed(decision="pass")
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=True), \
-             mock.patch("app.article.graph.runner.pending_interrupt",
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=True), \
+             mock.patch("app.article.graph.runtime.pending_interrupt",
                         return_value={"stage": "outline"}), \
-             mock.patch("app.article.graph.runner.resume_command",
+             mock.patch("app.article.graph.runtime.resume_command",
                         return_value="RESUME-CMD") as p_cmd:
             action, payload = await self.w._plan_task(task_id)
         self.assertEqual(action, "resume")
@@ -196,8 +196,8 @@ class TestPlanTask(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_decision_cleared_then_continue(self) -> None:
         task_id = await self._seed(decision="pass")
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=True), \
-             mock.patch("app.article.graph.runner.pending_interrupt",
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=True), \
+             mock.patch("app.article.graph.runtime.pending_interrupt",
                         return_value=None):
             action, payload = await self.w._plan_task(task_id)
         self.assertEqual(action, "continue")
@@ -207,8 +207,8 @@ class TestPlanTask(unittest.IsolatedAsyncioTestCase):
 
     async def test_interrupt_without_decision_restores_review(self) -> None:
         task_id = await self._seed(thread_id="t-rev")
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=True), \
-             mock.patch("app.article.graph.runner.pending_interrupt",
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=True), \
+             mock.patch("app.article.graph.runtime.pending_interrupt",
                         return_value={"stage": "final", "title": "终审"}):
             action, payload = await self.w._plan_task(task_id)
         self.assertEqual(action, "review")
@@ -217,7 +217,7 @@ class TestPlanTask(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_checkpoint_plans_fresh_initial_state(self) -> None:
         task_id = await self._seed(thread_id="t-fresh2", need_review=False)
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=False):
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=False):
             action, payload = await self.w._plan_task(task_id)
         self.assertEqual(action, "fresh")
         self.assertEqual(payload["event_title"], "worker 测试事件")
@@ -225,7 +225,7 @@ class TestPlanTask(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_material_fails(self) -> None:
         task = await service._register_task(99999, "无素材", thread_id="t-none")
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=False):
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=False):
             action, payload = await self.w._plan_task(task.task_id)
         self.assertEqual(action, "fail")
         self.assertIn("素材", str(payload))
@@ -247,9 +247,9 @@ class TestWorkerRunClaimed(unittest.IsolatedAsyncioTestCase):
     async def test_fresh_task_runs_to_waiting_approval(self) -> None:
         event_id = await _aseed_material_event()
         task = await service._register_task(event_id, "标题", thread_id="t-e2e")
-        with mock.patch("app.article.graph.runner.run_graph_step",
+        with mock.patch("app.article.graph.runtime.run_graph_step",
                         return_value=_paused_result()) as p_step, \
-             mock.patch("app.article.graph.runner.has_checkpoint",
+             mock.patch("app.article.graph.runtime.has_checkpoint",
                         return_value=False):
             await self.w._run_claimed(task.task_id, "queued")
 
@@ -276,10 +276,10 @@ class TestWorkerRunClaimed(unittest.IsolatedAsyncioTestCase):
             seen.append((task_id, step_input, kwargs))
             return service.TASK_STATUS_RUNNING
 
-        with mock.patch("app.article.graph.runner.pending_interrupt",
+        with mock.patch("app.article.graph.runtime.pending_interrupt",
                         return_value={"stage": "outline"}), \
-             mock.patch("app.article.graph.runner.has_checkpoint", return_value=True), \
-             mock.patch("app.article.graph.runner.resume_command",
+             mock.patch("app.article.graph.runtime.has_checkpoint", return_value=True), \
+             mock.patch("app.article.graph.runtime.resume_command",
                         return_value="RESUME-CMD"), \
              mock.patch.object(service, "run_generation_segment",
                                side_effect=_fake_segment):
@@ -295,7 +295,7 @@ class TestWorkerRunClaimed(unittest.IsolatedAsyncioTestCase):
 
     async def test_fail_action_marks_task_failed(self) -> None:
         task = await service._register_task(99999, "无素材", thread_id="t-fail")
-        with mock.patch("app.article.graph.runner.has_checkpoint", return_value=False):
+        with mock.patch("app.article.graph.runtime.has_checkpoint", return_value=False):
             await self.w._run_claimed(task.task_id, "queued")
         snap = await service._get_task_snapshot(task.task_id)
         self.assertEqual(snap.status, "failed")
@@ -396,7 +396,7 @@ class TestSegmentExecutor(unittest.IsolatedAsyncioTestCase):
 
     async def test_segment_runs_in_pool_and_reports_heartbeat(self) -> None:
         task = await service._register_task(1, "标题", thread_id="t-hb")
-        ctx = {"thread_id": "t-hb", "material": mock.Mock(), "article_uuid": "u"}
+        ctx = {"thread_id": "t-hb", "material": mock.Mock(), "article_id": "u"}
         threads: list = []
 
         def _fake_step(step_input, thread_id):
@@ -406,7 +406,7 @@ class TestSegmentExecutor(unittest.IsolatedAsyncioTestCase):
 
         with mock.patch.object(service, "_load_run_ctx",
                                new=mock.AsyncMock(return_value=ctx)), \
-             mock.patch("app.article.graph.runner.run_graph_step",
+             mock.patch("app.article.graph.runtime.run_graph_step",
                         side_effect=_fake_step):
             status = await service.run_generation_segment(
                 task.task_id, {"x": 1}, executor=self.pool, serialize=False)
@@ -420,10 +420,10 @@ class TestSegmentExecutor(unittest.IsolatedAsyncioTestCase):
     async def test_default_path_unserialized_uses_global_lock(self) -> None:
         """inline 默认调用（不传参数）仍走全局串行锁 + 默认线程，行为不变。"""
         task = await service._register_task(1, "标题", thread_id="t-inline")
-        ctx = {"thread_id": "t-inline", "material": mock.Mock(), "article_uuid": "u"}
+        ctx = {"thread_id": "t-inline", "material": mock.Mock(), "article_id": "u"}
         with mock.patch.object(service, "_load_run_ctx",
                                new=mock.AsyncMock(return_value=ctx)), \
-             mock.patch("app.article.graph.runner.run_graph_step",
+             mock.patch("app.article.graph.runtime.run_graph_step",
                         return_value=_paused_result()):
             status = await service.run_generation_segment(task.task_id, {"x": 1})
         self.assertEqual(status, service.TASK_STATUS_WAITING_APPROVAL)
@@ -431,3 +431,64 @@ class TestSegmentExecutor(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- #
+# 任务取消语义
+# --------------------------------------------------------------------------- #
+
+class TestCancelTask(unittest.IsolatedAsyncioTestCase):
+
+    def setUp(self) -> None:
+        _use_memory_db()
+        self.addCleanup(_dispose_memory_db)
+        self.addCleanup(lambda: asyncio.run(_aclear_tasks()))
+
+    async def test_cancel_queued_and_waiting(self) -> None:
+        task = await service._register_task(1, "标题", thread_id="t-c1")
+        snap = await service.cancel_task(task.task_id)
+        self.assertEqual(snap.status, service.TASK_STATUS_CANCELLED)
+        self.assertTrue(snap.finished_at)
+        # waiting_approval 也可取消，且清除待消费的审批决定
+        task2 = await service._register_task(1, "标题", thread_id="t-c2")
+        await service._update_task(task2.task_id, status="waiting_approval",
+                                   review_decision="pass")
+        snap2 = await service.cancel_task(task2.task_id)
+        self.assertEqual(snap2.status, service.TASK_STATUS_CANCELLED)
+        self.assertEqual(snap2.review_decision, "")
+
+    async def test_cancel_running_and_done_rejected(self) -> None:
+        task = await service._register_task(1, "标题", thread_id="t-c3")
+        await service._update_task(task.task_id, status="running")
+        with self.assertRaises(RuntimeError):
+            await service.cancel_task(task.task_id)
+        await service._update_task(task.task_id, status="done")
+        with self.assertRaises(RuntimeError):
+            await service.cancel_task(task.task_id)
+
+    async def test_cancel_is_idempotent(self) -> None:
+        task = await service._register_task(1, "标题", thread_id="t-c4")
+        first = await service.cancel_task(task.task_id)
+        again = await service.cancel_task(task.task_id)
+        self.assertEqual(first.status, again.status)
+
+    async def test_cancelled_not_claimable_and_free_event(self) -> None:
+        task = await service._register_task(1, "标题", thread_id="t-c5")
+        await service.cancel_task(task.task_id)
+        async with database.session_scope() as session:
+            rows = await TaskDAO(session).list_claimable(worker._iso_minus(900))
+            self.assertNotIn(task.task_id, {r.task_id for r in rows})
+        # cancelled 不占 event：同 event 可重新生成
+        self.assertFalse(await service.task_in_progress(1))
+
+    async def test_finalize_done_skips_when_already_done(self) -> None:
+        """崩溃恢复重入护栏：任务已 done 时跳过重复落库（不产生重复文章版本）。"""
+        task = await service._register_task(1, "标题", thread_id="t-c6")
+        await service._update_task(task.task_id, status="done")
+        ctx = {"thread_id": "t-c6", "material": mock.Mock(), "article_id": "u",
+               "final_state": {"final_article": "x"}}
+        with mock.patch("app.article.service.ArticleService.save_generation_result",
+                        new=mock.AsyncMock()) as p_save:
+            status = await service._finalize_done(task.task_id, ctx)
+        self.assertEqual(status, service.TASK_STATUS_DONE)
+        p_save.assert_not_awaited()

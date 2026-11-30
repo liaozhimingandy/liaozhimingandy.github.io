@@ -94,3 +94,34 @@ def _open_sqlite(path: str):
         path,
         check_same_thread=False,
     )
+
+
+def close_checkpointer() -> None:
+    """关闭并复位 checkpointer（统一生命周期退出时调用；幂等）。
+
+    责任划分（对应官方 lifecycle 思想）：连接的创建在 get_checkpointer()
+    （惰性、进程内单例），关闭统一在 core.lifecycle.create_application()
+    的退出阶段。关闭后单例复位——同一进程内再次 get_checkpointer() 会
+    重新建池（测试/热重载友好）。
+    """
+    global _CHECKPOINTER
+    cp = _CHECKPOINTER
+    _CHECKPOINTER = None
+    if cp is None:
+        return
+    # PostgresSaver：关闭 psycopg_pool；SqliteSaver：关闭 sqlite3 连接；
+    # MemorySaver：无可释放资源
+    pool = getattr(cp, "pool", None)
+    if pool is not None:
+        try:
+            pool.close()
+            logger.info("[saver] 检查点 Postgres 连接池已关闭")
+        except Exception as exc:
+            logger.warning(f"[saver] Postgres 连接池关闭异常：{type(exc).__name__}: {exc}")
+    conn = getattr(cp, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+            logger.info("[saver] 检查点 SQLite 连接已关闭")
+        except Exception as exc:
+            logger.warning(f"[saver] SQLite 连接关闭异常：{type(exc).__name__}: {exc}")

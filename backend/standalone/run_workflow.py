@@ -52,39 +52,38 @@ async def _list_topics() -> int:
 
 
 async def _run(event_id: int, auto_approve: bool) -> int:
-    """独立执行工作流：初始化 -> 组素材 -> GraphService.run -> 落库。"""
-    from app.core import database
-    from app.article import service as article_service
+    """独立执行工作流：统一生命周期 -> 组素材 -> GraphService.run -> 落库。"""
+    from app.core.lifecycle import create_application
     from app.article.service import ArticleService
 
-    # ---- 依赖初始化（独立模式的 lifespan 等价物：建库/补列，进程退出即释放） ----
-    await database.init_db()
-    await article_service.migrate_task_columns()
-    await article_service.migrate_time_columns()
+    # ---- 依赖初始化（与 FastAPI/worker 同一套生命周期：建库/迁移/图预热，
+    #      退出时统一释放 checkpointer 连接池与数据库引擎） ----
+    async with create_application():
+        # ---- 组素材（与 FastAPI 模式同一 service 层） ----
+        from app.core import database
 
-    # ---- 组素材（与 FastAPI 模式同一 service 层） ----
-    async with database.session_scope() as session:
-        material = await ArticleService(session).get_material(event_id)
-    if material is None:
-        print(f"❌ 事件不存在：event={event_id}（用 --list 查看可选话题）")
-        return 1
+        async with database.session_scope() as session:
+            material = await ArticleService(session).get_material(event_id)
+        if material is None:
+            print(f"❌ 事件不存在：event={event_id}（用 --list 查看可选话题）")
+            return 1
 
-    # ---- 执行（统一走 GraphService，与 FastAPI/worker 完全同一份图） ----
-    svc = get_graph_service()
-    thread_id = f"event_{event_id}_{uuid7()}"
-    print(f"▶ 开始生成：event={event_id}《{material.event_title}》")
-    print(f"  thread_id={thread_id}  model={LLM_MODEL}  auto_approve={auto_approve}")
-    state = svc.run(material.model_dump(), thread_id, auto_approve=auto_approve)
-    if not state:
-        print("❌ 生成失败（详见 logs/ 错误日志）")
-        return 1
+        # ---- 执行（统一走 GraphService，与 FastAPI/worker 完全同一份图） ----
+        svc = get_graph_service()
+        thread_id = f"event_{event_id}_{uuid7()}"
+        print(f"▶ 开始生成：event={event_id}《{material.event_title}》")
+        print(f"  thread_id={thread_id}  model={LLM_MODEL}  auto_approve={auto_approve}")
+        state = svc.run(material.model_dump(), thread_id, auto_approve=auto_approve)
+        if not state:
+            print("❌ 生成失败（详见 logs/ 错误日志）")
+            return 1
 
-    # ---- 结果处理：落库（与 FastAPI 模式同一持久化语义） ----
-    async with database.session_scope() as session:
-        article_id = await ArticleService(session).save_generation_result(
-            material, thread_id, article_uuid=str(uuid7()),
-            state=state, model_name=LLM_MODEL,
-        )
+        # ---- 结果处理：落库（与 FastAPI 模式同一持久化语义） ----
+        async with database.session_scope() as session:
+            article_id = await ArticleService(session).save_generation_result(
+                material, thread_id, article_id=str(uuid7()),
+                state=state, model_name=LLM_MODEL,
+            )
 
     print("\n===== 🎉 生成完成 =====")
     print(f"article_id={article_id}  status="

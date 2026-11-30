@@ -24,15 +24,15 @@ from pydantic import BaseModel, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from .. import config
-from ..auth import Principal
-from ..core.database import get_session
-from ..portal.router import (
+from ..api_common import (
     _api_error,
     optional_principal,
     require_admin,
     require_principal,
 )
-from . import scheduler, service
+from ..auth import Principal
+from ..core.database import get_session
+from . import caching, scheduler, service
 from .models import Article, ArticleEvent, GenerationTask
 from .service import ArticleService
 
@@ -73,8 +73,14 @@ class TopicItem(BaseModel):
 
 async def _topic_item(
     event: ArticleEvent, sources: list[str] | None = None,
+    generating: bool = False,
 ) -> TopicItem:
-    """ArticleEvent 表模型 -> 话题公共视图（generating 需查任务表）。"""
+    """ArticleEvent 表模型 -> 话题公共视图。
+
+    generating 由调用方批量传入（service.in_progress_event_ids 一次查齐），
+    本函数不再逐条查任务表——话题列表 50 条就是 50 次独立会话查询的
+    N+1 是此前接口慢的主因之一。
+    """
     return TopicItem(
         event_id=int(event.id or 0),
         event_title=event.event_title,
@@ -83,7 +89,7 @@ async def _topic_item(
         status=event.status,
         source_urls=[str(u) for u in (event.source_urls or [])],
         images=[dict(i) for i in (event.images or []) if isinstance(i, dict)],
-        generating=await service.task_in_progress(int(event.id or 0)),
+        generating=generating,
         sources=list(sources or []),
     )
 
@@ -108,24 +114,38 @@ async def list_topics(
     svc: ArticleService = Depends(get_article_service),
     principal: Principal | None = Depends(optional_principal),
 ) -> dict[str, Any]:
-    """可选话题：已聚合、已有新闻素材的 pending 事件，按热度排序。"""
+    """可选话题：已聚合、已有新闻素材的 pending 事件，按热度排序。
+
+    性能：话题本体 + 采集源变化很少（只在采集/聚合后变化），走进程内
+    TTL 缓存（caching.topics，写路径主动失效）；generating 是实时状态，
+    不进缓存——每请求用一次批量查询（in_progress_event_ids）算出进行中
+    集合后回填，替代此前逐条查任务表的 N+1。
+    """
+    caching.refresh_ttls()
+
+    async def _load_topics() -> list[dict[str, Any]]:
+        data = await svc.list_topics_with_sources(limit=limit)
+        sources = data["sources"]
+        items = [
+            (await _topic_item(event, sources.get(int(event.id or 0)))).model_dump()
+            for event in data["items"]
+        ]
+        return items
+
     try:
-        items = await svc.list_topics(limit=limit)
+        cached_items = await caching.topics.get_or_set(f"limit={limit}", _load_topics)
     except Exception as exc:
         raise _api_error(503, "ARTICLE_DB_ERROR", f"话题加载失败：{exc}") from None
-    # 采集源一次批量查齐（联表），避免逐话题查库
+
+    # generating 实时回填：一次批量查询替代 N 次逐条查询
     try:
-        sources = await svc.news.sources_by_event(
-            [int(e.id or 0) for e in items])
+        busy_ids = await service.in_progress_event_ids(
+            [item["event_id"] for item in cached_items])
     except Exception:
-        sources = {}
-    return {
-        "items": [
-            (await _topic_item(event, sources.get(int(event.id or 0)))).model_dump()
-            for event in items
-        ],
-        "total": len(items),
-    }
+        busy_ids = set()  # 状态查询失败降级为"全部空闲"，不影响列表本身
+    items = [{**item, "generating": item["event_id"] in busy_ids}
+             for item in cached_items]
+    return {"items": items, "total": len(items)}
 
 
 # --------------------------------------------------------------------------- #
@@ -148,7 +168,16 @@ async def generate_article(
         task = await service.generate_for_event(body.event_id, body.need_review)
     except LookupError as exc:
         raise _api_error(404, "EVENT_NOT_FOUND", str(exc)) from None
+    except service.GeneratorUnavailableError as exc:
+        raise _api_error(503, "GENERATOR_UNAVAILABLE", exc.reason) from None
+    except service.EventBusyError as exc:
+        raise _api_error(
+            409, "EVENT_GENERATING",
+            "该话题已有生成任务进行中",
+            extra={"task_id": exc.task_id},
+        ) from None
     except RuntimeError as exc:
+        # 兼容带前缀消息的普通 RuntimeError（测试桩/历史调用方）
         message = str(exc)
         if message.startswith("generator_unavailable"):
             raise _api_error(503, "GENERATOR_UNAVAILABLE",
@@ -222,12 +251,33 @@ async def retry_task(
         task = await service.retry_task(task_id)
     except LookupError as exc:
         raise _api_error(404, "TASK_NOT_FOUND", str(exc)) from None
+    except service.EventBusyError:
+        raise _api_error(409, "EVENT_GENERATING",
+                         "该话题已有任务进行中") from None
     except RuntimeError as exc:
         message = str(exc)
         if message.startswith("event_busy:"):
             raise _api_error(409, "EVENT_GENERATING",
                              "该话题已有任务进行中") from None
         raise _api_error(409, "TASK_NOT_RETRYABLE", message) from None
+    return _task_public(task)
+
+
+@router.post("/v1/articles/tasks/{task_id}/cancel", tags=["article"])
+async def cancel_task(
+    task_id: str,
+    principal: Principal = Depends(require_principal),
+) -> dict[str, Any]:
+    """取消任务：queued/waiting_approval/failed 可取消；running 需等当前段结束。
+
+    cancelled 为终态，worker 不再领取；同 event 可重新发起新任务。
+    """
+    try:
+        task = await service.cancel_task(task_id)
+    except LookupError as exc:
+        raise _api_error(404, "TASK_NOT_FOUND", str(exc)) from None
+    except RuntimeError as exc:
+        raise _api_error(409, "TASK_NOT_CANCELLABLE", str(exc)) from None
     return _task_public(task)
 
 
@@ -242,9 +292,20 @@ async def list_articles(
     svc: ArticleService = Depends(get_article_service),
     principal: Principal | None = Depends(optional_principal),
 ) -> dict[str, Any]:
-    """文章列表（不含正文大字段）；event_id 过滤，默认只看当前版本。"""
-    items = await svc.list_articles(event_id=event_id, limit=limit)
-    return {"items": [_article_public(a) for a in items], "total": len(items)}
+    """文章列表（不含正文大字段）；event_id 过滤，默认只看当前版本。
+
+    性能：列表变化少（只在生成落库时新增/更新），走 caching.articles
+    TTL 缓存；save_generation_result 落库后主动失效，TTL 只作兜底。
+    """
+    caching.refresh_ttls()
+
+    async def _load_articles() -> list[dict[str, Any]]:
+        rows = await svc.list_articles(event_id=event_id, limit=limit)
+        return [_article_public(a) for a in rows]
+
+    items = await caching.articles.get_or_set(
+        f"{event_id or 0}:{limit}", _load_articles)
+    return {"items": items, "total": len(items)}
 
 
 # --------------------------------------------------------------------------- #
@@ -293,16 +354,16 @@ async def generator_status(admin: Principal = Depends(require_admin)) -> dict[st
     }
 
 
-# 注意：/{article_uuid} 详情路由必须放在所有字面量路由之后，
-# 否则 /v1/articles/scheduler、/v1/articles/generator 会被它抢先匹配成 uuid。
-@router.get("/v1/articles/{article_uuid}", tags=["article"])
+# 注意：/{article_id} 详情路由必须放在所有字面量路由之后，
+# 否则 /v1/articles/scheduler、/v1/articles/generator 会被它抢先匹配成 id。
+@router.get("/v1/articles/{article_id}", tags=["article"])
 async def get_article(
-    article_uuid: str,
+    article_id: str,
     svc: ArticleService = Depends(get_article_service),
     principal: Principal | None = Depends(optional_principal),
 ) -> dict[str, Any]:
     """文章详情：定稿、大纲、多平台版本、质检报告全量字段。"""
-    article = await svc.get_article(article_uuid)
+    article = await svc.get_article(article_id)
     if article is None:
         raise _api_error(404, "ARTICLE_NOT_FOUND", "文章不存在")
     return _article_public(article)

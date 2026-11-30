@@ -10,8 +10,9 @@
        跨进程的全局串行需外部队列（Celery）——见 runner.py 尾部注释。
 """
 
-from langgraph.graph import END, StateGraph
+from langgraph.graph import StateGraph
 
+from .edges import wire_edges
 from .nodes import (
     auto_check,
     generate_draft,
@@ -20,7 +21,6 @@ from .nodes import (
     human_final_review,
     human_review_outline,
     re_generate_outline,
-    route_outline,
 )
 from .saver import get_checkpointer
 from .state import ArticleState
@@ -28,8 +28,14 @@ from .state import ArticleState
 _GRAPH = None
 
 
-def _build_graph():
-    """组装并编译工作流图（7 节点 + 2 个 HITL interrupt 断点）。"""
+def build_graph(checkpointer=None):
+    """装配并编译工作流图（可显式注入 checkpointer）。
+
+    全仓唯一一份边/节点装配：FastAPI、standalone、worker 的生产图走
+    get_graph()（惰性单例）；测试或特殊场景需要隔离 checkpointer 时，
+    显式传 MemorySaver 等实例复用**同一份装配**——不允许在别处手写
+    第二套 StateGraph 装配（由 test_decoupling 的源码扫描守卫）。
+    """
     builder = StateGraph(ArticleState)
     for name, fn in (
         ("generate_outline", generate_outline),
@@ -42,27 +48,17 @@ def _build_graph():
     ):
         builder.add_node(name, fn)
 
-    builder.set_entry_point("generate_outline")
-    builder.add_edge("generate_outline", "human_review_outline")
-    builder.add_conditional_edges("human_review_outline", route_outline, {
-        "generate_draft": "generate_draft",
-        # 修复：此前误映射到 generate_outline，人工修改意见从未被真正使用
-        "re_generate_outline": "re_generate_outline",
-        END: END,
-    })
-    # re_generate_outline 必须显式回到人工审核，否则节点执行后无出边、流程直接结束
-    builder.add_edge("re_generate_outline", "human_review_outline")
-    builder.add_edge("generate_draft", "generate_multi_platform")
-    builder.add_edge("generate_multi_platform", "auto_check")
-    builder.add_edge("auto_check", "human_final_review")
-    # 终审 pass/reject 都结束；reject 的稿件会以 review 状态落库
-    builder.add_edge("human_final_review", END)
-    return builder.compile(checkpointer=get_checkpointer())
+    wire_edges(builder)
+    return builder.compile(checkpointer=checkpointer if checkpointer is not None
+                           else get_checkpointer())
 
 
 def get_graph():
-    """编译后的工作流图单例：同一进程只 compile 一次（首次调用时缓存）。"""
+    """编译后的工作流图单例：同一进程只 compile 一次（首次调用时缓存）。
+
+    生产图使用默认 checkpointer（Postgres/SQLite/Memory 按 saver.py 优先级）。
+    """
     global _GRAPH
     if _GRAPH is None:
-        _GRAPH = _build_graph()
+        _GRAPH = build_graph()
     return _GRAPH

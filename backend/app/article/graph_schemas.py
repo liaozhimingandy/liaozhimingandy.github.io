@@ -1,4 +1,4 @@
-"""graph 调试/编排接口的请求契约（Pydantic）。
+"""graph 调试/编排接口的请求契约（Pydantic），位于 article 层（graph_schemas.py）。
 
 这些接口面向前端 xyflow 画布与工作流调试，与文章业务接口
 （/v1/articles/*，契约在 router.py 内联定义）解耦。

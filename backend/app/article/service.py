@@ -18,7 +18,7 @@
         ThreadPoolExecutor 里执行。两模式共用同一张任务表与同一套
         状态机，前端无感知。
 
-    运行上下文（素材 / thread_id / article_uuid）不存内存：每段开始时凭
+    运行上下文（素材 / thread_id / article_id）不存内存：每段开始时凭
     event_id 重读素材、从任务表读检查点标识。进程重启后任务仍在，
     waiting_approval 的任务凭 thread_id 从 LangGraph checkpointer 续跑。
 
@@ -32,19 +32,21 @@
 
 
 from __future__ import annotations
-from ..core.logger import logger
 
 import asyncio
 import contextlib
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+from uuid import uuid7
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from uuid import uuid7
-
+from ..core import session_scope
 from ..core.config import get_settings
-from .dal import ArticleDAO, EventDAO, NewsDAO, RelDAO, TaskDAO, TopicDAO
+from ..core.logger import logger
+from ..core.thread_pool import run_blocking
+from . import caching
+from .dal import ArticleDAO, EventDAO, NewsDAO, TaskDAO
 from .models import (
     Article, ArticleEvent, ArticleGenerationTask, EventMaterial, GenerationTask,
 )
@@ -58,6 +60,18 @@ from .models import (
 # 跨实例全局串行需外部队列（当前 LLM 网关本身限速，单实例串行已足够）。
 _GENERATION_LOCK = asyncio.Lock()
 
+# 后台段任务强引用集：事件循环只持弱引用，create_task 返回值不保存的
+# Task 可能在执行中途被垃圾回收（Python 官方文档明确警告）——对数分钟级
+# 的 LLM 生成段是真实风险。done/cancelled 后经回调自动移除。
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
+
+def _spawn_background(coro, name: str) -> None:
+    """创建后台任务并持有强引用（官方推荐的防 GC 模式）。"""
+    task = asyncio.create_task(coro, name=name)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+
 MAX_TASK_HISTORY = 200                      # 任务表历史保留上限
 
 TASK_STATUS_QUEUED = "queued"
@@ -65,6 +79,7 @@ TASK_STATUS_RUNNING = "running"
 TASK_STATUS_WAITING_APPROVAL = "waiting_approval"  # HITL：暂停等待前端审批
 TASK_STATUS_DONE = "done"
 TASK_STATUS_FAILED = "failed"
+TASK_STATUS_CANCELLED = "cancelled"  # 用户取消（终态；排队/待审/失败可取消）
 
 # 正文素材单篇截断长度（字符）
 _MATERIAL_TEXT_LIMIT = 6000
@@ -85,6 +100,30 @@ def _log(message: str) -> None:
 
 MODE_INLINE = "inline"
 MODE_WORKER = "worker"
+
+
+class GeneratorUnavailableError(RuntimeError):
+    """生成依赖不可用（LLM_API_KEY 未配置 / langgraph 缺失）。
+
+    message 保持 "generator_unavailable: 原因" 前缀格式，
+    API 层据此映射 503 GENERATOR_UNAVAILABLE。
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"generator_unavailable: {reason}")
+        self.reason = reason
+
+
+class EventBusyError(RuntimeError):
+    """同 event 已有进行中任务（携带占用任务的 task_id）。
+
+    message 保持 "event_busy: task_id" 前缀格式，
+    API 层据此映射 409 EVENT_GENERATING。
+    """
+
+    def __init__(self, task_id: str) -> None:
+        super().__init__(f"event_busy: {task_id}")
+        self.task_id = task_id
 
 
 def execution_mode() -> str:
@@ -128,10 +167,8 @@ class ArticleService:
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
-        self.topics = TopicDAO(session)
         self.events = EventDAO(session)
         self.news = NewsDAO(session)
-        self.rels = RelDAO(session)
         self.articles = ArticleDAO(session)
 
     # ---- 话题（event 即"话题"） ----
@@ -139,6 +176,22 @@ class ArticleService:
     async def list_topics(self, limit: int | None = None) -> list[ArticleEvent]:
         """可选话题：已聚合、已有新闻素材的 pending event，按热度排序。"""
         return await self.events.list_pending_materialized(limit=limit)
+
+    async def list_topics_with_sources(self, limit: int = 50) -> dict:
+        """话题列表 + 每话题的采集源（一次批量联表查齐，供路由层直接用）。
+
+        返回 {"items": [ArticleEvent...], "sources": {event_id: [源...]}}；
+        采集源查询失败降级为空映射（不影响话题列表本身）。
+        """
+        items = await self.list_topics(limit=limit)
+        try:
+            sources = await self.news.sources_by_event(
+                [int(e.id or 0) for e in items])
+        except Exception as exc:
+            logger.warning(f"[article-service] 采集源批量查询降级为空："
+                           f"{type(exc).__name__}: {exc}")
+            sources = {}
+        return {"items": items, "sources": sources}
 
     async def list_all_topics(self, limit: int = 100) -> list[ArticleEvent]:
         """全部话题（含已生成过文章的），供管理端回看。"""
@@ -175,15 +228,17 @@ class ArticleService:
         """文章列表；event_id 给定则只看该事件，默认只看当前版本。"""
         return await self.articles.list_articles(event_id=event_id, limit=limit)
 
-    async def get_article(self, article_uuid: str) -> Article | None:
-        return await self.articles.get_by_uuid(article_uuid)
+    async def get_article(self, article_id: str) -> Article | None:
+        """按主键（UUIDv7 字符串）取文章。"""
+        return await self.articles.get_by_id(article_id)
 
     # ---- 生成结果落库（后台协程调用，独立会话） ----
 
     async def save_generation_result(self, material: EventMaterial, thread_id: str,
-                                     article_uuid: str, state: dict, model_name: str) -> int:
+                                     article_id: str, state: dict, model_name: str) -> str:
         """把工作流最终 state 写入 article 表，并同步 event 状态；返回文章 id。
 
+        article_id 是任务登记时预生成的 UUIDv7 字符串（Article 主键即它）；
         落库前做配图后处理（illustrate）：素材有图时选出封面并把插图
         均匀插入正文与多平台文章版本；无图则原样保存。
         """
@@ -192,9 +247,9 @@ class ArticleService:
         event_status = "done" if state.get("final_review") == "pass" else "review"
         state = illustrate.illustrate_state(
             state, material.images, material.thumbnails)
-        article_id = await self.articles.save_new_version({
+        saved_id = await self.articles.save_new_version({
             "event_id": material.id,
-            "uuid": article_uuid,
+            "id": article_id,
             "thread_id": thread_id,
             "event_title": material.event_title,
             "outline": state.get("outline", ""),
@@ -211,6 +266,9 @@ class ArticleService:
         if article_id:
             await self.events.mark_status(material.id, event_status)
         await self.session.commit()
+        # 文章/事件状态落库：失效文章列表与话题列表缓存，让新结果立即可见
+        caching.articles.clear()
+        caching.topics.clear()
         return article_id
 
 
@@ -219,16 +277,15 @@ class ArticleService:
 # --------------------------------------------------------------------------- #
 
 async def _register_task(event_id: int, event_title: str,
-                         thread_id: str = "", article_uuid: str = "",
+                         thread_id: str = "", article_id: str = "",
                          need_review: bool = True) -> GenerationTask:
     """在任务表登记一个 queued 任务并返回公共视图。"""
-    from ..core import session_scope
 
     task_id = f"gen_{int(time.time() * 1000)}_{uuid7()}"
     async with session_scope() as session:
         dao = TaskDAO(session)
         row = await dao.create_task(
-            task_id, event_id, event_title, _now(), thread_id, article_uuid,
+            task_id, event_id, event_title, _now(), thread_id, article_id,
             need_review=need_review,
         )
         await dao.prune(MAX_TASK_HISTORY)
@@ -238,14 +295,12 @@ async def _register_task(event_id: int, event_title: str,
 
 async def _update_task(task_id: str, **fields) -> None:
     """局部更新任务字段（字段名对应表列）；任务不存在时静默忽略。"""
-    from ..core import session_scope
 
     async with session_scope() as session:
         await TaskDAO(session).patch(task_id, fields)
 
 
 async def _get_task_snapshot(task_id: str) -> GenerationTask | None:
-    from ..core import session_scope
 
     async with session_scope() as session:
         row = await TaskDAO(session).get_by_task_id(task_id)
@@ -254,7 +309,6 @@ async def _get_task_snapshot(task_id: str) -> GenerationTask | None:
 
 async def _task_in_progress(event_id: int) -> str:
     """返回该 event 进行中任务的 task_id；无则空串。"""
-    from ..core import session_scope
 
     async with session_scope() as session:
         row = await TaskDAO(session).in_progress_for_event(event_id)
@@ -264,7 +318,6 @@ async def _task_in_progress(event_id: int) -> str:
 async def _clear_tasks() -> None:
     """测试隔离用：清空任务表（生产不会调用）。"""
     from sqlalchemy import delete
-    from ..core import session_scope
 
     async with session_scope() as session:
         await session.exec(delete(ArticleGenerationTask))
@@ -326,15 +379,23 @@ async def _fail_task(task_id: str, message: str) -> str:
 
 
 async def _finalize_done(task_id: str, ctx: dict) -> str:
-    """把已完成的 state 落库并标记任务完成（async：含 DB IO）。"""
+    """把已完成的 state 落库并标记任务完成（async：含 DB IO）。
+
+    幂等护栏：worker 崩溃在「落库完成」与「状态写库」之间时，接管方续跑
+    会再次到达这里——已 done 的任务直接跳过，不产生重复文章版本。
+    """
     from .graph.service import get_graph_service
-    from ..core import session_scope
+
+    snapshot = await _get_task_snapshot(task_id)
+    if snapshot is not None and snapshot.status == TASK_STATUS_DONE:
+        _log(f"任务已完成，跳过重复落库：{task_id}")
+        return TASK_STATUS_DONE
 
     state = ctx["final_state"]
     async with session_scope() as session:
         svc = ArticleService(session)
         article_id = await svc.save_generation_result(
-            ctx["material"], ctx["thread_id"], ctx["article_uuid"],
+            ctx["material"], ctx["thread_id"], ctx["article_id"],
             state, get_graph_service().model,
         )
     await _update_task(
@@ -343,7 +404,6 @@ async def _finalize_done(task_id: str, ctx: dict) -> str:
         finished_at=_now(),
         thread_id=ctx["thread_id"],
         article_id=article_id,
-        article_uuid=ctx["article_uuid"],
         current_step="done",
     )
     _log(f"任务完成：{task_id} article={article_id}")
@@ -351,12 +411,11 @@ async def _finalize_done(task_id: str, ctx: dict) -> str:
 
 
 async def _load_run_ctx(task_id: str) -> dict | None:
-    """从任务表重建运行上下文：thread_id / article_uuid 读表，素材凭 event_id 重读。
+    """从任务表重建运行上下文：thread_id / article_id 读表，素材凭 event_id 重读。
 
     这是「无内存状态」的关键：暂停与恢复是两次独立 HTTP 请求，甚至可能跨进程
     重启。只要任务表在、checkpointer 在，就能重建出与首次相同的执行上下文。
     """
-    from ..core import session_scope
 
     async with session_scope() as session:
         row = await TaskDAO(session).get_by_task_id(task_id)
@@ -368,7 +427,7 @@ async def _load_run_ctx(task_id: str) -> dict | None:
     return {
         "material": material,
         "thread_id": row.thread_id,
-        "article_uuid": row.article_uuid,
+        "article_id": row.article_id,
     }
 
 
@@ -383,16 +442,55 @@ async def _has_checkpoint(thread_id: str, executor=None) -> bool:
     """thread 是否已有 LangGraph checkpoint（可断点续跑）。
 
     executor：调用方的工作线程池（worker 传入自己的 ThreadPoolExecutor）；
-    None 时走默认线程（inline 模式）。
+    None 时走统一阻塞任务线程池（inline 模式，core.thread_pool）。
     """
     from .graph.service import get_graph_service
 
     try:
-        loop = asyncio.get_running_loop()
-        return bool(await loop.run_in_executor(
-            executor, get_graph_service().has_checkpoint, thread_id))
+        return bool(await run_blocking(
+            get_graph_service().has_checkpoint, thread_id, executor=executor))
     except Exception:
         return False
+
+
+async def probe_resume_plan(thread_id: str, event_id: int, need_review: bool,
+                            executor=None, label: str = "任务 ") -> dict:
+    """统一规划断点续跑动作（inline 启动恢复 / 手动重试 / worker 领取共用）。
+
+    探测 thread 的 checkpoint 与未答复 interrupt，返回规划结果：
+        {"action": "review", "interrupt": {...}}  停在未答复 interrupt → 还原审批卡；
+        {"action": "resume", "step_input": None}  有 checkpoint 无 interrupt → 断点续跑；
+        {"action": "fresh",  "step_input": {...}} 无 checkpoint → 从头跑首段；
+        {"action": "fail",   "reason": "..."}     素材已被清理，任务无法继续。
+
+    此前 recover_stale_tasks / retry_task / worker._plan_task 各维护一份
+    相同决策树，行为细节已开始漂移（探测线程池、失败文案不一致）——
+    现在收敛到这一个函数，executor 注入各自的线程池。
+    """
+    from .graph.service import get_graph_service
+
+    svc = get_graph_service()
+    has_cp = False
+    interrupt: dict | None = None
+    if thread_id:
+        try:
+            has_cp = await _has_checkpoint(thread_id, executor)
+            if has_cp:
+                interrupt = await run_blocking(
+                    svc.pending_interrupt, thread_id, executor=executor)
+        except Exception as exc:
+            _log(f"{label}检查点探测失败：{type(exc).__name__}: {exc}")
+
+    if interrupt:
+        return {"action": "review", "interrupt": interrupt}
+    if has_cp:
+        return {"action": "resume", "step_input": None}
+    material = await get_material_cached(event_id)
+    if material is None:
+        return {"action": "fail", "reason": "话题素材已被清理，无法继续生成"}
+    return {"action": "fresh",
+            "step_input": svc.initial_state(material.model_dump(),
+                                            need_review=bool(need_review))}
 
 
 async def run_generation_segment(task_id: str, step_input: dict | object | None,
@@ -432,16 +530,14 @@ async def run_generation_segment(task_id: str, step_input: dict | object | None,
         running_fields["started_at"] = _now()
     await _update_task(task_id, **running_fields)
 
-    loop = asyncio.get_running_loop()
     first_input = step_input
     result: dict = {}
     for attempt in range(1, SEGMENT_MAX_ATTEMPTS + 1):
         try:
             lock_ctx = _GENERATION_LOCK if serialize else contextlib.nullcontext()
             async with lock_ctx:
-                result = await loop.run_in_executor(
-                    executor, svc.run_step, step_input, ctx["thread_id"],
-                )
+                result = await run_blocking(
+                    svc.run_step, step_input, ctx["thread_id"], executor=executor)
         except Exception as exc:
             result = {"status": "error", "state": {}, "interrupt": None,
                       "error_msg": f"{type(exc).__name__}: {exc}"}
@@ -482,7 +578,7 @@ async def generate_for_event(event_id: int, need_review: bool | None = None) -> 
     if not availability["ready"]:
         reason = ("LLM_API_KEY 未配置" if availability["deps_ok"]
                   else availability["deps_error"])
-        raise RuntimeError(f"generator_unavailable: {reason}")
+        raise GeneratorUnavailableError(reason)
 
     material = await get_material_cached(event_id)
     if material is None:
@@ -492,7 +588,7 @@ async def generate_for_event(event_id: int, need_review: bool | None = None) -> 
 
     existing = await _task_in_progress(event_id)
     if existing:
-        raise RuntimeError(f"event_busy: {existing}")
+        raise EventBusyError(existing)
 
     from .graph.service import get_graph_service  # 懒加载
 
@@ -500,10 +596,10 @@ async def generate_for_event(event_id: int, need_review: bool | None = None) -> 
         need_review = bool(get_settings().ARTICLE_HITL_ENABLED)
 
     thread_id = f"event_{event_id}_{uuid7()}"
-    article_uuid = str(uuid7())
-    # thread_id / article_uuid 随任务一起落表：后续每段从表中读，不存内存。
+    article_id = str(uuid7())
+    # thread_id / article_id 随任务一起落表：后续每段从表中读，不存内存。
     task = await _register_task(event_id, material.event_title, thread_id,
-                                article_uuid, need_review=bool(need_review))
+                                article_id, need_review=bool(need_review))
     _log(f"任务已提交：{task.task_id} event={event_id}《{task.event_title}》"
          f" need_review={need_review}")
 
@@ -521,7 +617,8 @@ async def generate_for_event(event_id: int, need_review: bool | None = None) -> 
             svc.initial_state(material.model_dump(), need_review=bool(need_review)),
         )
 
-    asyncio.create_task(_run_first_segment(), name=f"article-gen-first-{event_id}")
+    _spawn_background(
+        _run_first_segment(), name=f"article-gen-first-{event_id}")
     return await _get_task_snapshot(task.task_id) or task
 
 
@@ -564,13 +661,13 @@ async def resume_generation(task_id: str, decision: str, suggest: str = "") -> G
     async def _run_resume_segment() -> None:
         await run_generation_segment(task_id, step_input)
 
-    asyncio.create_task(_run_resume_segment(), name=f"article-gen-resume-{task_id}")
+    _spawn_background(
+        _run_resume_segment(), name=f"article-gen-resume-{task_id}")
     return await _get_task_snapshot(task_id) or task
 
 
 async def get_material_cached(event_id: int) -> EventMaterial | None:
     """为 generate_for_event 开临时会话读素材（后台触发入口使用）。"""
-    from ..core import session_scope
 
     async with session_scope() as session:
         return await ArticleService(session).get_material(event_id)
@@ -583,7 +680,6 @@ async def get_task(task_id: str) -> GenerationTask | None:
 
 async def list_tasks(limit: int = 20) -> list[GenerationTask]:
     """最近任务列表（新的在前，查表）。"""
-    from ..core import session_scope
 
     async with session_scope() as session:
         rows = await TaskDAO(session).list_recent(limit)
@@ -592,6 +688,12 @@ async def list_tasks(limit: int = 20) -> list[GenerationTask]:
 
 async def task_in_progress(event_id: int) -> bool:
     return bool(await _task_in_progress(event_id))
+
+
+async def in_progress_event_ids(event_ids: list[int]) -> set[int]:
+    """批量：有进行中任务的事件 id 集合（话题列表一次查齐，替代逐条 N+1）。"""
+    async with session_scope() as session:
+        return await TaskDAO(session).in_progress_event_ids(event_ids)
 
 
 async def recover_stale_tasks() -> int:
@@ -612,50 +714,32 @@ async def recover_stale_tasks() -> int:
         _log("worker 模式：启动恢复由独立 worker 进程接管，API 跳过")
         return 0
 
-    from .graph.service import get_graph_service
-    from ..core import session_scope
-
     async with session_scope() as session:
         rows = await TaskDAO(session).list_stale()
 
     resumed = 0
     for row in rows:
-        thread_id = row.thread_id or ""
-        interrupt: dict | None = None
-        has_cp = False
-        if thread_id:
-            try:
-                has_cp = await _has_checkpoint(thread_id)
-                if has_cp:
-                    loop = asyncio.get_running_loop()
-                    interrupt = await loop.run_in_executor(
-                        None, get_graph_service().pending_interrupt, thread_id)
-            except Exception as exc:
-                _log(f"任务 {row.task_id} 检查点探测失败："
-                     f"{type(exc).__name__}: {exc}")
+        plan = await probe_resume_plan(
+            row.thread_id or "", row.event_id, bool(row.need_review),
+            label=f"任务 {row.task_id} ")
 
-        if interrupt:
+        if plan["action"] == "review":
             # 进程死在「工作流已暂停等审核」与「任务状态写库」之间：还原审批卡
+            interrupt = plan["interrupt"]
             await _pause_for_review(
-                row.task_id, interrupt, thread_id,
+                row.task_id, interrupt, row.thread_id or "",
                 str(interrupt.get("stage", "")) or "review",
             )
             resumed += 1
             continue
+        if plan["action"] == "fail":
+            await _fail_task(row.task_id, "服务重启后话题素材已被清理，无法继续生成")
+            continue
 
-        if has_cp:
-            step_input: dict | None = None       # 从断点续跑
-        else:
-            material = await get_material_cached(row.event_id)
-            if material is None:
-                await _fail_task(row.task_id, "服务重启后话题素材已被清理，无法继续生成")
-                continue
-            step_input = get_graph_service().initial_state(
-                material.model_dump(), need_review=bool(row.need_review))
-
+        # resume（有 checkpoint，传 None 断点续跑）/ fresh（从头跑首段）
         _log(f"启动恢复：接续任务 {row.task_id}（{row.status} -> running）")
-        asyncio.create_task(
-            run_generation_segment(row.task_id, step_input),
+        _spawn_background(
+            run_generation_segment(row.task_id, plan["step_input"]),
             name=f"article-gen-recover-{row.task_id}",
         )
         resumed += 1
@@ -681,7 +765,7 @@ async def retry_task(task_id: str) -> GenerationTask:
         raise RuntimeError(f"任务不是失败状态，无法重试：{task.status}")
     existing = await _task_in_progress(task.event_id)
     if existing:
-        raise RuntimeError(f"event_busy: {existing}")
+        raise EventBusyError(existing)
 
     if execution_mode() == MODE_WORKER:
         await _update_task(
@@ -691,50 +775,118 @@ async def retry_task(task_id: str) -> GenerationTask:
         _log(f"失败任务已重新入队：{task_id}（等待 worker 领取）")
         return await _get_task_snapshot(task_id) or task
 
-    from .graph.service import get_graph_service
-    svc = get_graph_service()
-
-    has_cp = bool(task.thread_id) and await _has_checkpoint(task.thread_id)
-    interrupt: dict | None = None
-    if has_cp:
-        try:
-            loop = asyncio.get_running_loop()
-            interrupt = await loop.run_in_executor(None, svc.pending_interrupt, task.thread_id)
-        except Exception:
-            interrupt = None
-    if interrupt:
+    plan = await probe_resume_plan(
+        task.thread_id or "", task.event_id, bool(task.need_review),
+        label=f"任务 {task_id} ")
+    if plan["action"] == "review":
         # 失败其实停在了审核点（状态写库前进程挂了）：还原审批卡即可
+        interrupt = plan["interrupt"]
         await _pause_for_review(
             task_id, interrupt, task.thread_id,
             str(interrupt.get("stage", "")) or "review",
         )
         return await _get_task_snapshot(task_id) or task
-
-    if has_cp:
-        step_input: dict | None = None
-    else:
-        material = await get_material_cached(task.event_id)
-        if material is None:
-            raise LookupError("话题素材已被清理，无法重试")
-        step_input = svc.initial_state(material.model_dump(),
-                                       need_review=bool(task.need_review))
+    if plan["action"] == "fail":
+        raise LookupError("话题素材已被清理，无法重试")
 
     await _update_task(task_id, status=TASK_STATUS_RUNNING, error="",
                        finished_at="", current_step="running")
-    asyncio.create_task(
-        run_generation_segment(task_id, step_input),
+    _spawn_background(
+        run_generation_segment(task_id, plan["step_input"]),
         name=f"article-gen-retry-{task_id}",
     )
     return await _get_task_snapshot(task_id) or task
 
 
-# 存量时间列升级清单：表名 -> 需改为 timestamptz 的列
+async def cancel_task(task_id: str) -> GenerationTask:
+    """取消任务（明确语义：取消 ≠ 断开 HTTP 请求）。
+
+    可取消：queued（还没跑/等待 worker 领取）、waiting_approval（停在审核
+    断点）、failed；cancelled 重复取消幂等返回。
+    不可取消：running（当前段是数分钟级 LLM 调用，无法安全中断——等它自然
+    落到 waiting_approval/done/failed 后再取消）、done（已完结）。
+
+    cancelled 为终态：worker 不领取（list_claimable 只认 queued/running），
+    也不算 event 占用（in_progress_for_event 不含 cancelled），同 event
+    可重新发起新任务；已存在的 LangGraph checkpoint 保留（不删数据）。
+    异常语义：LookupError 任务不存在；RuntimeError 当前状态不可取消。
+    """
+    task = await _get_task_snapshot(task_id)
+    if task is None:
+        raise LookupError(f"任务不存在：{task_id}")
+    if task.status == TASK_STATUS_CANCELLED:
+        return task  # 幂等
+    if task.status in (TASK_STATUS_RUNNING, TASK_STATUS_DONE):
+        raise RuntimeError(
+            f"任务当前状态不可取消：{task.status}"
+            + ("（执行中的段无法安全中断，请等它结束后再取消）"
+               if task.status == TASK_STATUS_RUNNING else ""))
+
+    await _update_task(
+        task_id,
+        status=TASK_STATUS_CANCELLED,
+        finished_at=_now(),
+        current_step="cancelled",
+        error="已由用户取消",
+        # 清掉待消费的审批决定，避免 worker 领取语义混淆（cancelled 不领取，
+        # 双保险）；审批卡字段保留，前端仍可回看当时内容
+        review_decision="",
+        review_suggest="",
+    )
+    _log(f"任务已取消：{task_id}（原状态 {task.status}）")
+    return await _get_task_snapshot(task_id) or task
+
+
+# 存量时间列升级清单：表名 -> 需改为 timestamptz 的列（名称已统一 *_at）
 _TIME_COLUMNS: dict[str, tuple[str, ...]] = {
-    "article_topic": ("fetch_time",),
+    "article_topic": ("fetched_at",),
     "article_event": ("first_seen", "last_seen"),
-    "article_news": ("create_time",),
-    "article": ("create_time", "update_time"),
+    "article_news": ("created_at",),
+    "article": ("created_at", "updated_at"),
 }
+
+# 时间列重命名清单（*_time -> *_at 统一）：表 -> [(旧列, 新列)]
+_RENAME_COLUMNS: dict[str, tuple[tuple[str, str], ...]] = {
+    "article_topic": (("fetch_time", "fetched_at"),),
+    "article_news": (("create_time", "created_at"),),
+    "article": (("create_time", "created_at"), ("update_time", "updated_at")),
+}
+
+
+async def migrate_rename_columns() -> None:
+    """把存量 *_time 时间列重命名为 *_at（幂等，只对 Postgres 执行）。
+
+    新库由 create_all 直接建新名；旧库用 RENAME COLUMN（原值原类型不变，
+    后续 timestamptz 升级继续作用于新名）。旧列不存在则跳过。
+    """
+    from sqlalchemy import text
+    from sqlalchemy import inspect as sa_inspect
+    from ..core.database import get_engine
+
+    engine = get_engine()
+    if engine.url.get_backend_name() != "postgresql":
+        return
+    async with engine.begin() as conn:
+        for table, pairs in _RENAME_COLUMNS.items():
+            existing = await conn.run_sync(
+                lambda sync, t=table: {
+                    c["name"] for c in sa_inspect(sync).get_columns(t)})
+            if not existing:
+                continue  # 新库（表还没建）直接跳过
+            for old, new in pairs:
+                if old not in existing:
+                    continue  # 已迁移或新库
+                if new in existing:
+                    _log(f"列重命名跳过（新旧列并存）：{table}.{old} -> {new}")
+                    continue
+                try:
+                    await conn.execute(text(
+                        f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}"))
+                    existing.discard(old)
+                    existing.add(new)
+                    _log(f"时间列已重命名：{table}.{old} -> {new}")
+                except Exception as exc:
+                    _log(f"列重命名跳过 {table}.{old}：{type(exc).__name__}: {exc}")
 
 
 async def migrate_time_columns() -> None:
@@ -795,6 +947,104 @@ async def migrate_article_columns() -> None:
             _log("article 表 cover_image 列就绪")
         except Exception as exc:
             _log(f"article 表列迁移跳过：{type(exc).__name__}: {exc}")
+
+
+async def migrate_article_pk_uuid() -> None:
+    """article 表主键从「int 自增 + uuid 字段」重建为「UUIDv7 主键」（幂等）。
+
+    主键类型无法 ALTER，采用读取-重建-回插：
+        1. 检测 article 表是否仍含 uuid 列（旧 schema 标志）；
+        2. 读出全部行（旧列名 create_time/update_time 兼容取值）；
+        3. DROP TABLE 后由 create_all 按新模型建表；
+        4. 回插：id 取原 uuid 列值（为空则生成新 uuid7），时间列对位迁移。
+
+    只对 Postgres 执行；SQLite（内存/测试库）每次 create_all 即新 schema。
+    """
+    from uuid import UUID as _PyUUID
+
+    from sqlalchemy import inspect as sa_inspect, text
+    from ..core.database import get_engine, init_tables, session_scope
+    from .models import Article
+
+    engine = get_engine()
+    if engine.url.get_backend_name() != "postgresql":
+        return
+    async with engine.begin() as conn:
+        cols = await conn.run_sync(
+            lambda sync: {c["name"] for c in sa_inspect(sync).get_columns("article")})
+    if not cols or "uuid" not in cols:
+        return  # 新库（未建表）或已迁移
+
+    async with engine.connect() as conn:
+        rows = (await conn.execute(text("SELECT * FROM article"))).mappings().all()
+    _log(f"article 表主键迁移：读取 {len(rows)} 行（旧 schema int id + uuid）")
+
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP TABLE article"))
+    await init_tables(engine)  # 按新模型建 article（UUIDv7 主键）
+
+    def _dt(row, *names):
+        for name in names:
+            if row.get(name) is not None:
+                return row[name]
+        return None
+
+    async with session_scope() as session:
+        for row in rows:
+            raw_id = str(row.get("uuid") or "").strip()
+            try:
+                pk = _PyUUID(raw_id) if raw_id else uuid7()
+            except ValueError:
+                pk = uuid7()
+            session.add(Article(
+                id=pk,
+                event_id=int(row.get("event_id") or 0),
+                event_title=row.get("event_title"),
+                outline=row.get("outline") or "",
+                draft=row.get("draft") or "",
+                multi_platform=row.get("multi_platform") or {},
+                check_report=row.get("check_report") or "",
+                final_article=row.get("final_article") or "",
+                cover_image=row.get("cover_image") or "",
+                images=row.get("images") or [],
+                source_urls=row.get("source_urls") or [],
+                model=row.get("model") or "",
+                status=row.get("status") or "drafted",
+                is_current=bool(row.get("is_current", True)),
+                thread_id=row.get("thread_id"),
+                created_at=_dt(row, "created_at", "create_time"),
+                updated_at=_dt(row, "updated_at", "update_time"),
+            ))
+    _log("article 表主键迁移完成（uuid 列已并入 UUIDv7 主键 id）")
+
+
+async def migrate_task_article_id() -> None:
+    """任务表 article 引用统一：删 int article_id，uuid 列改名接管（幂等）。
+
+    旧 schema：article_id INTEGER + article_uuid VARCHAR。
+    新 schema：article_id VARCHAR（存 article 主键 UUIDv7 字符串）。
+    Postgres：DROP COLUMN article_id 后 RENAME article_uuid -> article_id。
+    """
+    from sqlalchemy import inspect as sa_inspect, text
+    from ..core.database import get_engine
+
+    engine = get_engine()
+    if engine.url.get_backend_name() != "postgresql":
+        return
+    table = "article_generation_task"
+    async with engine.begin() as conn:
+        cols = await conn.run_sync(
+            lambda sync: {c["name"] for c in sa_inspect(sync).get_columns(table)})
+        if not cols or "article_uuid" not in cols:
+            return  # 新库或已迁移
+        try:
+            await conn.execute(text(
+                f"ALTER TABLE {table} DROP COLUMN article_id"))
+            await conn.execute(text(
+                f"ALTER TABLE {table} RENAME COLUMN article_uuid TO article_id"))
+            _log("任务表 article 引用已统一为 article_id（UUIDv7 字符串）")
+        except Exception as exc:
+            _log(f"任务表 article_id 迁移跳过：{type(exc).__name__}: {exc}")
 
 
 async def migrate_task_columns() -> None:

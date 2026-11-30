@@ -21,11 +21,11 @@ import re
 import threading
 import time
 from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
 from ..core import session_scope
+from ..core.thread_pool import get_thread_pool
 from .dal import NewsDAO, TopicDAO
 from .image_store import (
     ARTICLE_HEADERS,
@@ -383,9 +383,12 @@ def extract_article(url: str, topic: str = ""):
             ][:MAX_IMAGES_PER_ARTICLE * 3]
             if not batch:
                 continue
-            # 并发下载直接落盘并校验，省掉额外的 HEAD/Range 探测请求
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                saved = list(pool.map(lambda item: save_image(item, url, topic), batch))
+            # 并发下载直接落盘并校验，省掉额外的 HEAD/Range 探测请求。
+            # 统一线程池（core.thread_pool）执行：本函数自身在默认执行器的
+            # 线程里跑，不在统一池上，向统一池提交不会自嵌套死锁。
+            _pool = get_thread_pool()
+            futures = [_pool.submit(save_image, item, url, topic) for item in batch]
+            saved = [f.result() for f in futures]
             final_imgs.extend(item for item in saved if item.get("saved"))
             failed_imgs.extend(item for item in saved if not item.get("saved"))
             if final_imgs:

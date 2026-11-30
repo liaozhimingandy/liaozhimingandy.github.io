@@ -82,15 +82,18 @@ def _build_engine() -> AsyncEngine:
         _log("SQLite 内存库引擎就绪（数据不落盘，重启即失）")
         return engine
 
+    settings = get_settings()
     engine = create_async_engine(
         url,
-        echo=False,
-        pool_pre_ping=True,                # 失效连接自动检测重连
-        pool_recycle=3600,
-        pool_size=get_settings().pg_pool_max_size(4),
+        echo=settings.AP_DB_ECHO,
+        pool_pre_ping=settings.AP_DB_POOL_PRE_PING,  # 失效连接自动检测重连
+        pool_recycle=max(60, int(settings.AP_DB_POOL_RECYCLE)),
+        pool_size=settings.pg_pool_max_size(4),
+        max_overflow=max(0, int(settings.AP_DB_MAX_OVERFLOW)),
+        pool_timeout=max(1.0, float(settings.AP_DB_POOL_TIMEOUT)),
         # PgBouncer 事务池模式下不能使用服务端预编译语句（prepare_threshold=None，
         # 与 psycopg 侧的适配同源）
-        connect_args=get_settings().pg_connect_kwargs,
+        connect_args=settings.pg_connect_kwargs,
     )
     _log("PostgreSQL 异步引擎就绪（postgresql+psycopg）")
     return engine

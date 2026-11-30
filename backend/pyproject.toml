@@ -10,6 +10,7 @@ dependencies = [
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=2.0",  # LangGraph 检查点存 Postgres
     "loguru>=0.7",                # 统一日志出口（app/core/logger.py）
+    "httpx2>=2.16",               # HTTP 客户端（httpx 后继库，LLM 网关连接复用）
     "psycopg[binary,pool]>=3.2",      # Postgres 驱动（业务库 + 检查点共用）
     "pydantic-settings>=2.7",         # Settings 单例（.env 自动加载，已依赖 python-dotenv）
     "sqlmodel>=0.0.24",               # 表模型 + SQLModel.metadata.create_all 自动建表

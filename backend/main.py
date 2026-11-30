@@ -20,7 +20,6 @@ passthrough 信任客户端声明的 X-User-Sub，正式多用户上线前必须
 
 
 from __future__ import annotations
-from app.core.logger import logger
 
 from contextlib import asynccontextmanager
 
@@ -31,9 +30,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config, runtime
-from app.article.router import router as article_router
 from app.article import scheduler as article_scheduler
-from app.article.graph.router import router as article_graph_router
+from app.article.router import router as article_router
+from app.article.graph_router import router as article_graph_router
+from app.core.logger import logger
 from app.portal import router as portal_router
 from app.portal import admin_router as portal_admin_router
 from app.portal import configs_router as configs_router
@@ -47,43 +47,38 @@ API_PREFIX = "/v1"
 async def lifespan(app: FastAPI):
     """启动装配依赖、自动建表与种子；关停释放引擎。不加载任何用户数据。
 
-    数据层：portal/article 全部走 core.database 的 SQLModel 异步引擎，
-    init_db() 用 SQLModel.metadata.create_all 创建不存在的表（幂等，无 DDL 文件）；
-    Postgres 不可达时降级 SQLite 内存库（数据不落盘，服务不拒绝启动）。
+    数据库/迁移/检查点/Graph 的初始化与释放统一走 core.lifecycle.
+    create_application()（与 standalone/worker 共享同一套生命周期逻辑）；
+    本函数只叠加 Web 层特有的步骤：门户种子、采集/聚合调度器、inline
+    模式的遗留任务恢复。
     """
     runtime.wire(app)
     ready = config.dist_index_exists()
-    # article 流水线：SQLModel 自动建表，再启动采集/聚合两个 asyncio 周期任务
-    from app.core import database
-    from app.portal.service import PortalService
     from app.core.database import session_factory
+    from app.core.lifecycle import create_application
+    from app.portal.service import PortalService
 
-    if not await database.init_db():
-        logger.info("[db] 数据库不可用，已降级 SQLite 内存库（数据不落盘）")
-    # 生成任务恢复：重启遗留的 running/queued 自动接续——有 checkpoint 从
-    # 报错节点续跑、停在审核点的还原审批卡，不再一律标失败让用户重来。
-    from app.article import service as article_service
-    await article_service.migrate_task_columns()
-    await article_service.recover_stale_tasks()
-    # 存量时间列升级为 timestamptz（幂等；SQLite/降级引擎自动跳过）
-    await article_service.migrate_time_columns()
-    # article 表补 cover_image 列（存量库幂等补列，配图后处理落库用）
-    await article_service.migrate_article_columns()
-    # 门户种子：幂等（按 code 缺席才插入），空库/内存库生效，已迁移的 PG 表自动跳过
-    async with session_factory()() as session:
-        await PortalService(session).seed_if_empty()
-    store_label = config.store_backend()
-    logger.info(
-        f"[tools] frontend_ready={ready} dist={config.DIST_DIR} "
-        f"store={store_label} auth={app.state.auth_provider.mode}"
-    )
-    if config.article_scheduler_enabled():
-        await article_scheduler.start()
-    else:
-        logger.info("[article-scheduler] 已通过 ARTICLE_SCHEDULER_ENABLED=0 关闭")
-    yield
-    await article_scheduler.stop()
-    await database.dispose_engine()
+    async with create_application():
+        # 生成任务恢复：重启遗留的 running/queued 自动接续——有 checkpoint 从
+        # 报错节点续跑、停在审核点的还原审批卡，不再一律标失败让用户重来。
+        # （worker 模式下此函数内部让位给独立 worker，见 service.recover_stale_tasks）
+        from app.article import service as article_service
+        await article_service.recover_stale_tasks()
+        # 门户种子：幂等（按 code 缺席才插入），空库/内存库生效，已迁移的 PG 表自动跳过
+        async with session_factory()() as session:
+            await PortalService(session).seed_if_empty()
+        store_label = config.store_backend()
+        logger.info(
+            f"[tools] frontend_ready={ready} dist={config.DIST_DIR} "
+            f"store={store_label} auth={app.state.auth_provider.mode}"
+        )
+        if config.article_scheduler_enabled():
+            await article_scheduler.start()
+        else:
+            logger.info("[article-scheduler] 已通过 ARTICLE_SCHEDULER_ENABLED=0 关闭")
+        yield
+        await article_scheduler.stop()
+    # create_application 退出阶段已统一释放 checkpointer 连接池与数据库引擎
 
 
 app = FastAPI(

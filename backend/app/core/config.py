@@ -81,6 +81,28 @@ class Settings(BaseSettings):
     AP_PG_POOL_TIMEOUT: float = Field(10.0, description="从池取连接超时秒数")
     AP_PG_POOL_MAX_LIFETIME: int = Field(300, description="连接最大存活秒数")
 
+    # ------------------------------------------------------------------ 业务库连接池（SQLAlchemy AsyncEngine）
+    # 与上面 AP_PG_*（psycopg 侧）独立：这组参数直接喂给 create_async_engine。
+    # 多进程部署时每个进程都有自己的池，总量 = 进程数 × (pool_size + max_overflow)，
+    # 必须给 PostgreSQL max_connections 留出管理与运维余量。
+    AP_DB_MAX_OVERFLOW: int = Field(
+        4, description="连接池溢出上限（瞬时峰值额外连接数）")
+    AP_DB_POOL_TIMEOUT: float = Field(
+        15.0, description="从池获取连接的超时秒数")
+    AP_DB_POOL_RECYCLE: int = Field(
+        1800, description="连接最大存活秒数（应小于数据库/中间件 idle 超时）")
+    AP_DB_POOL_PRE_PING: bool = Field(
+        True, description="取连接前发 ping 检测失效连接（断线自动重连）")
+    AP_DB_ECHO: bool = Field(False, description="打印 SQL 语句（调试用）")
+
+    # ------------------------------------------------------------------ 统一线程池（阻塞任务）
+    # 只承载无法异步化的同步调用：inline 模式的 LangGraph 段、checkpoint 探测。
+    # worker 进程用自己的 ThreadPoolExecutor（ARTICLE_WORKER_CONCURRENCY 控并发）。
+    THREAD_POOL_MAX_WORKERS: int = Field(
+        4, description="统一线程池大小（inline 模式执行阻塞任务的线程数）")
+    THREAD_POOL_SHUTDOWN_WAIT: int = Field(
+        5, description="应用停机时等待线程池收尾的秒数")
+
     # ------------------------------------------------------------------ 鉴权
     AP_AUTH_MODE: str = Field(
         "passthrough", description="鉴权模式：passthrough | dev | logto | stub")
@@ -122,6 +144,14 @@ class Settings(BaseSettings):
     ARTICLE_WORKER_STALE_SECONDS: int = Field(
         900, description="running 任务心跳超时秒数；超过后 worker 视前执行者失联并接管续跑"
                          "（须大于单个工作流节点最长耗时）")
+
+    # ------------------------------------------------------------------ 读缓存（进程内 TTL）
+    # 读多写少、变化不频繁的查询走 app/core/cache.py 的 TTLCache；
+    # 写路径落库后显式失效，TTL 只是兜底。0=禁用缓存直查数据库。
+    ARTICLE_TOPICS_CACHE_TTL: int = Field(
+        60, description="话题列表缓存存活秒数（写路径会主动失效）；0=禁用")
+    ARTICLE_LIST_CACHE_TTL: int = Field(
+        30, description="文章列表缓存存活秒数（生成完成会主动失效）；0=禁用")
 
     # ------------------------------------------------------------------ LLM（文章生成）
     LLM_BASE_URL: str = Field("https://llm.alsoapp.com/v1", description="OpenAI 兼容端点")

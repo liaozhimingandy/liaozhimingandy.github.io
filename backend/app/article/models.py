@@ -19,10 +19,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import JSON, Column, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, Text, UniqueConstraint, Uuid
 from sqlmodel import SQLModel, Field
+
+from ..portal_ids import uuid7
 
 
 def utcnow() -> datetime:
@@ -51,7 +54,7 @@ class ArticleTopic(SQLModel, table=True):
     title: str = Field(default="", index=True)
     source: str = Field(default="")
     hot_score: int = Field(default=0)
-    fetch_time: datetime | None = Field(default_factory=utcnow)
+    fetched_at: datetime | None = Field(default_factory=utcnow)
     status: str = Field(default="pending", index=True)
     event_id: int | None = Field(default=None, index=True)
 
@@ -97,7 +100,7 @@ class ArticleNews(SQLModel, table=True):
     text: str = Field(default="", sa_column=Column(Text))
     images: list[Any] = Field(default_factory=list, sa_column=Column(JSON))
     thumbnail: str | None = None
-    create_time: datetime | None = Field(default_factory=utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
 
 
 class ArticleEventNewsRel(SQLModel, table=True):
@@ -110,14 +113,15 @@ class ArticleEventNewsRel(SQLModel, table=True):
 
 
 class Article(SQLModel, table=True):
-    """LLM 生成的文章（article 表，同一 event 保留历史版本）。"""
+    """LLM 生成的文章（article 表，同一 event 保留历史版本）。
+
+    主键统一：id 即 UUIDv7（UUID 列类型，Postgres 原生 UUID / SQLite CHAR(32)），
+    兼具时间有序性；不再有独立的 uuid 字段。时间字段统一 *_at 后缀。
+    """
 
     __tablename__ = "article"
-    __table_args__ = (
-        UniqueConstraint("uuid", name="ux_article_uuid"),
-    )
 
-    id: int | None = Field(default=None, primary_key=True)
+    id: UUID = Field(default_factory=uuid7, sa_column=Column(Uuid, primary_key=True))
     event_id: int = Field(default=0, index=True)
     event_title: str | None = None
     outline: str = Field(default="", sa_column=Column(Text))
@@ -134,9 +138,8 @@ class Article(SQLModel, table=True):
     status: str = Field(default="drafted")
     is_current: bool = Field(default=True)
     thread_id: str | None = None
-    uuid: str = Field(default="")
-    create_time: datetime | None = Field(default_factory=utcnow)
-    update_time: datetime | None = Field(default_factory=utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
 
 # --------------------------------------------------------------------------- #
@@ -193,8 +196,8 @@ class ArticleGenerationTask(SQLModel, table=True):
     status: str = Field(default="queued", index=True)
     error: str = ""
     thread_id: str = ""             # LangGraph checkpointer 的检查点线程 id
-    article_id: int = 0
-    article_uuid: str = ""
+    # 完成后指向 article 表主键（UUIDv7 字符串）；进行中为空
+    article_id: str = ""
     current_step: str = ""          # 执行到哪一步（工作流节点名，如 generate_draft）
     # 是否人工审核：重启续跑 queued 任务（checkpoint 里还没有这个 state）时需要
     need_review: bool = True
@@ -226,8 +229,8 @@ class GenerationTask(BaseModel):
     status: str = "queued"
     error: str = ""
     thread_id: str = ""
-    article_id: int = 0
-    article_uuid: str = ""
+    # 完成后指向 article 表主键（UUIDv7 字符串）；进行中为空
+    article_id: str = ""
     current_step: str = ""          # 执行到哪一步（工作流节点名）
     need_review: bool = True
     created_at: str = ""
@@ -254,8 +257,7 @@ class GenerationTask(BaseModel):
             status=row.status,
             error=row.error,
             thread_id=row.thread_id,
-            article_id=row.article_id,
-            article_uuid=row.article_uuid,
+            article_id=str(row.article_id or ""),
             current_step=row.current_step,
             need_review=bool(row.need_review),
             created_at=row.created_at,

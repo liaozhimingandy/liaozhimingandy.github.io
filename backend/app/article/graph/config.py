@@ -5,9 +5,8 @@ LLM 连接参数统一来自 core.config.Settings（.env 自动加载 / 环境�
 密钥不入码）；模块级常量名保留，供 service 等既有调用点使用。
 """
 
-from ...core.logger import logger
-
 from ...core.config import get_settings
+from ...core.logger import logger
 
 # LLM 连接参数（环境变量：LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_RETRIES）
 _settings = get_settings()
@@ -20,11 +19,13 @@ if not LLM_API_KEY:
     logger.warning("[llm] ⚠️ 未设置 LLM_API_KEY（.env 或环境变量），调用将无法通过鉴权")
 
 # verify=False：走本地代理时证书链会变；如需强校验改为 True
-import httpx
+# HTTP 客户端用 httpx2（httpx 的后继库，openai SDK 3.x 内部同源依赖）：
+# API 与 httpx 兼容，支持同步 Client 与异步 AsyncClient 双入口
+import httpx2
 
-unsafe_http_client = httpx.Client(
+unsafe_http_client = httpx2.Client(
     verify=False,
-    timeout=httpx.Timeout(
+    timeout=httpx2.Timeout(
         connect=30.0,
         read=None,       # 不限制等待响应数据的时间
         write=60.0,

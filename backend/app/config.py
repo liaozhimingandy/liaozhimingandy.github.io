@@ -161,3 +161,11 @@ def article_scheduler_start_delay_sec() -> int:
 
 def article_generate_require_admin() -> bool:
     return bool(get_settings().ARTICLE_GENERATE_REQUIRE_ADMIN)
+
+
+def article_topics_cache_ttl() -> int:
+    return max(0, int(get_settings().ARTICLE_TOPICS_CACHE_TTL))
+
+
+def article_list_cache_ttl() -> int:
+    return max(0, int(get_settings().ARTICLE_LIST_CACHE_TTL))

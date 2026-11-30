@@ -29,41 +29,12 @@ def _fake_invoke(system: str, user: str) -> str:
 
 
 def _compile_memory_graph():
-    """真实节点 + MemorySaver 的本地编译图（隔离 Postgres/文件依赖）。"""
+    """真实节点 + MemorySaver 的本地编译图（复用 builder.build_graph 同一份装配）。"""
     from langgraph.checkpoint.memory import MemorySaver
-    from langgraph.graph import END, StateGraph
 
-    from app.article.graph.nodes import (
-        auto_check, generate_draft, generate_multi_platform, generate_outline,
-        human_final_review, human_review_outline, re_generate_outline,
-        route_outline,
-    )
-    from app.article.graph.state import ArticleState
+    from app.article.graph.builder import build_graph
 
-    b = StateGraph(ArticleState)
-    for name, fn in (
-        ("generate_outline", generate_outline),
-        ("human_review_outline", human_review_outline),
-        ("re_generate_outline", re_generate_outline),
-        ("generate_draft", generate_draft),
-        ("generate_multi_platform", generate_multi_platform),
-        ("auto_check", auto_check),
-        ("human_final_review", human_final_review),
-    ):
-        b.add_node(name, fn)
-    b.set_entry_point("generate_outline")
-    b.add_edge("generate_outline", "human_review_outline")
-    b.add_conditional_edges("human_review_outline", route_outline, {
-        "generate_draft": "generate_draft",
-        "re_generate_outline": "re_generate_outline",
-        END: END,
-    })
-    b.add_edge("re_generate_outline", "human_review_outline")
-    b.add_edge("generate_draft", "generate_multi_platform")
-    b.add_edge("generate_multi_platform", "auto_check")
-    b.add_edge("auto_check", "human_final_review")
-    b.add_edge("human_final_review", END)
-    return b.compile(checkpointer=MemorySaver())
+    return build_graph(checkpointer=MemorySaver())
 
 
 def _init_state(need_review: bool = True) -> dict:
@@ -225,3 +196,50 @@ class TestGraphApi(unittest.TestCase):
         errors = [d for e, d in events if e == "error"]
         self.assertEqual(len(errors), 1)
         self.assertIn("RuntimeError", errors[0]["message"])
+
+
+# --------------------------------------------------------------------------- #
+# 并发隔离：同一进程两个 thread 并发执行，State 互不串扰
+# --------------------------------------------------------------------------- #
+
+class TestThreadIsolation(unittest.TestCase):
+    """官方并发要求：thread_id 隔离 + 并发任务状态不串扰。
+
+    真实编译图 + MemorySaver + 假 LLM：两个线程同时跑完整流水线，
+    各自 thread 的 outline 必须只包含自己事件的内容。
+    """
+
+    def test_two_threads_no_state_cross_talk(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest import mock
+
+        from app.article.graph import runtime, nodes as graph_nodes
+
+        graph = _compile_memory_graph()
+
+        def fake_invoke(system, user, *args, **kwargs):
+            tag = "事件甲" if "事件甲" in user else "事件乙"
+            return f"大纲内容[{tag}]"
+
+        def run(tag: str) -> tuple[str, dict]:
+            material = _init_state(True) | {"event_title": tag}
+            thread_id = f"t-iso-{tag}"
+            result = runtime.run_graph_step(material, thread_id)
+            state = graph.get_state(
+                {"configurable": {"thread_id": thread_id}}).values or {}
+            return thread_id, {"result": result, "state": state}
+
+        with mock.patch.object(graph_nodes, "_invoke", side_effect=fake_invoke), \
+             mock.patch.object(runtime, "get_graph", return_value=graph):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes = dict(zip(("甲", "乙"), pool.map(run, ("事件甲", "事件乙"))))
+
+        # 各自都停在审核断点（首段完成）
+        for tag, (thread_id, out) in outcomes.items():
+            self.assertEqual(out["result"]["status"], "paused", thread_id)
+            self.assertIn(f"事件{tag}", out["result"]["interrupt"]["content"])
+        # State 串扰断言：每个 thread 的 outline 只含自己事件的大纲
+        self.assertIn("事件甲", outcomes["甲"][1]["state"]["outline"])
+        self.assertNotIn("事件乙", outcomes["甲"][1]["state"]["outline"])
+        self.assertIn("事件乙", outcomes["乙"][1]["state"]["outline"])
+        self.assertNotIn("事件甲", outcomes["乙"][1]["state"]["outline"])

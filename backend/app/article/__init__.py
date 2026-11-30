@@ -5,7 +5,7 @@
     cluster.py         聚合：SimHash + 向量把 pending topic 合并成 event（定时执行）
     llm.py             生成：兼容垫片（实现已拆分到 graph/ 包，保留旧 import 路径）
     graph/             生成工作流分层包：config/state/nodes/saver/builder/runner
-                       + graph/router.py（SSE 流式与快照调试接口，/graph/*）
+                       + graph_router.py（SSE 流式与快照调试接口，/graph/*，article 层）
     scheduler.py       调度：采集/聚合两个 asyncio 周期任务，间隔可配
     service.py         服务层：素材组装、任务登记、事务边界（供 API 路由调用）
     models.py          领域模型：SQLModel 表模型（建表走 create_all）+ Pydantic 视图

@@ -41,19 +41,21 @@
 
 from __future__ import annotations
 
-from ..core.logger import logger
-
 import asyncio
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from uuid import uuid7
 
+from ..core.logger import logger
 from . import service
 from .dal import TaskDAO
 from .graph.service import get_graph_service
 
 _LOG_PREFIX = "[article-worker]"
+
+# 后台任务强引用集：防事件循环 GC 掉未保存引用的任务（见 service._spawn_background）
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 
 def _log(message: str) -> None:
@@ -89,22 +91,44 @@ class ArticleWorker:
             max_workers=self.concurrency, thread_name_prefix="article-graph")
         self.worker_id = f"worker-{os.getpid()}-{str(uuid7())[:8]}"
         self._inflight: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------------ #
     # 主循环
     # ------------------------------------------------------------------ #
 
     async def run_forever(self) -> None:
-        """常驻主循环：扫描 -> 派发 -> 睡眠，直到进程被终止。"""
+        """常驻主循环：扫描 -> 派发 -> 睡眠，直到进程被终止。
+
+        停机信号（Ctrl-C / systemd stop）表现为取消本协程：
+        CancelledError 直接上抛，由 _amain 的 finally 走优雅停机。
+        """
         _log(f"worker 启动：id={self.worker_id} 并发={self.concurrency} "
              f"轮询间隔={self.poll_interval}s 失联阈值={self.stale_seconds}s")
         while True:
             try:
                 await self._scan_and_dispatch()
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 # 单轮扫描失败不退出：下一轮重试（DB 瞬时抖动等）
                 logger.error(f"{_LOG_PREFIX} 扫描轮次失败：{type(exc).__name__}: {exc}")
             await asyncio.sleep(self.poll_interval)
+
+    async def shutdown(self) -> None:
+        """优雅停机：取消在飞任务协程 -> 关闭线程池（不等待长同步任务）。
+
+        已在线程中运行的同步图段无法被强制终止——任务停在 running 状态，
+        心跳超时（ARTICLE_WORKER_STALE_SECONDS）后由其他 worker 接管续跑。
+        """
+        tasks = [t for t in self._tasks if not t.done()]
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        _log(f"worker 已停止：id={self.worker_id} "
+             f"（中断的任务段由心跳超时接管机制续跑）")
 
     async def _scan_and_dispatch(self) -> int:
         """领取并派发本轮可执行任务，返回派发数。
@@ -123,8 +147,12 @@ class ArticleWorker:
             if row.task_id in self._inflight:
                 continue
             self._inflight.add(row.task_id)
-            asyncio.create_task(self._run_claimed(row.task_id, row.status),
-                                name=f"article-worker-{row.task_id}")
+            task = asyncio.create_task(self._run_claimed(row.task_id, row.status),
+                                       name=f"article-worker-{row.task_id}")
+            self._tasks.add(task)
+            _BACKGROUND_TASKS.add(task)
+            task.add_done_callback(
+                lambda t: (_BACKGROUND_TASKS.discard(t), self._tasks.discard(t)))
             dispatched += 1
         if dispatched:
             _log(f"本轮派发 {dispatched} 个任务：inflight={sorted(self._inflight)}")
@@ -181,6 +209,10 @@ class ArticleWorker:
     async def _plan_task(self, task_id: str) -> tuple[str, object]:
         """按任务表现场规划下一段输入，返回 (action, payload)。
 
+        决策树统一收敛到 service.probe_resume_plan（inline 恢复/手动重试/
+        worker 领取共用同一棵），本方法只叠加 worker 特有的两步：
+        审批决定（review_decision）的消费与失效清理。
+
         action：
             resume    消费 API 记录的审批决定（payload={"thread_id","command"}）；
             review    还原审批卡（payload=interrupt dict，附 _thread_id）；
@@ -196,40 +228,29 @@ class ArticleWorker:
         thread_id = str(row.thread_id or "")
         decision = str(row.review_decision or "").strip()
 
+        # 统一探测：checkpoint 现场决定续跑方式（探测走 worker 自己的线程池）
+        plan = await service.probe_resume_plan(
+            thread_id, row.event_id, bool(row.need_review),
+            executor=self.pool, label=task_id)
+
         # 1) API 记录的审批决定：仅在确实停在 interrupt 时消费
-        if decision and thread_id:
-            has_cp = await service._has_checkpoint(thread_id, self.pool)
-            interrupt = (await self._probe(svc.pending_interrupt, thread_id)) if has_cp else None
-            if interrupt:
-                command = svc.resume_command(decision, str(row.review_suggest or ""))
-                return "resume", {"thread_id": thread_id, "command": command}
+        if decision and plan["action"] == "review":
+            command = svc.resume_command(decision, str(row.review_suggest or ""))
+            return "resume", {"thread_id": thread_id, "command": command}
+        if decision:
             # 决定已失效（状态不一致/崩溃残留）：清掉，走常规规划
             await service._update_task(task_id, review_decision="", review_suggest="")
 
-        # 2) checkpoint 现场决定续跑方式
-        if thread_id and await service._has_checkpoint(thread_id, self.pool):
-            interrupt = await self._probe(svc.pending_interrupt, thread_id)
-            if interrupt:
-                value = dict(interrupt)
-                value["_thread_id"] = thread_id
-                return "review", value
-            return "continue", None
-
-        # 3) 无 checkpoint：从头跑首段（素材被清理则失败）
-        material = await service.get_material_cached(row.event_id)
-        if material is None:
-            return "fail", "话题素材已被清理，无法继续生成"
-        return "fresh", svc.initial_state(
-            material.model_dump(), need_review=bool(row.need_review))
-
-    async def _probe(self, fn, thread_id: str):
-        """在工作线程池里执行同步探测（checkpoint/interrupt）。"""
-        loop = asyncio.get_running_loop()
-        try:
-            return await loop.run_in_executor(self.pool, fn, thread_id)
-        except Exception as exc:
-            _log(f"探测 checkpoint 失败 thread={thread_id}：{type(exc).__name__}: {exc}")
-            return None
+        # 2) 按 plan 分发（命名映射到 worker 动作）
+        if plan["action"] == "review":
+            value = dict(plan["interrupt"])
+            value["_thread_id"] = thread_id
+            return "review", value
+        if plan["action"] == "resume":
+            return "continue", None          # payload=None：从断点续跑
+        if plan["action"] == "fail":
+            return "fail", plan["reason"]
+        return "fresh", plan["step_input"]
 
 
 # --------------------------------------------------------------------------- #
@@ -237,15 +258,17 @@ class ArticleWorker:
 # --------------------------------------------------------------------------- #
 
 async def _amain() -> None:
-    """worker 启动序列：建库/补列（幂等）-> 常驻循环。"""
-    from ..core import database
+    """worker 启动序列：统一生命周期（建库/迁移/图预热，退出释放资源）-> 常驻循环。"""
+    from ..core.lifecycle import create_application
 
-    await database.init_db()
-    await service.migrate_task_columns()
-    await service.migrate_time_columns()
-    await service.migrate_article_columns()
-    worker = ArticleWorker()
-    await worker.run_forever()
+    async with create_application():
+        worker = ArticleWorker()
+        try:
+            await worker.run_forever()
+        finally:
+            # Ctrl-C / 停机信号：优雅收尾（取消在飞协程 + 关线程池），
+            # 随后 with 退出统一释放 checkpointer / 数据库引擎
+            await worker.shutdown()
 
 
 def main() -> int:

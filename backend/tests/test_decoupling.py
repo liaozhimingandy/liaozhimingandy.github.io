@@ -19,7 +19,7 @@ from unittest import mock
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-# workflow 核心：允许 import 的只有 langgraph/langchain/httpx/loguru/
+# workflow 核心：允许 import 的只有 langgraph/langchain/httpx2/loguru/
 # pydantic-settings/sqlmodel 等非 Web 依赖
 WORKFLOW_CORE_FILES = [
     "app/article/__init__.py",
@@ -29,6 +29,8 @@ WORKFLOW_CORE_FILES = [
     "app/article/graph/nodes.py",
     "app/article/graph/saver.py",
     "app/article/graph/builder.py",
+    "app/article/graph/edges.py",
+    "app/article/graph/runtime.py",
     "app/article/graph/runner.py",
     "app/article/graph/service.py",
     "app/article/worker.py",
@@ -96,12 +98,203 @@ class TestGraphServiceRun(unittest.IsolatedAsyncioTestCase):
 
         svc = GraphService()
         material = {"id": 1, "event_title": "标题", "source_contents": ["正文"]}
-        with mock.patch("app.article.graph.runner.run_one",
+        with mock.patch("app.article.graph.runtime.run_one",
                         return_value={"final_article": "定稿"}) as p:
             state = svc.run(material, "t-run", auto_approve=True)
         self.assertEqual(state["final_article"], "定稿")
         p.assert_called_once_with(material, "t-run", auto_approve=True)
 
 
+class TestInfrastructureGuards(unittest.TestCase):
+    """基础设施守卫：连接不导入建、池参数 Settings 化、线程池统一管理。"""
+
+    def test_db_engine_not_created_at_import(self) -> None:
+        """数据库连接不能在模块导入阶段创建（官方规范 6.1）。
+
+        create_async_engine 只允许出现在函数体内部（惰性构建）；
+        模块级只允许 None 单例占位。
+        """
+        src = (BACKEND_DIR / "app/core/database.py").read_text(encoding="utf-8")
+        for i, line in enumerate(src.splitlines(), start=1):
+            if "create_async_engine(" in line:
+                self.assertTrue(
+                    line.lstrip().startswith(("engine =", "engine = create", " ")),
+                    f"database.py 第 {i} 行在模块级创建引擎（import 即连接）：{line.strip()}")
+
+    def test_db_pool_settings_applied(self) -> None:
+        """连接池参数必须来自 Settings（官方规范 6.2），不允许硬编码。"""
+        from app.core import database
+        from app.core.config import Settings
+
+        settings = Settings(
+            _env_file=None,
+            AP_DATABASE_URL="postgresql+psycopg://u:p@h:5432/d",
+            AP_PG_POOL_MAX=3,
+            AP_DB_MAX_OVERFLOW=5,
+            AP_DB_POOL_RECYCLE=900,
+            AP_DB_POOL_PRE_PING=False,
+            AP_DB_ECHO=True,
+        )
+        with mock.patch.object(database, "get_settings", lambda: settings):
+            engine = database._build_engine()
+        try:
+            pool = engine.pool
+            self.assertEqual(pool.size(), 3)
+            self.assertEqual(pool._max_overflow, 5)
+            self.assertEqual(pool._recycle, 900)
+            self.assertIs(pool._pre_ping, False)
+            self.assertEqual(pool._timeout, 15.0)
+            self.assertIs(engine.echo, True)
+        finally:
+            engine.sync_engine.dispose()
+
+    def test_graph_package_has_no_db_session(self) -> None:
+        """Graph 层不拥有业务数据库 Session（官方规范第九节）。
+
+        runner.py 豁免：它是 CLI 独立运行入口（与 worker/standalone 同级的
+        入口适配器），session_scope 在函数体内惰性导入，只为 CLI 落库最终
+        结果；节点/构建器/运行时原语均不触碰数据库。
+        """
+        forbidden = ("AsyncSession", "session_scope", "get_session", "get_engine")
+        graph_dir = BACKEND_DIR / "app/article/graph"
+        offenders: list[str] = []
+        for py in sorted(graph_dir.glob("*.py")):
+            if py.name == "runner.py":   # CLI 入口适配器（惰性导入，见 docstring）
+                continue
+            src = py.read_text(encoding="utf-8")
+            for kw in forbidden:
+                if kw in src:
+                    offenders.append(f"{py.name}:{kw}")
+        # runner.py 本身只允许在函数体内惰性引用（不模块级建连接）
+        runner_src = (graph_dir / "runner.py").read_text(encoding="utf-8")
+        self.assertIn("    from ...core import database, session_scope", runner_src)
+        self.assertEqual(offenders, [],
+                         f"graph 包出现数据库 Session 依赖：{offenders}")
+
+    def test_threadpool_only_created_in_core_and_worker(self) -> None:
+        """ThreadPoolExecutor 只允许统一池模块与 worker 执行引擎两处创建
+        （官方规范 7.2：不允许业务模块各自建池）。"""
+        allowed = {"app/core/thread_pool.py", "app/article/worker.py"}
+        offenders: list[str] = []
+        for py in BACKEND_DIR.rglob("*.py"):
+            rel = py.relative_to(BACKEND_DIR).as_posix()
+            if rel.startswith((".venv", "venv", "logs", "scripts")) or "/." in rel:
+                continue
+            if rel in allowed or rel.startswith("tests"):
+                continue
+            if "ThreadPoolExecutor(" in py.read_text(encoding="utf-8", errors="ignore"):
+                offenders.append(rel)
+        self.assertEqual(offenders, [], f"越权创建线程池：{offenders}")
+
+
+class TestUnifiedThreadPool(unittest.IsolatedAsyncioTestCase):
+    """统一线程池：单例、run_blocking 通路、停机释放。"""
+
+    def tearDown(self) -> None:
+        from app.core.thread_pool import shutdown_thread_pool
+
+        shutdown_thread_pool()
+
+    async def test_run_blocking_and_singleton(self) -> None:
+        from app.core.thread_pool import get_thread_pool, run_blocking
+
+        result = await run_blocking(lambda a, b: a + b, 2, 3)
+        self.assertEqual(result, 5)
+        pool1 = get_thread_pool()
+        pool2 = get_thread_pool()
+        self.assertIs(pool1, pool2)  # 惰性单例
+
+    async def test_shutdown_resets_pool(self) -> None:
+        from app.core.thread_pool import get_thread_pool, shutdown_thread_pool
+
+        get_thread_pool()
+        shutdown_thread_pool()
+        self.assertIsNone(__import__("app.core.thread_pool",
+                                     fromlist=["_POOL"])._POOL)
+        shutdown_thread_pool()  # 幂等
+
+    async def test_worker_shutdown_cancels_and_closes(self) -> None:
+        """worker 优雅停机：取消在飞协程并关闭执行线程池（官方规范十四.8）。"""
+        import asyncio as _asyncio
+
+        from app.article.worker import ArticleWorker
+
+        worker = ArticleWorker(poll_interval=0.01, concurrency=1)
+        holder = _asyncio.Event()
+        running = _asyncio.create_task(holder.wait())
+        worker._tasks.add(running)
+        await worker.shutdown()
+        self.assertTrue(running.done())
+        self.assertTrue(worker.pool._shutdown)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSingleGraphAssembly(unittest.TestCase):
+    """官方架构守卫：全仓只允许 builder.py 一处 StateGraph 装配。"""
+
+    def test_stategraph_only_in_builder(self) -> None:
+        offenders: list[str] = []
+        for py in BACKEND_DIR.rglob("*.py"):
+            rel = py.relative_to(BACKEND_DIR).as_posix()
+            if rel.startswith((".venv", "venv", "logs", "scripts", "tests")) or "/." in rel:
+                continue
+            if rel in ("app/article/graph/builder.py",):
+                continue
+            src = py.read_text(encoding="utf-8", errors="ignore")
+            if "StateGraph(" in src:
+                offenders.append(rel)
+        self.assertEqual(offenders, [],
+                         f"以下文件自行装配 StateGraph（第二份 Graph 构建）：{offenders}")
+
+
+class TestLifecycle(unittest.IsolatedAsyncioTestCase):
+    """统一生命周期：create_application 初始化顺序与资源释放。"""
+
+    async def test_create_application_wires_and_disposes(self) -> None:
+        from langgraph.checkpoint.memory import MemorySaver
+
+        from app.core import database
+        from app.core.lifecycle import create_application
+
+        # 内存库 + 隔离 checkpointer + 迁移打桩（迁移仅对 Postgres 生效）
+        database.use_memory_engine()
+        self.addCleanup(database.dispose_engine)
+        with mock.patch("app.article.graph.builder.get_checkpointer",
+                        return_value=MemorySaver()), \
+             mock.patch("app.core.database.init_db",
+                        new=mock.AsyncMock(return_value=True)), \
+             mock.patch("app.core.database.dispose_engine",
+                        new=mock.AsyncMock()) as p_dispose, \
+             mock.patch("app.article.service.migrate_task_columns",
+                        new=mock.AsyncMock()), \
+             mock.patch("app.article.service.migrate_time_columns",
+                        new=mock.AsyncMock()), \
+             mock.patch("app.article.service.migrate_article_columns",
+                        new=mock.AsyncMock()):
+            async with create_application() as rt:
+                # graph 已预热编译：同一对象重复获取（惰性单例语义）
+                self.assertIsNotNone(rt.graph)
+                from app.article.graph.builder import get_graph
+                self.assertIs(get_graph(), rt.graph)
+            # 退出阶段释放数据库引擎（checkpointer 连接池同路径释放）
+            p_dispose.assert_awaited_once()
+
+    def test_close_checkpointer_idempotent(self) -> None:
+        """资源正确关闭：未初始化时 close 是 no-op，重复调用幂等。"""
+        from types import SimpleNamespace
+
+        from app.article.graph import saver
+
+        saver._CHECKPOINTER = None
+        saver.close_checkpointer()      # 未初始化：no-op
+        saver.close_checkpointer()      # 幂等
+
+        fake = SimpleNamespace(pool=mock.Mock(), conn=mock.Mock())
+        saver._CHECKPOINTER = fake
+        saver.close_checkpointer()
+        self.assertIsNone(saver._CHECKPOINTER)
+        fake.pool.close.assert_called_once()
+        fake.conn.close.assert_called_once()

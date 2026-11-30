@@ -25,14 +25,15 @@ stop() 取消任务并等待正在执行的一轮结束，不做强杀。
 
 
 from __future__ import annotations
-from ..core.logger import logger
 
 import asyncio
 import time
+from datetime import datetime, timezone
 
 from .. import config
 from ..core import session_scope
-from . import cluster, collector
+from ..core.logger import logger
+from . import caching, cluster, collector
 from .dal import TopicDAO
 
 # 每阶段一把执行锁：定时任务与手动触发互斥，同一阶段不重叠
@@ -51,7 +52,12 @@ def _log(message: str) -> None:
 
 
 def _now() -> str:
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+    """采集/聚合完成时间：UTC ISO 8601 + 时区偏移（与 service._now() 同格式）。
+
+    历史实现是本地时间 naive 字符串，跨时区排查/前端解析都会误读——
+    时间戳统一收敛为带偏移的 UTC ISO，前端 new Date() 可直接正确换算。
+    """
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 async def run_collect_now() -> dict:
@@ -63,6 +69,8 @@ async def run_collect_now() -> dict:
         try:
             stats = await collector.run_collect()
             _LAST_COLLECT.update(finished_at=_now(), ok=True, stats=stats)
+            # 采集入库后话题可能变化：失效话题缓存，让新话题立即可见
+            caching.topics.clear()
             _log(f"采集完成：{stats} | 耗时 {time.time() - started:.1f}s")
             return stats
         except Exception as exc:
@@ -85,6 +93,8 @@ async def run_cluster_now() -> int:
                 pending = await TopicDAO(session).count_pending()
             await cluster.cluster_new_topics()
             _LAST_CLUSTER.update(finished_at=_now(), ok=True)
+            # 聚合生成/更新 event：失效话题缓存
+            caching.topics.clear()
             _log(f"聚合完成（pending={pending}）| 耗时 {time.time() - started:.1f}s")
             return pending
         except Exception as exc:

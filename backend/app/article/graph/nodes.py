@@ -1,5 +1,9 @@
 """工作流节点函数：从原 app/article/llm.py 原样迁移，业务逻辑零改动。
 
+只负责状态更新（输入 state -> 输出增量），节点间流转（普通边/条件边/
+审核路由）见 edges.py；不依赖 FastAPI、不读 HTTP Request、不在全局
+变量存任务状态。
+
 节点清单（与 builder.py 的图装配一一对应）：
     generate_outline         生成大纲
     human_review_outline     人工审核大纲（HITL interrupt 断点）
@@ -13,14 +17,12 @@
 LLM 调用统一走 _invoke（失败自动重试）。生成稿件的行为与重构前完全一致。
 """
 
-from ...core.logger import logger
-
 import json
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.graph import END
 from langgraph.types import interrupt  # HITL 审核断点（节点函数内直接调用）
 
+from ...core.logger import logger
 from .. import prompt_manager as prompts
 from .config import (
     LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_RETRIES, unsafe_http_client,
@@ -100,7 +102,7 @@ def _parse_review_answer(answer: object) -> tuple[str, str]:
         suggest = ""
     if decision not in (REVIEW_PASS, REVIEW_MODIFY, REVIEW_REJECT):
         decision = REVIEW_REJECT
-    # 终审只允许 pass/reject；modify 在终审阶段无意义，降级为 reject
+    # 终审只允许 pass/reject：modify 的降级在 human_final_review 节点内做
     return decision, suggest
 
 
@@ -140,15 +142,6 @@ def human_review_outline(state: ArticleState) -> ArticleState:
     })
     decision, suggest = _parse_review_answer(answer)
     return {"outline_review": decision, "modify_suggest": suggest}
-
-
-def route_outline(state: ArticleState):
-    """大纲路由判断"""
-    if state["outline_review"] == "pass":
-        return "generate_draft"
-    if state["outline_review"] == "modify":
-        return "re_generate_outline"
-    return END
 
 
 def re_generate_outline(state: ArticleState) -> ArticleState:
@@ -207,14 +200,22 @@ def human_final_review(state: ArticleState) -> ArticleState:
     answer = interrupt({
         "stage": "final",
         "title": "终审",
-        "content": json.dumps({
-            "check_report": state["check_report"],
-            "draft": state["draft"],
-            "multi_platform": state.get("multi_platform", {}),
-        }, ensure_ascii=False),
+        # content 用 Markdown（质检报告 + 母稿正文）：前端审批卡按 Markdown
+        # 渲染，用户看到可读的文章内容而非 JSON 串；结构化字段仍留在
+        # state（final_article/multi_platform）供后续节点与落库使用
+        "content": (
+            "## 质检报告\n\n"
+            f"{state['check_report']}\n\n"
+            "---\n\n"
+            "## 母稿\n\n"
+            f"{state['draft']}"
+        ),
         "options": ["pass", "reject"],
     })
     decision, _ = _parse_review_answer(answer)
+    if decision == REVIEW_MODIFY:
+        # 终审只允许 pass/reject；modify 在终审阶段无意义，按 fail-closed 降级为 reject
+        decision = REVIEW_REJECT
     # 终审 pass 才定稿；reject 留空 final_article，仍落库供回溯
-    final_article = state["draft"] if decision == "pass" else ""
+    final_article = state["draft"] if decision == REVIEW_PASS else ""
     return {"final_review": decision, "final_article": final_article}

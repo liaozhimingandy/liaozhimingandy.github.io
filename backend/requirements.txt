@@ -19,7 +19,8 @@ cryptography==50.0.2
 langchain-openai==1.8.5
 langgraph==1.2.24
 langgraph-checkpoint-postgres==3.2.1
-httpx==0.28.1
+# HTTP 客户端用 httpx2（httpx 后继库，API 兼容；openai SDK 3.x 内部同源依赖）
+httpx2==2.16.2
 # 热点采集与正文提取（requests 为 collector 顶层导入，trafilatura 为核心采集依赖）
 requests==2.34.2
 trafilatura==2.4.0

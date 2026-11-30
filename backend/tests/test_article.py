@@ -12,12 +12,13 @@ import asyncio
 import os
 import unittest
 from unittest import mock
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 from app import runtime
 from app.core import database
 from app.core.database import get_session
-from app.article import service
+from app.article import caching, service
 from app.article.dal import ArticleDAO, EventDAO, NewsDAO, RelDAO, TopicDAO
 from app.article.models import ArticleEvent, ArticleNews
 from main import app
@@ -28,9 +29,15 @@ from main import app
 # --------------------------------------------------------------------------- #
 
 def _use_memory_db() -> None:
-    """切换到全新 SQLite 内存引擎并建表（同步封装，测试 setUp 用）。"""
+    """切换到全新 SQLite 内存引擎并建表（同步封装，测试 setUp 用）。
+
+    读缓存是进程级单例：换库即失效，避免上一个用例缓存的话题/文章
+    泄漏到当前用例（生产环境由写路径主动失效，无需此步）。
+    """
     database.use_memory_engine()
     asyncio.run(database.init_tables())
+    caching.topics.clear()
+    caching.articles.clear()
 
 
 def _dispose_memory_db() -> None:
@@ -136,28 +143,28 @@ class TestArticleDal(unittest.IsolatedAsyncioTestCase):
                 "draft": "v1", "multi_platform": {"wechat": "公众号版"},
                 "source_urls": ["https://example.com/a"],
                 "images": [{"img_url": "images/x/a.webp", "alt": ""}],
-                "model": "aim-1", "status": "review", "uuid": "u-1",
+                "model": "aim-1", "status": "review", "id": UUID("01900000-0000-7000-8000-000000000001"),
             })
             second = await dao.save_new_version({
                 "event_id": 1, "event_title": "测试事件", "draft": "v2",
-                "uuid": "u-2",
+                "id": UUID("01900000-0000-7000-8000-000000000002"),
             })
-            self.assertTrue(first > 0 and second > first)
+            self.assertTrue(str(first) < str(second))
 
             items = await dao.list_articles(event_id=1)
             self.assertEqual(len(items), 1)  # 默认只看当前版本
-            self.assertEqual(items[0].id, second)
+            self.assertEqual(str(items[0].id), str(second))
             self.assertTrue(items[0].is_current)
 
             history = await dao.list_articles(event_id=1, include_history=True)
             self.assertEqual(len(history), 2)
 
-            detail = await dao.get_by_uuid("u-2")
+            detail = await dao.get_by_id(str(second))
             self.assertIsNotNone(detail)
             assert detail is not None
             self.assertEqual(detail.draft, "v2")
             self.assertEqual(detail.multi_platform, {})
-            self.assertIsNone(await dao.get_by_uuid("nonexistent"))
+            self.assertIsNone(await dao.get_by_id("not-a-uuid"))
 
     async def test_mark_status_unknown_event(self) -> None:
         async with database.session_scope() as session:
@@ -202,16 +209,16 @@ class TestArticleServiceDb(unittest.IsolatedAsyncioTestCase):
         async with database.session_scope() as session:
             svc = service.ArticleService(session)
             article_id = await svc.save_generation_result(
-                material, thread_id="t-1", article_uuid="gen-uuid-1",
+                material, thread_id="t-1", article_id="01900000-0000-7000-8000-00000000000a",
                 state={"outline": "大纲", "draft": "初稿", "final_article": "定稿",
                        "final_review": "pass", "multi_platform": {}},
                 model_name="aim-1",
             )
-        self.assertTrue(article_id > 0)
+        self.assertTrue(article_id)
 
         async with database.session_scope() as session:
             dao = ArticleDAO(session)
-            saved = await dao.get_by_uuid("gen-uuid-1")
+            saved = await dao.get_by_id("01900000-0000-7000-8000-00000000000a")
             self.assertIsNotNone(saved)
             assert saved is not None
             self.assertEqual(saved.final_article, "定稿")
@@ -243,7 +250,7 @@ class TestArticleServiceDb(unittest.IsolatedAsyncioTestCase):
         async with database.session_scope() as session:
             svc = service.ArticleService(session)
             await svc.save_generation_result(
-                material, thread_id="t-2", article_uuid="gen-uuid-2",
+                material, thread_id="t-2", article_id="01900000-0000-7000-8000-00000000000b",
                 state={
                     "outline": "大纲", "draft": "初稿",
                     "final_article": long_text, "final_review": "pass",
@@ -256,7 +263,7 @@ class TestArticleServiceDb(unittest.IsolatedAsyncioTestCase):
             )
 
         async with database.session_scope() as session:
-            saved = await ArticleDAO(session).get_by_uuid("gen-uuid-2")
+            saved = await ArticleDAO(session).get_by_id("01900000-0000-7000-8000-00000000000b")
             assert saved is not None
             # 封面：第一张本地图（远程图不参与），转成站点根路径
             self.assertEqual(saved.cover_image, "/images/x/a.webp")
@@ -426,14 +433,14 @@ class TestArticleServiceTasks(unittest.IsolatedAsyncioTestCase):
         from app.article.dal import TaskDAO
 
         task = await service._register_task(42, "落库事件", thread_id="t-42",
-                                            article_uuid="u-42")
+                                            article_id="u-42")
         async with database.session_scope() as session:
             row = await TaskDAO(session).get_by_task_id(task.task_id)
         self.assertIsNotNone(row)
         assert row is not None
         self.assertEqual(row.event_id, 42)
         self.assertEqual(row.thread_id, "t-42")
-        self.assertEqual(row.article_uuid, "u-42")
+        self.assertEqual(row.article_id, "u-42")
         self.assertEqual(row.status, service.TASK_STATUS_QUEUED)
 
     async def test_generate_for_event_requires_availability(self) -> None:
@@ -476,7 +483,7 @@ class TestArticleServiceTasks(unittest.IsolatedAsyncioTestCase):
 
     async def test_apply_step_result_paused_writes_review_fields(self) -> None:
         task = await service._register_task(10, "大纲待审")
-        ctx = {"thread_id": "t-x", "material": None, "article_uuid": "u-x"}
+        ctx = {"thread_id": "t-x", "material": None, "article_id": "u-x"}
         status = await service._apply_step_result(task.task_id, {
             "status": "paused", "stage": "outline",
             "interrupt": {"title": "大纲审核", "content": "大纲正文",
@@ -537,7 +544,7 @@ class TestArticleServiceTasks(unittest.IsolatedAsyncioTestCase):
 
         with mock.patch.object(service, "_has_checkpoint",
                                new=mock.AsyncMock(return_value=True)), \
-             mock.patch("app.article.graph.runner.pending_interrupt", return_value=interrupt):
+             mock.patch("app.article.graph.runtime.pending_interrupt", return_value=interrupt):
             count = await service.recover_stale_tasks()
         self.assertEqual(count, 1)
         snap = await service.get_task(task.task_id)
@@ -579,7 +586,7 @@ class TestArticleServiceTasks(unittest.IsolatedAsyncioTestCase):
         节点继续，重试耗尽才标失败。
         """
         task = await service._register_task(33, "重试任务", thread_id="t-retry")
-        ctx = {"thread_id": "t-retry", "material": mock.Mock(), "article_uuid": "u"}
+        ctx = {"thread_id": "t-retry", "material": mock.Mock(), "article_id": "u"}
         inputs: list = []
 
         def _fake_graph_step(step_input, thread_id):
@@ -600,7 +607,7 @@ class TestArticleServiceTasks(unittest.IsolatedAsyncioTestCase):
                                new=mock.AsyncMock(return_value=True)), \
              mock.patch.object(service, "_apply_step_result",
                                side_effect=_fake_apply), \
-             mock.patch("app.article.graph.runner.run_graph_step",
+             mock.patch("app.article.graph.runtime.run_graph_step",
                         side_effect=_fake_graph_step), \
              mock.patch("asyncio.sleep", new=mock.AsyncMock()):
             status = await service.run_generation_segment(task.task_id, {"x": 1})
@@ -844,7 +851,7 @@ class TestArticleApi(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 2, "首轮与至少一个后续间隔都应实际执行")
 
     def test_literal_routes_take_priority_over_uuid(self) -> None:
-        """/v1/articles/generator 是字面量路由，不能被 /{article_uuid} 吞掉。"""
+        """/v1/articles/generator 是字面量路由，不能被 /{article_id} 吞掉。"""
         with mock.patch("app.config.portal_admin_subs",
                         return_value={"demo-admin"}):
             resp = self.client.get("/v1/articles/generator",
@@ -877,7 +884,7 @@ class TestHitlSegmentedExecution(unittest.IsolatedAsyncioTestCase):
 
         from langgraph.checkpoint.memory import MemorySaver
         from langgraph.graph import END, START, StateGraph
-        from app.article.graph import runner as llm
+        from app.article.graph import runtime as llm
 
         class S(TypedDict):
             calls: int
@@ -913,7 +920,7 @@ class TestHitlSegmentedExecution(unittest.IsolatedAsyncioTestCase):
         from langgraph.checkpoint.memory import MemorySaver
         from langgraph.graph import END, START, StateGraph
         from langgraph.types import interrupt
-        from app.article.graph import runner as llm
+        from app.article.graph import runtime as llm
 
         class S(TypedDict):
             log: list
@@ -946,7 +953,7 @@ class TestHitlSegmentedExecution(unittest.IsolatedAsyncioTestCase):
         回归 bug：审核节点漏 import interrupt 时，mock graph 测试全绿，
         但真实运行报 NameError，任务永远卡在 running。此测试直接触发真实节点。
         """
-        from app.article.graph import nodes, runner as llm
+        from app.article.graph import nodes, runtime as llm
 
         def fake_invoke(system: str, user: str) -> str:
             if any(k in system for k in ("多平台", "公众号")):
@@ -978,7 +985,7 @@ class TestHitlSegmentedExecution(unittest.IsolatedAsyncioTestCase):
         回归背景：人工审核做成可配置后，关闭时必须真的跳过两个 interrupt，
         任务从 queued 直接跑完，前端不会再收到审批卡。
         """
-        from app.article.graph import nodes, runner as llm
+        from app.article.graph import nodes, runtime as llm
 
         def fake_invoke(system: str, user: str) -> str:
             if any(k in system for k in ("多平台", "公众号")):
