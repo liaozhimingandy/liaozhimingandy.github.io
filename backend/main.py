@@ -4,7 +4,7 @@
   1. 托管 Vite 构建产物（前端 SPA），并提供 history 路由回退；
   2. 提供元信息接口（health/version/auth-mode）与「工具注册表」API（全局元数据）；
   3. 提供「公共配置表」API（用户密文配置的云端存取）；
-  4. 提供 article 流水线 API（自媒体热点采集/聚合/文章生成，见 app/article/router.py，
+  4. 提供 article 流水线 API（自媒体热点采集/聚合/文章生成，见 src/app/article/router.py，
      后台调度在 lifespan 启停，可用 ARTICLE_SCHEDULER_ENABLED=0 关闭）。
 零知识边界：公共配置表存的 value 是不透明密文 blob。后端不定义账户/条目明文模型、
 不解密、不解析 value 内容、不记录明文，也不接触用户密钥。所有加解密在浏览器端完成。

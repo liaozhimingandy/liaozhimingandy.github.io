@@ -5,15 +5,16 @@
 #   - Dockerfile 在 backend/Dockerfile（API：FastAPI + uvicorn）和
 #     backend/Dockerfile.worker（LangGraph worker：python -m app.article.worker，
 #     无 HTTP 端口的常驻任务消费者）；构建上下文必须是 ./backend
-#     （COPY requirements*.txt / app/ 都相对 backend/），不是仓库根。
+#     （COPY requirements*.txt / src/ 都相对 backend/），不是仓库根。
 #   - 两个镜像用同一个 build/verify job 的 matrix 构建，共享凭据探测结果；
 #     标签策略完全一致（dev/sha-<commit>/latest/APP_VERSION）。
-#   - 镜像内只有 /app/main.py（API）、/app/app/、/app/requirements*.txt；
-#     没有 VERSION 文件、没有 src/、没有前端 dist（前端由 GitHub Pages 托管）。
+#   - 标准 src layout：镜像内只有 /app/main.py（API）、/app/src/app/、
+#     /app/requirements*.txt；PYTHONPATH=/app/src。没有 VERSION 文件、
+#     没有前端 dist（前端由 GitHub Pages 托管）。
 #   - API 镜像提供 /v1/* API：容器内是 HTTP :8080，HTTPS 由 api.alsoapp.com
 #     反向代理终结 TLS 后再转到容器，不需要把证书塞进镜像。
 #   - worker 镜像不监听端口：verify 用依赖导入冒烟替代 /v1/health 探针。
-#   - 版本号唯一来源是 backend/app/config.py 的 APP_VERSION，不再依赖 VERSION 文件。
+#   - 版本号唯一来源是 backend/src/app/config.py 的 APP_VERSION，不再依赖 VERSION 文件。
 #
 # 触发：
 #   push main 且 backend/** 或本工作流变化 → 再由 changes 作业用 git diff 复核；
@@ -158,8 +159,8 @@ jobs:
           set -euo pipefail
           SHORT_SHA="${GITHUB_SHA::7}"
 
-          # 版本唯一来源：backend/app/config.py；不读根 VERSION（本项目没有该文件）
-          APP_VERSION="$(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' backend/app/config.py | head -1)"
+          # 版本唯一来源：backend/src/app/config.py；不读根 VERSION（本项目没有该文件）
+          APP_VERSION="$(sed -n 's/^APP_VERSION = "\([^"]*\)".*/\1/p' backend/src/app/config.py | head -1)"
           [ -n "${APP_VERSION}" ] || APP_VERSION="unknown"
 
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
@@ -439,9 +440,9 @@ jobs:
           echo "校验镜像引用：${REF}"
           docker pull "${REF}"
 
-          # 镜像内文件布局按 backend/Dockerfile：app/、sql/、requirements.txt
+          # 镜像内文件布局按 backend/Dockerfile：src/app/、sql/、requirements.txt
           docker run --rm --entrypoint sh "${REF}" -c \
-            'test -f /app/main.py && test -f /app/app/config.py && test -f /app/sql/001_tool_configs.sql && test -f /app/requirements.txt'
+            'test -f /app/main.py && test -f /app/src/app/config.py && test -f /app/sql/001_tool_configs.sql && test -f /app/requirements.txt'
           echo "镜像内文件布局校验通过"
 
           CID="$(docker run -d --rm -p 18080:8080 "${REF}")"
@@ -469,7 +470,7 @@ jobs:
 
           # 文件布局：worker 链路代码在位，且不含 API 专属文件（证明依赖确实精简）
           docker run --rm --entrypoint sh "${REF}" -c \
-            'test -f /app/app/article/worker.py && test -f /app/app/article/graph/service.py && test -f /app/requirements.worker.txt && ! test -f /app/main.py'
+            'test -f /app/src/app/article/worker.py && test -f /app/src/app/article/graph/service.py && test -f /app/requirements.worker.txt && ! test -f /app/main.py'
           echo "worker 文件布局校验通过（无 main.py，依赖为精简子集）"
 
           # 冒烟：worker 关键链路可导入（langgraph/langchain/sqlmodel/psycopg 全链路）

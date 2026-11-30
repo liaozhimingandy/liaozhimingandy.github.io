@@ -27,8 +27,9 @@ WORKDIR /app
 COPY requirements.worker.txt /app/requirements.worker.txt
 RUN pip install --no-cache-dir -r /app/requirements.worker.txt
 
-# 应用代码（迁移在代码内，无需 sql/ 与 main.py）
-COPY app/ /app/app/
+# 应用代码（标准 src layout；迁移在代码内，无需 sql/ 与 main.py）
+COPY src/ /app/src/
+ENV PYTHONPATH=/app/src
 
 RUN useradd --system --create-home --shell /usr/sbin/nologin graphworker \
     && chown -R graphworker:graphworker /app

@@ -41,9 +41,9 @@ backend/langgraph/
   Python 3.14 内置的 `uuid.uuid7()`；显式指定后 CLI 改用官方 `langchain/langgraph-api:3.14`。
 - `dependencies: [".."]`：从本目录向上一级安装 `backend/pyproject.toml` 项目（图节点依赖
   LLM/SQLAlchemy 等）。CLI 会把 `backend/` 作为额外构建上下文 `COPY --from=backend`。
-  对应地，`pyproject.toml` 里用 `[tool.setuptools.packages.find] include = ["app*"]`
-  显式声明只打包 `app`——否则 flat-layout 下 `app/sql/logs/standalone` 多个顶层目录
-  会让 `pip install -e .` 报「Multiple top-level packages discovered」。
+  项目采用**标准 src layout**：`pyproject.toml` 里
+  `[tool.setuptools.packages.find] where = ["src"] include = ["app*"]`——
+  唯一可安装包是 `src/app`，`tests/` `standalone/` `sql/` 等留在仓库根不参与打包。
 - `graphs.article`：指向 **`server_graph()` 工厂**，而不是 `get_graph()`。
   - 工厂返回**未编译**的 `StateGraph`，由平台调用 `compile()` 并注入自己的 checkpointer；
   - 生产 `get_graph()` 会调用 `saver.get_checkpointer()`，本地 `.env` 里配的是生产 Postgres DSN，

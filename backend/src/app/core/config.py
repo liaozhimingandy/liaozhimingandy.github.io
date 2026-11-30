@@ -22,12 +22,12 @@ from urllib.parse import quote
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# 目录结构：
-#   backend/app/core/config.py   本文件
-#   backend/                     BACKEND_DIR（.env 所在目录）
-#   <repo>/                      PROJECT_ROOT
-#   frontend/dist/               Vite 构建产物（由 FastAPI 托管）
-BACKEND_DIR: Path = Path(__file__).resolve().parent.parent.parent
+# 目录结构（标准 src layout）：
+#   backend/src/app/core/config.py  本文件
+#   backend/                        BACKEND_DIR（.env 所在目录，parents[3]）
+#   <repo>/                         PROJECT_ROOT
+#   frontend/dist/                  Vite 构建产物（由 FastAPI 托管）
+BACKEND_DIR: Path = Path(__file__).resolve().parents[3]
 PROJECT_ROOT: Path = BACKEND_DIR.parent
 DIST_DIR: Path = PROJECT_ROOT / "frontend" / "dist"
 STANDARDS_VERSION_FILE: Path = PROJECT_ROOT / ".ai-standards" / "VERSION"

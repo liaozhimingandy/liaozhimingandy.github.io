@@ -17,9 +17,11 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 # 应用入口与代码、SQL 迁移脚本（迁移由 compose 的 init 服务或运维手动执行）
+# 标准 src layout：包在 src/app，PYTHONPATH 指向 src（镜像内不做 editable install）
 COPY main.py /app/main.py
-COPY app/ /app/app/
+COPY src/ /app/src/
 COPY sql/ /app/sql/
+ENV PYTHONPATH=/app/src
 
 RUN useradd --system --create-home --shell /usr/sbin/nologin toolsapp \
     && chown -R toolsapp:toolsapp /app

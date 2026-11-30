@@ -9,40 +9,41 @@
 ```text
 backend/
 ├── main.py                    # FastAPI 入口：create_app + lifespan，无业务逻辑
-├── pyproject.toml / uv.lock   # 依赖（uv 管理）
-├── Dockerfile                 # 生产镜像（uv sync --no-dev）
+├── pyproject.toml / uv.lock   # 依赖（uv 管理，标准 src layout）
+├── Dockerfile                 # 生产镜像（PYTHONPATH=/app/src）
 │
-├── app/
-│   ├── core/                  # 基础设施层（全入口共享）
-│   │   ├── config.py          # Settings 单例（pydantic-settings，.env）
-│   │   ├── database.py        # AsyncEngine / async_sessionmaker / get_session / session_scope
-│   │   ├── thread_pool.py     # 统一阻塞任务线程池（run_blocking / shutdown）
-│   │   ├── lifecycle.py       # create_application()：三入口统一生命周期
-│   │   ├── logger.py          # loguru 日志出口
-│   │   └── ...
-│   ├── api_common.py          # api_error + 鉴权依赖（Router 层公共件）
-│   ├── auth.py                # Logto/dev/passthrough 鉴权
-│   ├── portal/                # 门户模块（router/service/models）
-│   └── article/               # 文章业务模块
-│       ├── router.py          # /v1/articles/* 业务 HTTP 接口
-│       ├── graph_router.py    # /graph/* 调试接口（SSE 流式/快照/图结构）
-│       ├── graph_schemas.py   # graph 接口 Pydantic 契约
-│       ├── service.py         # ArticleService：业务任务编排（三入口共用）
-│       ├── worker.py          # 独立 worker 进程（任务表即队列）
-│       ├── scheduler.py       # 采集/聚合调度（asyncio 任务）
-│       ├── collector/cluster  # 新闻采集与聚类（阻塞调用走线程）
-│       ├── dal/article.py     # Repository（全 async def，只 flush 不 commit）
-│       ├── models.py          # SQLModel 表模型
-│       └── graph/             # LangGraph 工作流（只放图相关）
-│           ├── state.py       # ArticleState + 审核常量
-│           ├── nodes.py       # 7 个节点（同步实现，在线程池中执行）
-│           ├── edges.py       # 边注册 + 审核条件路由
-│           ├── builder.py     # build_graph(checkpointer) 唯一装配 + compile 单例
-│           ├── config.py      # LLM 连接（httpx2.Client，verify=False + 分段超时）
-│           ├── saver.py       # Checkpointer（Postgres 池/SQLite/Memory）+ 关闭
-│           ├── runtime.py     # 执行原语（run_step/探测/resume/initial_state）
-│           ├── runner.py      # CLI 入口适配器（python -m app.article.graph.runner）
-│           └── service.py     # GraphService 门面（无状态单例）
+├── src/                       # 标准 src layout：唯一可安装包目录
+│   └── app/
+│       ├── core/              # 基础设施层（全入口共享）
+│       │   ├── config.py      # Settings 单例（pydantic-settings，.env）
+│       │   ├── database.py    # AsyncEngine / async_sessionmaker / get_session / session_scope
+│       │   ├── thread_pool.py # 统一阻塞任务线程池（run_blocking / shutdown）
+│       │   ├── lifecycle.py   # create_application()：三入口统一生命周期
+│       │   ├── logger.py      # loguru 日志出口
+│       │   └── ...
+│       ├── api_common.py      # api_error + 鉴权依赖（Router 层公共件）
+│       ├── auth.py            # Logto/dev/passthrough 鉴权
+│       ├── portal/            # 门户模块（router/service/models）
+│       └── article/           # 文章业务模块
+│           ├── router.py      # /v1/articles/* 业务 HTTP 接口
+│           ├── graph_router.py# /graph/* 调试接口（SSE 流式/快照/图结构）
+│           ├── graph_schemas.py # graph 接口 Pydantic 契约
+│           ├── service.py     # ArticleService：业务任务编排（三入口共用）
+│           ├── worker.py      # 独立 worker 进程（任务表即队列）
+│           ├── scheduler.py   # 采集/聚合调度（asyncio 任务）
+│           ├── collector/cluster # 新闻采集与聚类（阻塞调用走线程）
+│           ├── dal/article.py # Repository（全 async def，只 flush 不 commit）
+│           ├── models.py      # SQLModel 表模型
+│           └── graph/         # LangGraph 工作流（只放图相关）
+│               ├── state.py   # ArticleState + 审核常量
+│               ├── nodes.py   # 7 个节点（同步实现，在线程池中执行）
+│               ├── edges.py   # 边注册 + 审核条件路由
+│               ├── builder.py # build_graph(checkpointer) 唯一装配 + compile 单例
+│               ├── config.py  # LLM 连接（httpx2.Client，verify=False + 分段超时）
+│               ├── saver.py   # Checkpointer（Postgres 池/SQLite/Memory）+ 关闭
+│               ├── runtime.py # 执行原语（run_step/探测/resume/initial_state）
+│               ├── runner.py  # CLI 入口适配器（python -m app.article.graph.runner）
+│               └── service.py # GraphService 门面（无状态单例）
 ├── standalone/run_workflow.py # 独立运行入口（--event-id / --task-id / --input）
 └── tests/                     # pytest（含架构守卫 test_decoupling.py）
 ```
@@ -167,7 +168,7 @@ create_application()  [core/lifecycle.py]
 
 ## 10. 异常处理
 
-- `api_error()` 统一 HTTP 错误结构（`app/api_common.py`）；业务层结构化异常
+- `api_error()` 统一 HTTP 错误结构（`src/app/api_common.py`）；业务层结构化异常
   `GeneratorUnavailableError`/`EventBusyError`（含前缀兼容）→ 503/409。
 - 段级瞬时故障重试（3 次、指数退避、checkpoint 续跑不重耗 LLM）；
   worker 单任务异常收敛到任务表，不拖垮进程；单轮扫描失败下一轮重试。

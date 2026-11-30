@@ -1,7 +1,7 @@
 # =============================================================================
 # LangGraph worker 容器编排示例：API 与 worker 分容器部署（worker 执行模式）。
 #
-# 架构（与 app/article/worker.py 模块文档一致）：
+# 架构（与 src/app/article/worker.py 模块文档一致）：
 #   article_generation_task 表就是队列——
 #     fastapi-ap       只登记任务/落审批决定/失败重试（不执行任何 LangGraph 代码）；
 #     langgraph-worker 常驻轮询任务表，CAS 领取后在 ThreadPoolExecutor 执行图段。

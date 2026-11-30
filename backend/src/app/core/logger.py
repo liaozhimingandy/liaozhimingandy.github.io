@@ -31,8 +31,8 @@ _DEFAULT_FORMAT = (
     "<level>{message}</level>"
 )
 
-# backend/ 根目录：本文件位于 backend/app/core/logger.py
-_BACKEND_DIR = Path(__file__).resolve().parents[2]
+# backend/ 根目录：本文件位于 backend/src/app/core/logger.py（src layout 多一级）
+_BACKEND_DIR = Path(__file__).resolve().parents[3]
 _LOG_DIR = Path(os.getenv("AP_LOG_DIR", str(_BACKEND_DIR / "logs"))).expanduser()
 
 # 幂等配置：去掉 loguru 默认 stderr sink，换成带级别/格式控制的 sink。

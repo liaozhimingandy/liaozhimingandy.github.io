@@ -22,18 +22,18 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 # workflow 核心：允许 import 的只有 langgraph/langchain/httpx2/loguru/
 # pydantic-settings/sqlmodel 等非 Web 依赖
 WORKFLOW_CORE_FILES = [
-    "app/article/__init__.py",
-    "app/article/graph/__init__.py",
-    "app/article/graph/config.py",
-    "app/article/graph/state.py",
-    "app/article/graph/nodes.py",
-    "app/article/graph/saver.py",
-    "app/article/graph/builder.py",
-    "app/article/graph/edges.py",
-    "app/article/graph/runtime.py",
-    "app/article/graph/runner.py",
-    "app/article/graph/service.py",
-    "app/article/worker.py",
+    "src/app/article/__init__.py",
+    "src/app/article/graph/__init__.py",
+    "src/app/article/graph/config.py",
+    "src/app/article/graph/state.py",
+    "src/app/article/graph/nodes.py",
+    "src/app/article/graph/saver.py",
+    "src/app/article/graph/builder.py",
+    "src/app/article/graph/edges.py",
+    "src/app/article/graph/runtime.py",
+    "src/app/article/graph/runner.py",
+    "src/app/article/graph/service.py",
+    "src/app/article/worker.py",
     "standalone/run_workflow.py",
 ]
 
@@ -138,7 +138,7 @@ class TestInfrastructureGuards(unittest.TestCase):
         create_async_engine 只允许出现在函数体内部（惰性构建）；
         模块级只允许 None 单例占位。
         """
-        src = (BACKEND_DIR / "app/core/database.py").read_text(encoding="utf-8")
+        src = (BACKEND_DIR / "src/app/core/database.py").read_text(encoding="utf-8")
         for i, line in enumerate(src.splitlines(), start=1):
             if "create_async_engine(" in line:
                 self.assertTrue(
@@ -180,7 +180,7 @@ class TestInfrastructureGuards(unittest.TestCase):
         结果；节点/构建器/运行时原语均不触碰数据库。
         """
         forbidden = ("AsyncSession", "session_scope", "get_session", "get_engine")
-        graph_dir = BACKEND_DIR / "app/article/graph"
+        graph_dir = BACKEND_DIR / "src/app/article/graph"
         offenders: list[str] = []
         for py in sorted(graph_dir.glob("*.py")):
             if py.name == "runner.py":   # CLI 入口适配器（惰性导入，见 docstring）
@@ -198,7 +198,7 @@ class TestInfrastructureGuards(unittest.TestCase):
     def test_threadpool_only_created_in_core_and_worker(self) -> None:
         """ThreadPoolExecutor 只允许统一池模块与 worker 执行引擎两处创建
         （官方规范 7.2：不允许业务模块各自建池）。"""
-        allowed = {"app/core/thread_pool.py", "app/article/worker.py"}
+        allowed = {"src/app/core/thread_pool.py", "src/app/article/worker.py"}
         offenders: list[str] = []
         for py in BACKEND_DIR.rglob("*.py"):
             rel = py.relative_to(BACKEND_DIR).as_posix()
@@ -265,7 +265,7 @@ class TestSingleGraphAssembly(unittest.TestCase):
             rel = py.relative_to(BACKEND_DIR).as_posix()
             if rel.startswith((".venv", "venv", "logs", "scripts", "tests")) or "/." in rel:
                 continue
-            if rel in ("app/article/graph/builder.py",):
+            if rel in ("src/app/article/graph/builder.py",):
                 continue
             src = py.read_text(encoding="utf-8", errors="ignore")
             if "StateGraph(" in src:
@@ -313,8 +313,32 @@ class TestSingleGraphAssembly(unittest.TestCase):
             line.strip()
             for line in (BACKEND_DIR / ".dockerignore").read_text(encoding="utf-8").splitlines()
         ]
-        for path in ("app/article/images/", "logs/", ".langgraph_api/"):
+        for path in ("src/app/article/images/", "logs/", ".langgraph_api/"):
             self.assertIn(path, lines, f".dockerignore 缺少运行时产物排除项：{path}")
+
+    def test_src_layout_path_anchors_point_to_backend(self) -> None:
+        """标准 src layout：基于 __file__ 的路径锚点必须回指 backend/ 根。
+
+        从 backend/app/core 迁到 backend/src/app/core 后曾漏改 parents 层数，
+        导致 .env 加载失败（管理员白名单为空→管理接口误 403）、日志落错目录。
+        """
+        from app.core import config as app_config
+        from app.core import logger as app_logger
+
+        self.assertEqual(app_config.BACKEND_DIR, BACKEND_DIR)
+        self.assertEqual(app_config.PROJECT_ROOT, BACKEND_DIR.parent)
+        self.assertTrue((BACKEND_DIR / ".env").is_file())
+        self.assertEqual(app_logger._LOG_DIR, BACKEND_DIR / "logs")
+
+    def test_pyproject_declares_src_layout(self) -> None:
+        """打包配置必须 where=src，否则 editable install 找不到 app 包。"""
+        import tomllib
+
+        with (BACKEND_DIR / "pyproject.toml").open("rb") as f:
+            pyproject = tomllib.load(f)
+        find = pyproject["tool"]["setuptools"]["packages"]["find"]
+        self.assertEqual(find["where"], ["src"])
+        self.assertEqual(find["include"], ["app*"])
 
 
 class TestLifecycle(unittest.IsolatedAsyncioTestCase):

@@ -23,10 +23,11 @@ dependencies = [
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true
 
-# setuptools 显式声明只打包 app：flat-layout 下有 app/sql/logs/standalone
-# 多个顶层目录，官方 langgraph build 的 `pip install -e .` 会因自动发现
-# 报「Multiple top-level packages discovered」而失败。
+# 标准 src layout：唯一可安装包 src/app，测试/脚本/配置留在仓库根。
+# where=["src"] 让 setuptools 只在 src/ 下发现包，规避 flat-layout 下
+# app/sql/logs/standalone 多顶层目录的「Multiple top-level packages discovered」。
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["app*"]
 
 [project.optional-dependencies]
