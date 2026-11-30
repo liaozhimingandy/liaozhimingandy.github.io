@@ -301,6 +301,15 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIn("server_graph", cfg["graphs"]["article"])
         self.assertNotIn("get_graph", cfg["graphs"]["article"])
 
+    def test_dockerignore_excludes_runtime_artifacts(self) -> None:
+        """采集图片/日志/dev 状态不得进入镜像（曾使镜像凭空多 543MB）。"""
+        lines = [
+            line.strip()
+            for line in (BACKEND_DIR / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        ]
+        for path in ("app/article/images/", "logs/", ".langgraph_api/"):
+            self.assertIn(path, lines, f".dockerignore 缺少运行时产物排除项：{path}")
+
 
 class TestLifecycle(unittest.IsolatedAsyncioTestCase):
     """统一生命周期：create_application 初始化顺序与资源释放。"""

@@ -5,7 +5,13 @@ __pycache__/
 *.py[cod]
 tests/
 *.log
+logs/
 .tmp/
+# 采集运行产物：1929 张热点图片 543MB，非源码；容器启动后按需重采即可。
+# 该目录被 .gitignore 排除但此前漏了 .dockerignore，导致镜像凭空多 543MB。
+app/article/images/
+# LangGraph CLI 本地 dev 的 checkpoint/thread 持久化状态
+.langgraph_api/
 .env
 .env.*
 !.env.example
