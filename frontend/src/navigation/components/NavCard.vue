@@ -14,6 +14,7 @@ import FolderWidget from './widgets/FolderWidget.vue'
 import TodoWidget from './widgets/TodoWidget.vue'
 import AIWidget from './widgets/AIWidget.vue'
 import QuoteWidget from './widgets/QuoteWidget.vue'
+import OffworkWidget from './widgets/OffworkWidget.vue'
 import { hostnameOf } from '../metadata.ts'
 import { useFaviconFallback } from '../faviconRuntime.ts'
 import type { CardData, LinkCardData, NavCard as NavCardType, WidgetKind } from '../types.ts'
@@ -46,6 +47,7 @@ const widgetMap: Record<WidgetKind, Component> = {
   todo: TodoWidget,
   ai: AIWidget,
   quote: QuoteWidget,
+  offwork: OffworkWidget,
 }
 const widgetComponent = computed(() =>
   props.card.widget ? widgetMap[props.card.widget] : null,

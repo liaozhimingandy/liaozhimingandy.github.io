@@ -11,7 +11,7 @@ import {
 } from './storage.ts'
 import type {
   AnniversaryCardData, CardData, DockLink, FolderCardData, HotSearchCardData,
-  LinkCardData, NavBoard, NavCard, NavSettings, NavState, NoteCardData,
+  LinkCardData, NavBoard, NavCard, NavSettings, NavState, NoteCardData, OffworkCardData,
   TodoCardData, WeatherCardData, WidgetKind,
 } from './types.ts'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, type CardSize } from './types.ts'
@@ -36,6 +36,7 @@ function initialWidgetData(kind: WidgetKind): CardData | undefined {
       repeatYearly: true,
     } satisfies AnniversaryCardData
     case 'folder': return { links: [] } satisfies FolderCardData
+    case 'offwork': return { offworkTime: '18:00' } satisfies OffworkCardData
     case 'weather': return {} satisfies WeatherCardData
     case 'hotsearch': return {} satisfies HotSearchCardData
     default: return undefined

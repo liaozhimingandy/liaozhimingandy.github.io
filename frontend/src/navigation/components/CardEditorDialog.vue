@@ -6,7 +6,7 @@
 import { reactive, ref, watch } from 'vue'
 import type {
   AnniversaryCardData, FolderCardData, LinkCardData, NoteCardData,
-  NavCard, WeatherCardData, CardData,
+  NavCard, OffworkCardData, WeatherCardData, CardData,
 } from '../types.ts'
 import { inferSize } from '../types.ts'
 import { DESK_MAX_COLS, clampSpan } from '../layout.ts'
@@ -35,6 +35,7 @@ const form = reactive({
   date: '',
   repeatYearly: true,
   city: '',
+  offworkTime: '18:00',
   links: [] as Array<{ title: string; url: string; favicon?: string }>,
 })
 
@@ -58,6 +59,8 @@ watch(() => props.card, (card) => {
     form.repeatYearly = a.repeatYearly ?? true
   } else if (card.widget === 'weather') {
     form.city = (d as WeatherCardData).city ?? ''
+  } else if (card.widget === 'offwork') {
+    form.offworkTime = (d as OffworkCardData).offworkTime ?? '18:00'
   } else if (card.widget === 'folder') {
     form.links = ((d as FolderCardData).links ?? []).map((l) => ({ ...l }))
   }
@@ -107,6 +110,8 @@ function save(): void {
     } satisfies AnniversaryCardData
   } else if (card.widget === 'weather') {
     patch.data = { city: form.city.trim() || undefined } satisfies WeatherCardData
+  } else if (card.widget === 'offwork') {
+    patch.data = { offworkTime: /^\d{1,2}:\d{2}$/.test(form.offworkTime.trim()) ? form.offworkTime.trim() : '18:00' } satisfies OffworkCardData
   } else if (card.widget === 'folder') {
     patch.data = { links: form.links.filter((l) => l.url.trim()) } satisfies FolderCardData
   }
@@ -247,6 +252,10 @@ function removeFolderLink(i: number): void {
 
       <template v-else-if="card?.widget === 'weather'">
         <div class="field"><label>城市（留空自动定位）</label><input v-model="form.city" class="field-input" placeholder="如：深圳" /></div>
+      </template>
+
+      <template v-else-if="card?.widget === 'offwork'">
+        <div class="field"><label>下班时间（HH:MM，24 小时制）</label><input v-model="form.offworkTime" class="field-input" type="time" /></div>
       </template>
 
       <template v-else-if="card?.widget === 'folder'">

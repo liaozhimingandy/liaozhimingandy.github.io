@@ -218,6 +218,7 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
   folder: { bg: 'linear-gradient(135deg, #e2e8f0, #f1f5f9)', emoji: '📁' },
   anniversary: { bg: 'linear-gradient(135deg, #ffe4e6, #fecdd3)', emoji: '💞' },
   quote: { bg: 'linear-gradient(135deg, #f5f3ff, #ede9fe)', emoji: '💬' },
+  offwork: { bg: 'linear-gradient(135deg, #fffdf7, #fde68a)', emoji: '🐰' },
 }
 </script>
 

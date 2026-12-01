@@ -21,6 +21,7 @@ export type WidgetKind =
   | 'todo'           // 待办清单
   | 'ai'             // AI 工具快捷入口
   | 'quote'          // 每日一言
+  | 'offwork'        // 下班倒计时
 
 /** 热搜平台。 */
 export type HotPlatform = 'weibo' | 'zhihu' | 'bilibili' | 'baidu'
@@ -99,6 +100,12 @@ export interface AnniversaryCardData {
   repeatYearly?: boolean
 }
 
+/** 下班倒计时卡片数据。 */
+export interface OffworkCardData {
+  /** 下班时间 HH:MM（24 小时制），默认 18:00 */
+  offworkTime?: string
+}
+
 /** 天气单日预报。 */
 export interface WeatherForecast {
   date: string
@@ -139,6 +146,7 @@ export type CardData =
   | FolderCardData
   | NoteCardData
   | AnniversaryCardData
+  | OffworkCardData
   | WeatherCardData
   | HotSearchCardData
   | TodoCardData
@@ -326,6 +334,7 @@ export const WIDGET_DESCRIPTORS: WidgetDescriptor[] = [
   { kind: 'ai', label: 'AI 工具箱', description: '写作/PPT/思维导图/PDF 快捷入口', defaultSize: 'medium', group: 'productivity', heat: 67 },
   { kind: 'folder', label: '分组文件夹', description: '把多个网址收进一卡', defaultSize: 'medium', group: 'productivity', heat: 33 },
   { kind: 'anniversary', label: '纪念日', description: '重要日子倒计时', defaultSize: 'medium', group: 'inspiration', heat: 58 },
+  { kind: 'offwork', label: '下班倒计时', description: '距下班 HH:MM:SS，附周末/冬至/年进度', defaultSize: 'large', group: 'info', heat: 73 },
   { kind: 'quote', label: '每日一言', description: '每天一句治愈文案', defaultSize: 'medium', group: 'inspiration', heat: 41 },
 ]
 
