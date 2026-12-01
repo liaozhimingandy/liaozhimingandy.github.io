@@ -3,7 +3,7 @@
  * WeTab 骨架【区域4：底部居中悬浮药丸 Dock】——严格对齐 WeTab 截图：
  *  - 居中圆角药丸 + 毛玻璃，浮在壁纸上方（不是通栏条）；
  *  - 图标横排，常驻收藏；Dock 图标可拖拽（编辑态拖回画布新建卡片）；
- *  - 右端「分隔线 + 垃圾桶」：把 Dock 图标拖到垃圾桶即移除（也可右键移除）；
+ *  - 右端「分隔线 + 垃圾桶」：把 Dock 图标拖到垃圾桶即移除（右键不触发任何操作，防误删）；
  *  - 编辑模式下整栏高亮虚线，可把画布卡片（Alt + 拖拽）拖入常驻。
  */
 import { ref } from 'vue'
@@ -89,7 +89,7 @@ function onIconLoad(link: DockLink): void {
         @click="!editing && emit('open', link.url)"
         @dragstart="onDragStart($event, link)"
         @dragend="onDragEnd"
-        @contextmenu.prevent="emit('remove-dock', link.url)"
+        @contextmenu.prevent
       >
         <template v-if="link.url">
           <img
@@ -116,7 +116,7 @@ function onIconLoad(link: DockLink): void {
       <button
         class="wt-dock__trash"
         :class="{ 'wt-dock__trash--hot': trashHot }"
-        title="把图标拖到这里移除（或右键图标移除）"
+        title="把图标拖到这里移除"
         @dragover.prevent="trashHot = true"
         @dragleave.prevent="trashHot = false"
         @drop.prevent="onTrashDrop"

@@ -104,6 +104,10 @@ export interface AnniversaryCardData {
 export interface OffworkCardData {
   /** 下班时间 HH:MM（24 小时制），默认 18:00 */
   offworkTime?: string
+  /** 发薪日（每月几号，1~31）；不配置则不显示「发薪」倒计时块 */
+  payday?: number
+  /** 月薪（元/月）；不配置则不显示「今天赚了」块 */
+  monthlySalary?: number
 }
 
 /** 天气单日预报。 */

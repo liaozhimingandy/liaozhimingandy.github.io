@@ -7,20 +7,23 @@
  * 浏览模式为默认态；点击右上角「编辑」进入编辑态，点「完成」自动保存。
  * 简洁模式（layout === 'simple'）为用户单独要求的极简布局，仅渲染时钟+搜索+一言。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import NavCanvas from '../components/NavCanvas.vue'
 import NavDock from '../components/NavDock.vue'
 import TopBar from '../components/TopBar.vue'
 import SideBar from '../components/SideBar.vue'
-import MarketPanel from '../components/MarketPanel.vue'
 import ContextMenu from '../components/ContextMenu.vue'
-import CardEditorDialog from '../components/CardEditorDialog.vue'
-import SettingsDialog, { type SettingsTab } from '../components/SettingsDialog.vue'
 import SimpleHome from '../components/SimpleHome.vue'
 import PageClock from '../components/PageClock.vue'
-import FirstRunDialog from '../components/FirstRunDialog.vue'
 import SearchBar from '../components/SearchBar.vue'
+import BeianInfo from '@/components/BeianInfo.vue'
+// 重弹窗按需异步分包：首屏不加载组件市场/设置/卡片编辑/引导的代码，打开时才拉取对应 chunk（优化加载速度）
+const MarketPanel = defineAsyncComponent(() => import('../components/MarketPanel.vue'))
+const CardEditorDialog = defineAsyncComponent(() => import('../components/CardEditorDialog.vue'))
+const SettingsDialog = defineAsyncComponent(() => import('../components/SettingsDialog.vue'))
+const FirstRunDialog = defineAsyncComponent(() => import('../components/FirstRunDialog.vue'))
+import type { SettingsTab } from '../components/SettingsDialog.vue'
 import { useNavigation } from '../useNavigation.ts'
 import { hasStoredState, scopedKey } from '../storage.ts'
 import { detectWallpaperTone, type WallpaperTone } from '../wallpaperTone.ts'
@@ -515,6 +518,15 @@ function onSearch(query: string): void {
 function onEngine(id: SearchEngineId): void {
   nav.updateSettings({ searchEngine: id })
 }
+
+/** 画布滚轮滚完本分类所有页后仍同向滚动 → 切到相邻分类（-1 上一个 / +1 下一个）。
+ * 已是首个/末个分类则不动（不循环）。 */
+function onPageOverflow(dir: 1 | -1): void {
+  const boards = nav.state.value.boards
+  const idx = boards.findIndex((b) => b.id === nav.state.value.activeBoardId)
+  const neighbor = boards[idx + dir]
+  if (neighbor) nav.setActiveBoard(neighbor.id)
+}
 </script>
 
 <template>
@@ -638,6 +650,7 @@ function onEngine(id: SearchEngineId): void {
           :columns="nav.settings.value.deskColumns"
           :gap="nav.settings.value.deskGap"
           :show-tooltip="nav.settings.value.showTooltip"
+          :board-id="nav.state.value.activeBoardId"
           @reorder="nav.reorderCards"
           @resize="nav.resizeCardSpan"
           @move-into-folder="onMoveIntoFolder"
@@ -651,6 +664,7 @@ function onEngine(id: SearchEngineId): void {
           @drag-to-dock="onDropToDock"
           @dock-drop="onDockDrop"
           @open-market="marketOpen = true"
+          @page-overflow="onPageOverflow"
         />
       </main>
 
@@ -674,8 +688,8 @@ function onEngine(id: SearchEngineId): void {
         @add-widget="onAddWidget"
       />
 
-      <!-- 左下角备案（与我们备案主体一致，对齐 site 页脚 BeianInfo） -->
-      <a class="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">粤ICP备2026175415号-1</a>
+      <!-- 左下角备案（公安备案 + ICP 备案齐全，复用 site 页脚 BeianInfo；竖排窄条不遮挡 Dock） -->
+      <div class="nav-icp"><BeianInfo /></div>
     </template>
 
     <!-- 全局浮层：右键菜单 / 卡片编辑弹窗 / 设置弹窗（简单与完整模式共用） -->
@@ -697,12 +711,14 @@ function onEngine(id: SearchEngineId): void {
       @toggle-edit="onMenuToggleEdit"
     />
     <CardEditorDialog
+      v-if="editorOpen"
       v-model:visible="editorOpen"
       :card="editingCard"
       @save="onEditorSave"
       @minimize="minimizeDialog('editor')"
     />
     <SettingsDialog
+      v-if="settingsOpen"
       v-model:visible="settingsOpen"
       :settings="nav.settings.value"
       :cloud-status="cloudStatus"
@@ -754,18 +770,29 @@ function onEngine(id: SearchEngineId): void {
 .nav-page--rail-right .nav-canvas-area { padding-left: 12px; padding-right: 68px; }
 .nav-page--rail-right .nav-icp { left: auto; right: 14px; }
 .nav-canvas-area :deep(.nav-canvas) { width: 100%; }
-.nav-hero-search { flex: none; }
+/* 搜索栏提级：引擎下拉菜单要盖在网格卡片之上 —— .wt-search 的 backdrop-filter
+   会创建独立层叠上下文，菜单 z-index 只在其内部生效，必须把整个搜索栏容器提级 */
+.nav-hero-search { flex: none; position: relative; z-index: 30; }
 .nav-hero-search :deep(.wt-search) { height: 46px; }
 
-/* 左下角备案（对齐 WeTab 截图位置；内容为我们的备案号） */
+/* 左下角备案（公安 + ICP 两号齐全）：单行贴最底缘 —— Dock 悬浮在 bottom:14px 之上，
+   备案占其下方 0~14px 窄条，无论 Dock 多宽都不会互相遮挡 */
 .nav-icp {
-  position: fixed; left: 62px; bottom: 8px; z-index: 20;
-  font-size: 11px; color: rgba(255, 255, 255, 0.55);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  position: fixed; left: 12px; bottom: 1px; z-index: 20;
+  font-size: 10.5px; line-height: 1.2;
+  color: rgba(255, 255, 255, 0.55);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   text-decoration: none;
   user-select: none;
+  white-space: nowrap;
+  max-width: 96vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.nav-canvas-area--no-rail ~ .nav-icp, .nav-page .nav-icp { left: 12px; }
+/* BeianInfo 链接继承父级颜色 */
+.nav-icp :deep(.beian-link) { color: inherit; font-size: 10.5px; }
+.nav-icp :deep(.beian-link:hover) { color: rgba(255, 255, 255, 0.9); }
+.nav-icp :deep(.beian-sep) { font-size: 10.5px; }
 
 /* mac 最小化还原胶囊（黄点收起后显示） */
 .restore-pill {
@@ -832,6 +859,6 @@ function onEngine(id: SearchEngineId): void {
   .nav-canvas-area--no-rail { padding-left: 12px; }
   .nav-hero-search { width: 100%; }
   .nav-hero-search :deep(.wt-search) { height: 42px; }
-  .nav-icp { left: 12px; bottom: calc(4px + env(safe-area-inset-bottom, 0px)); font-size: 10px; }
+  .nav-icp { left: 12px; bottom: calc(1px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; max-width: 94vw; }
 }
 </style>

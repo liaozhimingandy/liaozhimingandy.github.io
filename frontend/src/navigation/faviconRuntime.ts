@@ -5,7 +5,7 @@
  * 挂起时浏览器连接超时可长达 30~120 秒，期间图标一直空白、永远不切下一个候选。
  * 解法：
  *  - 每个候选展示时挂一个看门狗定时器，超时未 onload 即切换下一个候选；
- *  - 失败候选写入 faviconCache（24 小时内渲染与探测都直接跳过）；
+ *  - 失败候选写入 faviconCache（30 分钟内渲染与探测都直接跳过，短 TTL 防毒化）；
  *  - 三态跟踪（loading / ok / text）：加载中渲染骨架图、加载成功显示图片、
  *    候选全部失败回退文字图标，任何阶段都不出现浏览器「破图 X」。
  */
@@ -86,7 +86,8 @@ export function useFaviconFallback() {
     return { src, phase: phases.value.get(url) ?? 'loading' }
   }
 
-  /** 当前展示候选失败：写持久失败缓存 + 组件内排除，切下一个候选（无候选则回退文字）。 */
+  /** 当前展示候选失败：写失败缓存（统一 30 分钟短 TTL，防源故障毒化）
+   * + 组件内排除，切下一个候选（无候选则回退文字）。 */
   function fail(url: string, src: string): void {
     markFailure(src)
     const next = new Set(tried.value.get(url) ?? [])

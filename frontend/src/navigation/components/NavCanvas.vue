@@ -16,7 +16,7 @@ import NavCard from './NavCard.vue'
 import {
   DESK_CELL_MAX, DESK_GAP_MIN, DESK_DOCK_RESERVE, DESK_MAX_COLS, DESK_ROW_HEIGHT,
   DESK_GAP_MOBILE, DESK_ROW_HEIGHT_MOBILE,
-  clampSpan, colsForWidth, colsForWidthMobile, packGridPages, type GridPlacement,
+  clampSpan, colsForWidth, colsForWidthMobile, packGridPages,
 } from '../layout.ts'
 import { useViewport } from '../useViewport.ts'
 import { createLongPress } from '../useLongPress.ts'
@@ -34,6 +34,8 @@ const props = defineProps<{
   gap: number
   /** 标签 Tooltip 文字提示（悬停图标显示名称，设置弹窗可关） */
   showTooltip?: boolean
+  /** 当前分类 id：切换分类时画布回到第 1 页 */
+  boardId: string
 }>()
 
 const emit = defineEmits<{
@@ -50,6 +52,8 @@ const emit = defineEmits<{
   (e: 'move-into-folder', sourceId: string, folderId: string): void
   (e: 'folder-item-out', payload: { folderId: string; url: string; title?: string; favicon?: string }): void
   (e: 'open-market'): void
+  /** 滚轮已在本分类边界页仍朝同方向滚动（+1 = 下一分类方向 / -1 = 上一分类方向） */
+  (e: 'page-overflow', dir: 1 | -1): void
 }>()
 
 const containerRef = ref<HTMLElement | null>(null)
@@ -79,6 +83,8 @@ onMounted(() => {
     siblingObserver.observe(containerRef.value.parentElement, { childList: true })
   }
   window.addEventListener('resize', measureAvailRows)
+  // 拖拽跨页：window 级 dragover 读光标位置（画布外区域也要能感知，如搜索栏/底部预留带）
+  window.addEventListener('dragover', onWindowDragOver)
   measureAvailRows()
 })
 onBeforeUnmount(() => {
@@ -87,11 +93,24 @@ onBeforeUnmount(() => {
   siblingObserver?.disconnect()
   siblingObserver = null
   window.removeEventListener('resize', measureAvailRows)
+  window.removeEventListener('dragover', onWindowDragOver)
+  clearDragEdge()
 })
 
 // ---- 桌面分页：图标多时按可视高度自动装箱翻页，不再溢出画布被 Dock 遮挡 ----
 /** Dock 预留高度常量在 layout.ts（DESK_DOCK_RESERVE），可用行数 = 画布顶到底部预留之间的行数。 */
 const availRows = ref(8)
+/**
+ * 实际列数：设置里固定了列数（columns > 0）就用固定值，否则跟随窗口自动分档；
+ * 移动端始终按屏宽自动分档（用户桌面固定列数在手机上没有意义）。
+ * 注意：必须声明在 packing 之前 —— watch(pageCount) 会在 setup 期立即求值，
+ * 链路为 pageCount → packing → cols，cols 若在后面才声明会触发 TDZ
+ * （"Cannot access 'cols' before initialization"）。
+ */
+const cols = computed(() => {
+  if (isMobile.value) return autoCols.value
+  return props.columns > 0 ? Math.min(DESK_MAX_COLS, props.columns) : autoCols.value
+})
 let siblingObserver: MutationObserver | null = null
 function measureAvailRows(): void {
   const el = containerRef.value
@@ -103,16 +122,20 @@ function measureAvailRows(): void {
 }
 
 /**
- * 分页装箱：桌面端把当前画布全部卡片（含末尾「添加标签」1x1 占位）
- * 按 row-dense 顺序装箱到 availRows 行的页里；移动端返回 null（走纵向滚动）。
+ * 分页装箱：桌面端把当前画布全部卡片按 row-dense 顺序装箱到 availRows 行的页里
+ * （「添加标签」不参与装箱，渲染时逐页动态找位，保证每一页都有 + 入口）；
+ * 移动端返回 null（走纵向滚动）。
  */
 const packing = computed(() => {
   if (isMobile.value) return null
-  const items = props.cards.map((c) => {
-    const { w, h } = clampSpan(c.w, c.h, cols.value)
-    return { id: c.id, w, h }
-  })
-  return packGridPages([...items, { id: '__desk-add__', w: 1, h: 1 }], cols.value, availRows.value)
+  return packGridPages(
+    props.cards.map((c) => {
+      const { w, h } = clampSpan(c.w, c.h, cols.value)
+      return { id: c.id, w, h }
+    }),
+    cols.value,
+    availRows.value,
+  )
 })
 const pageCount = computed(() => packing.value?.pageCount ?? 1)
 const page = ref(0)
@@ -121,36 +144,59 @@ watch(pageCount, (n) => {
 })
 /** 当前页号（钳制在合法范围）。 */
 const activePage = computed(() => Math.min(page.value, pageCount.value - 1))
+// 切换分类：画布回到第 1 页（页号属于分类内部状态，不跨分类延续）
+watch(() => props.boardId, () => { page.value = 0 })
 function goPage(i: number): void {
   page.value = Math.min(pageCount.value - 1, Math.max(0, i))
 }
-/** 当前页的卡位表（显式 grid 位置，所见即所得）。 */
-const pagePlacements = computed(() => {
-  const p = packing.value
-  if (!p) return null
-  const map = new Map<string, GridPlacement>()
-  for (const [id, pl] of p.placements) {
-    if (pl.page === activePage.value) map.set(id, pl)
-  }
-  return map
-})
-/** 「添加标签」格子：跟随装箱结果落在卡片末尾；不在当前页时隐藏。 */
+/** 「添加标签」格子：**每一页**都提供入口 —— 优先放在当前页最后一个已占格之后
+ * （行优先，视觉上紧跟末尾卡片）；页尾被占满则退回页内第一个空格；
+ * 整页完全无空格才隐藏（此时仍可从侧栏/市场添加）。移动端走自动流直接显示。 */
+function deskCellStyle(i: number): Record<string, string> {
+  const col = i % cols.value
+  const row = Math.floor(i / cols.value)
+  return { gridColumn: `${col + 1} / span 1`, gridRow: `${row + 1} / span 1` }
+}
 const addStyle = computed<Record<string, string>>((): Record<string, string> => {
-  const pl = packing.value?.placements.get('__desk-add__')
-  if (!pl) return {}
-  if (pl.page !== activePage.value) return { display: 'none' }
-  return { gridColumn: `${pl.col + 1} / span 1`, gridRow: `${pl.row + 1} / span 1` }
+  const p = packing.value
+  if (!p) return {}
+  const C = cols.value
+  const R = availRows.value
+  const occ = new Set<number>()
+  let last = -1
+  for (const pl of p.placements.values()) {
+    if (pl.page !== activePage.value) continue
+    for (let y = pl.row; y < pl.row + pl.h; y++) {
+      for (let x = pl.col; x < pl.col + pl.w; x++) {
+        occ.add(y * C + x)
+        last = Math.max(last, y * C + x)
+      }
+    }
+  }
+  const afterLast = last + 1
+  if (last >= 0 && afterLast < C * R && !occ.has(afterLast)) return deskCellStyle(afterLast)
+  for (let i = 0; i < C * R; i++) {
+    if (!occ.has(i)) return deskCellStyle(i)
+  }
+  return { display: 'none' }
 })
-/** 卡片定位样式：桌面分页 = 显式格位；移动端 = span 自动流（纵向滚动）。 */
+/** 卡片定位样式：桌面分页 = 显式格位；不在当前页的卡片整体隐藏
+ * （画布高度恒等于 availRows 行，总高不会超过 Dock 上缘）；
+ * 移动端（packing 为 null）= span 自动流 + 纵向滚动。 */
 function itemStyle(card: NavCardType): Record<string, string> {
-  const pl = pagePlacements.value?.get(card.id)
-  if (pl) return { gridColumn: `${pl.col + 1} / span ${pl.w}`, gridRow: `${pl.row + 1} / span ${pl.h}` }
+  const p = packing.value
+  if (p) {
+    const pl = p.placements.get(card.id)
+    if (!pl || pl.page !== activePage.value) return { display: 'none' }
+    return { gridColumn: `${pl.col + 1} / span ${pl.w}`, gridRow: `${pl.row + 1} / span ${pl.h}` }
+  }
   return spanStyle(card)
 }
-/** 滚轮翻页：桌面多页时在画布上滚动即翻页（组件内部可滚动区域不拦截）。 */
+/** 滚轮：页内翻页；已在本分类第一/最后一页再滚 = 滚出本分类，交给上层切相邻分类
+ * （组件内部可滚动区域不拦截；移动端画布纵向滚动，不参与）。 */
 let wheelAt = 0
 function onCanvasWheel(e: WheelEvent): void {
-  if (!packing.value || pageCount.value <= 1) return
+  if (isMobile.value) return
   let node = e.target as HTMLElement | null
   while (node && node !== containerRef.value) {
     if (node.scrollHeight > node.clientHeight + 2) {
@@ -162,15 +208,19 @@ function onCanvasWheel(e: WheelEvent): void {
   const now = Date.now()
   if (Math.abs(e.deltaY) < 12 || now - wheelAt < 380) return
   wheelAt = now
-  goPage(activePage.value + (e.deltaY > 0 ? 1 : -1))
+  const dir = e.deltaY > 0 ? 1 : -1
+  const at = activePage.value
+  if (dir > 0 && at < pageCount.value - 1) {
+    goPage(at + 1)
+    return
+  }
+  if (dir < 0 && at > 0) {
+    goPage(at - 1)
+    return
+  }
+  // 已在边界页仍朝同方向滚动 → 切换相邻分类
+  emit('page-overflow', dir)
 }
-
-/** 实际列数：设置里固定了列数（columns > 0）就用固定值，否则跟随窗口自动分档；
- * 移动端始终按屏宽自动分档（用户桌面固定列数在手机上没有意义）。 */
-const cols = computed(() => {
-  if (isMobile.value) return autoCols.value
-  return props.columns > 0 ? Math.min(DESK_MAX_COLS, props.columns) : autoCols.value
-})
 
 /**
  * 容器网格样式：密集自动流 + 固定行高 + 列数/间距（列数与间距均可在设置里调节）。
@@ -226,6 +276,7 @@ function onItemDragStart(e: DragEvent, card: NavCardType, index: number): void {
   dragId.value = card.id
   dragIndex.value = index
   dragSource.value = card
+  dragGridRect.value = containerRef.value?.getBoundingClientRect() ?? null
   e.dataTransfer?.setData('text/plain', card.id)
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
 }
@@ -270,6 +321,83 @@ function endDrag(): void {
   dragIndex.value = null
   dragSource.value = null
   folderTarget.value = null
+  dragGridRect.value = null
+  clearDragEdge()
+}
+
+// ---- 拖拽跨页：HTML5 拖拽期间滚轮不触发、非当前页也没有可落下的卡片，
+// 所以拖到屏幕上/下边缘（并集画布上/下缘）短暂停留即自动翻页，并把被拖卡片搬到目标页首 ----
+/** 拖拽开始时缓存的画布矩形（dragover 高频触发，避免每次 getBoundingClientRect）。 */
+const dragGridRect = ref<DOMRect | null>(null)
+let dragEdgeTimer = 0
+let dragEdgeZone: 'prev' | 'next' | null = null
+/** 驻留中的方向（驱动悬浮提示条，让用户知道"按住别动"就会翻页）。 */
+const edgeHint = ref<'prev' | 'next' | null>(null)
+function clearDragEdge(): void {
+  if (dragEdgeTimer) {
+    window.clearTimeout(dragEdgeTimer)
+    dragEdgeTimer = 0
+  }
+  dragEdgeZone = null
+  edgeHint.value = null
+}
+/** 拖拽中的 dragover（window 级）：热区 = 视口上缘 96px ∪ 画布上缘（上一页方向）、
+ * 视口下缘 120px ∪ 画布下缘（下一页方向）；同一方向持续悬停 400ms 触发翻页 + 搬移；
+ * 换方向或离开热区重新计时。方向已无更多页时不启动计时。 */
+function onWindowDragOver(e: DragEvent): void {
+  if (dragId.value === null || isMobile.value || !packing.value) return
+  const rect = dragGridRect.value
+  const vh = window.innerHeight
+  const zone: 'prev' | 'next' | null =
+    e.clientY < 96 || (rect !== null && e.clientY < rect.top)
+      ? 'prev'
+      : e.clientY > vh - 120 || (rect !== null && e.clientY > rect.bottom)
+        ? 'next'
+        : null
+  if (zone === dragEdgeZone) return
+  clearDragEdge()
+  if (!zone) return
+  // 该方向没有更多页时不启动计时
+  if (zone === 'prev' && activePage.value === 0) return
+  if (zone === 'next' && activePage.value >= pageCount.value - 1) return
+  dragEdgeZone = zone
+  edgeHint.value = zone
+  dragEdgeTimer = window.setTimeout(() => {
+    dragEdgeTimer = 0
+    const target = dragEdgeZone === 'prev' ? activePage.value - 1 : activePage.value + 1
+    clearDragEdge()
+    relocateDraggedToPage(target)
+  }, 400)
+}
+/** 拖拽悬停翻页器：直接翻页并搬移（无需等待驻留，显式快捷入口）。 */
+function onPagerDragOver(pageNo: number): void {
+  if (dragId.value === null || pageNo < 0 || pageNo >= pageCount.value || pageNo === activePage.value) return
+  clearDragEdge()
+  relocateDraggedToPage(pageNo)
+}
+/** 把被拖卡片搬到目标页：插到目标页**第一个卡片之前**。
+ * 不能追加到目标页末尾 —— 目标页正是因为满了才分页的，追加的大卡会被装箱
+ * 推回原页（表现为"翻页了但卡片拖不过去"，尤其上一页方向必然如此）；
+ * 插在最前则被拖卡片必定占据目标页首个空位，被挤走的是目标页原末尾卡片。 */
+function relocateDraggedToPage(target: number): void {
+  const p = packing.value
+  if (!p || dragIndex.value === null) return
+  const list = [...props.cards]
+  const moved = list[dragIndex.value]
+  if (!moved) return
+  list.splice(dragIndex.value, 1)
+  let insertAt = list.length
+  for (let i = 0; i < list.length; i++) {
+    const pl = p.placements.get(list[i]!.id)
+    if (pl && pl.page === target) {
+      insertAt = i
+      break
+    }
+  }
+  list.splice(insertAt, 0, moved)
+  dragIndex.value = insertAt
+  emit('reorder', list)
+  page.value = Math.min(pageCount.value - 1, Math.max(0, target))
 }
 
 /** Dock 图标拖回画布（仅编辑态）：drop 后新建对应链接卡片；文件夹拖出任意模式放行。 */
@@ -436,13 +564,14 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
       </div>
     </TransitionGroup>
 
-    <!-- 翻页指示条：多页时显示（点圆点 / 前后箭头 / 画布滚轮均可翻页） -->
+    <!-- 翻页指示条：多页时显示（点圆点 / 前后箭头 / 画布滚轮均可翻页；拖拽悬停即翻页） -->
     <div v-if="pageCount > 1 && !isMobile" class="desk-pager">
       <button
         class="desk-pager__nav"
         :disabled="activePage === 0"
         title="上一页"
         @click="goPage(activePage - 1)"
+        @dragover.prevent.stop="onPagerDragOver(activePage - 1)"
       >‹</button>
       <button
         v-for="i in pageCount"
@@ -451,13 +580,20 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
         :class="{ 'desk-pager__dot--on': i - 1 === activePage }"
         :title="`第 ${i} 页`"
         @click="goPage(i - 1)"
+        @dragover.prevent.stop="onPagerDragOver(i - 1)"
       />
       <button
         class="desk-pager__nav"
         :disabled="activePage === pageCount - 1"
         title="下一页"
         @click="goPage(activePage + 1)"
+        @dragover.prevent.stop="onPagerDragOver(activePage + 1)"
       >›</button>
+    </div>
+
+    <!-- 拖拽驻留提示条：拖到屏幕上/下边缘时出现，提示"按住别动"即自动翻页 -->
+    <div v-if="edgeHint" class="desk-edge-hint" :class="`desk-edge-hint--${edgeHint}`">
+      {{ edgeHint === 'prev' ? '‹ 停留切换上一页' : '停留切换下一页 ›' }}
     </div>
 
     <div v-if="!cards.length" class="nav-empty" @click="emit('open-market')">
@@ -510,16 +646,17 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 /* 引擎缺位的辅助：卡片填满格子 */
 .desk-item > :deep(.nav-card) { width: 100%; height: 100%; }
 
-/* 翻页指示条：Dock 上方居中（DESK_DOCK_RESERVE 预留出的呼吸带内），半透明白不抢戏 */
+/* 翻页指示条：fixed 钉在视口底部、Dock（bottom:14px + 高 54px = 顶缘 68px）上方 8px，
+   始终贴近 Dock —— 不随画布内容多少上下浮动（内容少的页不再悬在屏幕中间） */
 .desk-pager {
-  position: absolute;
+  position: fixed;
   left: 50%;
-  bottom: -26px;
+  bottom: 76px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 5px;
-  z-index: 5;
+  z-index: 39;
   padding: 3px 8px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.22);
@@ -539,6 +676,30 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   transition: all 0.18s ease;
 }
 .desk-pager__dot--on { width: 16px; background: #fff; }
+
+/* 拖拽驻留提示条：出现在屏幕上缘/翻页条上方，蓝色药丸醒目但不抢焦点 */
+.desk-edge-hint {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  pointer-events: none;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #fff;
+  white-space: nowrap;
+  user-select: none;
+  background: rgba(2, 122, 255, 0.88);
+  box-shadow: 0 6px 18px rgba(2, 122, 255, 0.35);
+  animation: edge-hint-in 0.16s ease;
+}
+.desk-edge-hint--prev { top: 16px; }
+.desk-edge-hint--next { bottom: 112px; }
+@keyframes edge-hint-in {
+  from { opacity: 0; transform: translate(-50%, -4px); }
+}
 
 /* 「添加标签」格子：对齐 WeTab 白底蓝 ⊕ 图标格 + 下方文字，常驻画布末尾 */
 .desk-add {

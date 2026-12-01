@@ -2,10 +2,33 @@
  * 内置壁纸与默认导航数据。
  * 壁纸用 CSS 渐变实现：零外链、离线可用、切换即时生效；用户上传的壁纸走 storage 的 dataURL。
  */
-import type { DockLink, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types.ts'
+import type {
+  AnniversaryCardData, CardData, DockLink, FolderCardData, HotSearchCardData,
+  NavBoard, NavCard, NavSettings, NavState, NoteCardData, OffworkCardData,
+  TodoCardData, WeatherCardData, WidgetKind,
+} from './types.ts'
 import { SIZE_TO_GRID } from './types.ts'
 
 export const STATE_VERSION = 3
+
+/** 新添加组件卡片的初始 data：与「真实添加」完全一致，市场实时预览复用同一份（所见即所得）。 */
+export function initialWidgetData(kind: WidgetKind): CardData | undefined {
+  switch (kind) {
+    case 'note': return { notes: [], updatedAt: Date.now() } satisfies NoteCardData
+    case 'todo': return { items: [] } satisfies TodoCardData
+    case 'quote': return {}
+    case 'anniversary': return {
+      title: '重要日子',
+      date: new Date().toISOString().slice(0, 10),
+      repeatYearly: true,
+    } satisfies AnniversaryCardData
+    case 'folder': return { links: [] } satisfies FolderCardData
+    case 'offwork': return { offworkTime: '18:00' } satisfies OffworkCardData
+    case 'weather': return {} satisfies WeatherCardData
+    case 'hotsearch': return {} satisfies HotSearchCardData
+    default: return undefined
+  }
+}
 
 /** 生成稳定唯一 id（浏览器与 Node 均可）。 */
 export function uid(prefix = 'c'): string {

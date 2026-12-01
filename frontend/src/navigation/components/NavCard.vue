@@ -55,7 +55,7 @@ const widgetComponent = computed(() =>
 
 const link = computed(() => (props.card.data ?? {}) as LinkCardData)
 /**
- * favicon 三态视图（直连 → iowen → 镜像 → Google 顺序在 faviconChain 内）：
+ * favicon 三态视图（cccyun → 镜像 → 直连 → Google 顺序在 faviconChain 内）：
  * loading 骨架图 / ok 图片 / text 文字图标；onerror 与 4s 看门狗超时切下一候选，
  * 失败候选 24h 内不再尝试，全失败回退文字（textIcon 或首字母），任何阶段不出现破图 X。
  */

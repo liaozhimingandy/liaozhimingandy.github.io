@@ -66,6 +66,43 @@ const daysToFriday = computed(() => {
   return (5 - day + 7) % 7
 })
 
+/** 当月天数（y/m 为 0 起）。 */
+function daysInMonth(y: number, m: number): number {
+  return new Date(y, m + 1, 0).getDate()
+}
+
+/** 距下一个发薪日的天数（0 = 今天发薪）；未配置发薪日返回 null（不显示该块）。 */
+const daysToPayday = computed<number | null>(() => {
+  const payday = data.value.payday
+  if (!payday || payday < 1 || payday > 31) return null
+  const t = now.value
+  const y = t.getFullYear()
+  const m = t.getMonth()
+  const today = new Date(y, m, t.getDate())
+  let target = new Date(y, m, Math.min(payday, daysInMonth(y, m)))
+  if (target < today) {
+    // 本月发薪日已过 → 滚到下月（payday 超出下月天数时取月末）
+    const ny = m === 11 ? y + 1 : y
+    const nm = (m + 1) % 12
+    target = new Date(ny, nm, Math.min(payday, daysInMonth(ny, nm)))
+  }
+  return Math.round((target.getTime() - today.getTime()) / 86400000)
+})
+
+/** 今天赚了多少钱：月薪 ÷ 21.75（国家月计薪天数）= 日薪，
+ * 在「下班前 8 小时」的工作窗口内按秒线性累积，到下班时刻恰好赚满全天日薪；
+ * 未配置月薪返回 null（不显示该块）。 */
+const todayEarned = computed<number | null>(() => {
+  const salary = data.value.monthlySalary
+  if (!salary || salary <= 0) return null
+  const { h, m } = parseOffworkTime()
+  const t = now.value
+  const offworkMs = new Date(t.getFullYear(), t.getMonth(), t.getDate(), h, m).getTime()
+  const WORK_MS = 8 * 3600 * 1000
+  const progress = Math.min(1, Math.max(0, (t.getTime() - (offworkMs - WORK_MS)) / WORK_MS))
+  return (salary / 21.75) * progress
+})
+
 /** 距冬至（12 月 21 日）的天数，已过则滚动到明年。 */
 const daysToSolstice = computed(() => {
   const t = now.value
@@ -84,12 +121,21 @@ const yearProgress = computed(() => {
   return pct.toFixed(1)
 })
 
-interface StatChip { label: string; value: string; unit: string }
-const stats = computed<StatChip[]>(() => [
-  { label: '周五', value: String(daysToFriday.value), unit: '天' },
-  { label: '冬至', value: String(daysToSolstice.value), unit: '天' },
-  { label: '今年已过', value: yearProgress.value, unit: '%' },
-])
+interface StatChip { label: string; value: string; unit: string; money?: boolean }
+/** 统计块：发薪（配置了发薪日才显示）+ 周五 + 冬至 + 今天赚了（配置了月薪才显示，
+ * 未配置月薪时回退为「今年已过」年进度块），最多四块。 */
+const stats = computed<StatChip[]>(() => {
+  const list: StatChip[] = []
+  if (daysToPayday.value !== null) list.push({ label: '发薪', value: String(daysToPayday.value), unit: '天' })
+  list.push({ label: '周五', value: String(daysToFriday.value), unit: '天' })
+  list.push({ label: '冬至', value: String(daysToSolstice.value), unit: '天' })
+  if (todayEarned.value !== null) {
+    list.push({ label: '今天赚了', value: todayEarned.value.toFixed(2), unit: '¥', money: true })
+  } else {
+    list.push({ label: '今年已过', value: yearProgress.value, unit: '%' })
+  }
+  return list
+})
 </script>
 
 <template>
@@ -101,7 +147,7 @@ const stats = computed<StatChip[]>(() => [
       </div>
       <div class="offwork-clock">{{ countdown }}</div>
       <div class="offwork-stats">
-        <div v-for="s in stats" :key="s.label" class="offwork-chip">
+        <div v-for="s in stats" :key="s.label" class="offwork-chip" :class="{ 'offwork-chip--money': s.money }">
           <span class="chip-label">{{ s.label }}</span>
           <span class="chip-value">{{ s.value }}<i>{{ s.unit }}</i></span>
         </div>
@@ -171,6 +217,9 @@ const stats = computed<StatChip[]>(() => [
 .chip-label { font-size: 10px; color: #8a7a5c; white-space: nowrap; }
 .chip-value { font-size: 13px; font-weight: 700; color: #2b2317; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chip-value i { font-style: normal; font-size: 9.5px; font-weight: 500; color: #a08a5c; margin-left: 1px; }
+/* 金额块数值位数多（如 954.65¥）：占宽略大、字号略缩，避免挤压其他块 */
+.offwork-chip--money { flex: 1.35; }
+.offwork-chip--money .chip-value { font-size: 11.5px; letter-spacing: 0; }
 .offwork-mascot { width: 74px; flex: none; align-self: flex-end; margin-right: 2px; }
 /* 暗色模式：底色压暗、文字提亮 */
 .nav-page--dark .w-offwork { background: linear-gradient(135deg, #3a3223, #4a3d24); }

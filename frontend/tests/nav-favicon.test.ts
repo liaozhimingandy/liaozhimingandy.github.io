@@ -6,14 +6,14 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resetFailures, isRecentFailure, markFailure, markSuccess } from '../src/navigation/faviconCache.ts'
+import { resetFailures, isRecentFailure, markFailure, markSuccess, FAIL_TTL } from '../src/navigation/faviconCache.ts'
 import { resolveFavicon } from '../src/navigation/metadata.ts'
 import { useFaviconFallback } from '../src/navigation/faviconRuntime.ts'
 
-/** Image 桩：按模式模拟加载结果（iowen 失败其余成功 / 全部挂起永不回调）。 */
+/** Image 桩：按模式模拟加载结果（链首失败其余成功 / 全部挂起永不回调）。 */
 const instances: Array<{ src: string }> = []
 class FakeImage {
-  static mode: 'iowen-fails' | 'all-hang' = 'iowen-fails'
+  static mode: 'head-fails' | 'all-hang' = 'head-fails'
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   naturalWidth = 10
@@ -24,7 +24,7 @@ class FakeImage {
     this.#raw = v
     if (!v) return
     if (FakeImage.mode === 'all-hang') return // 挂起：模拟被墙站点连接超时，不触发 onload/onerror
-    if (v.includes('api.iowen.cn')) { setTimeout(() => this.onerror?.(), 5); return }
+    if (v.includes('favicon.cccyun.cc')) { setTimeout(() => this.onerror?.(), 5); return }
     setTimeout(() => this.onload?.(), 5)
   }
 }
@@ -55,8 +55,8 @@ test('favicon 失败缓存：标记即视为近期失败，成功后清除', () 
 
 test('resolveFavicon 并行竞速：按链序取第一个成功者，不被挂起候选拖死', async () => {
   resetFailures()
-  await withFakeImage('iowen-fails', async () => {
-    // iowen（链首）返回失败图，favicon.im 成功 → 结果应是 favicon.im
+  await withFakeImage('head-fails', async () => {
+    // 链首 cccyun 返回失败图，favicon.im 成功 → 结果应是 favicon.im
     const found = await resolveFavicon('https://race.example.com/', undefined, 100)
     assert.ok(found?.includes('favicon.im'), `应落到 favicon.im，实际 ${found}`)
     assert.equal(isRecentFailure(found!), false, '成功候选不应留下失败记录')
@@ -76,12 +76,12 @@ test('resolveFavicon：全部候选挂起时超时返回 undefined（不长时�
 
 test('resolveFavicon：近期失败的候选被跳过，不再重复探测', async () => {
   resetFailures()
-  await withFakeImage('iowen-fails', async () => {
-    markFailure('https://api.iowen.cn/favicon/skip.example.com.png')
+  await withFakeImage('head-fails', async () => {
+    markFailure('https://favicon.cccyun.cc/skip.example.com')
     instances.length = 0
     await resolveFavicon('https://skip.example.com/', undefined, 100)
     const probed = instances.map((i) => i.src)
-    assert.ok(!probed.some((s) => s.includes('api.iowen.cn')), '链首近期失败应被跳过')
+    assert.ok(!probed.some((s) => s.includes('favicon.cccyun.cc')), '链首近期失败应被跳过')
     assert.ok(probed.length > 0, '仍有其余候选参与探测')
   })
 })
@@ -91,11 +91,11 @@ test('渲染层回退：onerror 逐级切换，全失败回退文字阶段，失
   const favicon = useFaviconFallback()
   const url = 'https://render.example.com/'
   const first = favicon.view(url)
-  assert.ok(first.src.includes('api.iowen.cn'), '首渲染取链首候选')
+  assert.ok(first.src.includes('favicon.cccyun.cc'), '首渲染取链首候选')
   assert.equal(first.phase, 'loading', '首渲染为骨架图阶段')
   favicon.onError(url)
   const second = favicon.view(url)
-  assert.ok(second.src && !second.src.includes('api.iowen.cn'), '失败后切下一个候选')
+  assert.ok(second.src && !second.src.includes('favicon.cccyun.cc'), '失败后切下一个候选')
   assert.equal(second.phase, 'loading', '切换候选后仍在加载阶段')
   assert.equal(isRecentFailure(first.src), true, '失败候选写入持久缓存')
   // 连续失败直到链耗尽（每次 onError 后触发一次重渲染取新 src，对齐真实组件行为）
@@ -125,6 +125,15 @@ test('渲染层三态：自定义图标也走统一视图（自定义失败回�
   favicon.onError(url)
   const v2 = favicon.view(url, custom)
   assert.ok(v2.src && !v2.src.startsWith('data:'), '自定义失败回退候选链')
+})
+
+test('失败缓存统一短 TTL（30 分钟防毒化），成功即清除', () => {
+  resetFailures()
+  assert.equal(FAIL_TTL, 30 * 60 * 1000, '失败缓存 TTL 为 30 分钟')
+  markFailure('https://hang.example.com/f.ico')
+  assert.equal(isRecentFailure('https://hang.example.com/f.ico'), true, '失败在期内被跳过')
+  markSuccess('https://hang.example.com/f.ico')
+  assert.equal(isRecentFailure('https://hang.example.com/f.ico'), false, '成功即清除')
 })
 
 test('初始模式：极简空状态（无图标空 Dock）与默认状态（内置分类）均可生成', async () => {

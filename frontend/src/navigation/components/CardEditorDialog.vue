@@ -36,6 +36,8 @@ const form = reactive({
   repeatYearly: true,
   city: '',
   offworkTime: '18:00',
+  payday: '' as string | number,
+  monthlySalary: '' as string | number,
   links: [] as Array<{ title: string; url: string; favicon?: string }>,
 })
 
@@ -60,7 +62,10 @@ watch(() => props.card, (card) => {
   } else if (card.widget === 'weather') {
     form.city = (d as WeatherCardData).city ?? ''
   } else if (card.widget === 'offwork') {
-    form.offworkTime = (d as OffworkCardData).offworkTime ?? '18:00'
+    const o = (d as OffworkCardData)
+    form.offworkTime = o.offworkTime ?? '18:00'
+    form.payday = o.payday ?? ''
+    form.monthlySalary = o.monthlySalary ?? ''
   } else if (card.widget === 'folder') {
     form.links = ((d as FolderCardData).links ?? []).map((l) => ({ ...l }))
   }
@@ -111,7 +116,14 @@ function save(): void {
   } else if (card.widget === 'weather') {
     patch.data = { city: form.city.trim() || undefined } satisfies WeatherCardData
   } else if (card.widget === 'offwork') {
-    patch.data = { offworkTime: /^\d{1,2}:\d{2}$/.test(form.offworkTime.trim()) ? form.offworkTime.trim() : '18:00' } satisfies OffworkCardData
+    // 发薪日 1~31（非法留空 = 不显示发薪块）；月薪正数（留空 = 不显示「今天赚了」块）
+    const payday = Number(form.payday)
+    const salary = Number(form.monthlySalary)
+    patch.data = {
+      offworkTime: /^\d{1,2}:\d{2}$/.test(form.offworkTime.trim()) ? form.offworkTime.trim() : '18:00',
+      payday: Number.isInteger(payday) && payday >= 1 && payday <= 31 ? payday : undefined,
+      monthlySalary: Number.isFinite(salary) && salary > 0 ? Math.round(salary * 100) / 100 : undefined,
+    } satisfies OffworkCardData
   } else if (card.widget === 'folder') {
     patch.data = { links: form.links.filter((l) => l.url.trim()) } satisfies FolderCardData
   }
@@ -122,7 +134,7 @@ function save(): void {
 const iconInput = ref<HTMLInputElement | null>(null)
 const faviconResolving = ref(false)
 
-/** 自动获取图标：按候选链探测（直连 favicon.ico → iowen → 镜像 → Google），成功即回填。 */
+/** 自动获取图标：按候选链探测（cccyun → 镜像 → 直连 favicon.ico → Google），成功即回填。 */
 async function autoFetchFavicon(): Promise<void> {
   if (!form.url.trim() || faviconResolving.value) return
   faviconResolving.value = true
@@ -256,6 +268,14 @@ function removeFolderLink(i: number): void {
 
       <template v-else-if="card?.widget === 'offwork'">
         <div class="field"><label>下班时间（HH:MM，24 小时制）</label><input v-model="form.offworkTime" class="field-input" type="time" /></div>
+        <div class="field">
+          <label>发薪日（每月几号，1~31，留空不显示发薪倒计时）</label>
+          <input v-model="form.payday" class="field-input" type="number" min="1" max="31" placeholder="如：10" />
+        </div>
+        <div class="field">
+          <label>月薪（元/月，留空不显示「今天赚了」）</label>
+          <input v-model="form.monthlySalary" class="field-input" type="number" min="0" step="100" placeholder="如：20000" />
+        </div>
       </template>
 
       <template v-else-if="card?.widget === 'folder'">

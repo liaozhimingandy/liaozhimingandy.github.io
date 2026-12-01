@@ -47,12 +47,14 @@ export function faviconUrl(url: string): string {
 /**
  * favicon 多源候选链（按可靠性从高到低）：
  *  1. 用户自定义图标（含上传的 dataURL）
- *  2. iowen.cn 国内公共 favicon 服务（主源：国内网络下最快最稳，缓存全量热门站点）
+ *  2. cccyun 国内公共 favicon 服务（主源：国内网络下最快最稳，实测 ~0.4s）
  *  3. favicon.im 国际镜像
  *  4. 站点直连 /favicon.ico（img 标签加载不受 CORS 限制；对被墙/慢站点会挂起，
- *     依赖渲染层看门狗超时与失败缓存跳过，故不放首位）
- *  5. Google s2 兜底
+ *     依赖渲染层看门狗超时与失败缓存跳过）
+ *  5. Google s2 兜底（国内访问不稳定）
  * 渲染层按序尝试：onerror / 看门狗超时切下一个候选，全部失败回退首字母。
+ * （原主源 api.iowen.cn 证书已过期下线：HTTPS 握手失败秒级 onerror，
+ *   不但拖慢每个图标的第一步，还会把全部候选毒化进失败缓存 24 小时。）
  */
 export function faviconChain(url: string, custom?: string): string[] {
   let host = ''
@@ -61,7 +63,7 @@ export function faviconChain(url: string, custom?: string): string[] {
   } catch { /* 非法 URL：只保留自定义图标 */ }
   const candidates = [
     custom,
-    host ? `https://api.iowen.cn/favicon/${host}.png` : '',
+    host ? `https://favicon.cccyun.cc/${host}` : '',
     host ? `https://favicon.im/${host}?larger=true` : '',
     host ? `https://${host}/favicon.ico` : '',
     host ? faviconUrl(url) : '',

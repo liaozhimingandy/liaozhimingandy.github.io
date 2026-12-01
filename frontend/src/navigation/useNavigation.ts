@@ -5,14 +5,12 @@
  * 这里保持一致；本 composable 在 NavHomeView 内创建，离开页面即释放，不污染全局。
  */
 import { computed, ref, type Ref } from 'vue'
-import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults.ts'
+import { createDefaultState, createEmptyState, initialWidgetData, uid, wallpaperCss } from './defaults.ts'
 import {
   browserStorage, exportJson, importJson, loadState, normalizeState, saveState, scopedKey, STORAGE_KEY,
 } from './storage.ts'
 import type {
-  AnniversaryCardData, CardData, DockLink, FolderCardData, HotSearchCardData,
-  LinkCardData, NavBoard, NavCard, NavSettings, NavState, NoteCardData, OffworkCardData,
-  TodoCardData, WeatherCardData, WidgetKind,
+  CardData, DockLink, FolderCardData, LinkCardData, NavBoard, NavCard, NavSettings, NavState, WidgetKind,
 } from './types.ts'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, type CardSize } from './types.ts'
 import { resolveFavicon } from './metadata.ts'
@@ -23,24 +21,6 @@ export interface HistoryEntry {
   boards: number
   cards: number
   snapshot: string
-}
-
-function initialWidgetData(kind: WidgetKind): CardData | undefined {
-  switch (kind) {
-    case 'note': return { notes: [], updatedAt: Date.now() } satisfies NoteCardData
-    case 'todo': return { items: [] } satisfies TodoCardData
-    case 'quote': return {}
-    case 'anniversary': return {
-      title: '重要日子',
-      date: new Date().toISOString().slice(0, 10),
-      repeatYearly: true,
-    } satisfies AnniversaryCardData
-    case 'folder': return { links: [] } satisfies FolderCardData
-    case 'offwork': return { offworkTime: '18:00' } satisfies OffworkCardData
-    case 'weather': return {} satisfies WeatherCardData
-    case 'hotsearch': return {} satisfies HotSearchCardData
-    default: return undefined
-  }
 }
 
 export function useNavigation() {

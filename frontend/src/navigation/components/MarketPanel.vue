@@ -10,12 +10,25 @@
  *  - 卡片插件：对齐截图大卡 —— 标题/描述居中 + 大预览区 + 🔥热度 + 右下添加。
  * mac 红绿灯：红=关闭 黄=最小化(父级接管) 绿=放大/还原。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type Component } from 'vue'
 import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIcon } from 'tdesign-icons-vue-next'
 import MacTrafficLights from './MacTrafficLights.vue'
 import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from '../linkStore.ts'
 import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'
-import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, type WidgetKind } from '../types.ts'
+import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
+import { initialWidgetData } from '../defaults.ts'
+import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from '../layout.ts'
+// 实时预览：卡片插件直接渲染真实组件（所见即所得），不再用 emoji 占位图
+import ClockWidget from './widgets/ClockWidget.vue'
+import WeatherWidget from './widgets/WeatherWidget.vue'
+import HotSearchWidget from './widgets/HotSearchWidget.vue'
+import NoteWidget from './widgets/NoteWidget.vue'
+import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
+import FolderWidget from './widgets/FolderWidget.vue'
+import TodoWidget from './widgets/TodoWidget.vue'
+import AIWidget from './widgets/AIWidget.vue'
+import QuoteWidget from './widgets/QuoteWidget.vue'
+import OffworkWidget from './widgets/OffworkWidget.vue'
 
 type MarketTab = 'online' | 'manual' | 'widgets'
 
@@ -207,18 +220,55 @@ const grouped = computed(() =>
   WIDGET_GROUPS.map((g) => ({ ...g, items: WIDGET_DESCRIPTORS.filter((w) => w.group === g.id) })),
 )
 
-/** 每个组件的预览区渐变与符号（模拟 TabPlus 的截图预览位）。 */
-const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
-  clock: { bg: 'linear-gradient(135deg, #1e293b, #0f172a)', emoji: '🕒' },
-  weather: { bg: 'linear-gradient(135deg, #dbeafe, #ede9fe)', emoji: '⛅' },
-  hotsearch: { bg: 'linear-gradient(135deg, #0f172a, #1e3a8a)', emoji: '🔥' },
-  note: { bg: 'linear-gradient(135deg, #fef9c3, #fde68a)', emoji: '📝' },
-  todo: { bg: 'linear-gradient(135deg, #dcfce7, #bbf7d0)', emoji: '✅' },
-  ai: { bg: 'linear-gradient(135deg, #e0e7ff, #fce7f3)', emoji: '🤖' },
-  folder: { bg: 'linear-gradient(135deg, #e2e8f0, #f1f5f9)', emoji: '📁' },
-  anniversary: { bg: 'linear-gradient(135deg, #ffe4e6, #fecdd3)', emoji: '💞' },
-  quote: { bg: 'linear-gradient(135deg, #f5f3ff, #ede9fe)', emoji: '💬' },
-  offwork: { bg: 'linear-gradient(135deg, #fffdf7, #fde68a)', emoji: '🐰' },
+/** 每个组件的预览区渐变（组件自身有底色，这里只作加载瞬间/异常时的兜底背景）。 */
+const PREVIEWS: Record<WidgetKind, { bg: string }> = {
+  clock: { bg: 'linear-gradient(135deg, #1e293b, #0f172a)' },
+  weather: { bg: 'linear-gradient(135deg, #dbeafe, #ede9fe)' },
+  hotsearch: { bg: 'linear-gradient(135deg, #0f172a, #1e3a8a)' },
+  note: { bg: 'linear-gradient(135deg, #fef9c3, #fde68a)' },
+  todo: { bg: 'linear-gradient(135deg, #dcfce7, #bbf7d0)' },
+  ai: { bg: 'linear-gradient(135deg, #e0e7ff, #fce7f3)' },
+  folder: { bg: 'linear-gradient(135deg, #e2e8f0, #f1f5f9)' },
+  anniversary: { bg: 'linear-gradient(135deg, #ffe4e6, #fecdd3)' },
+  quote: { bg: 'linear-gradient(135deg, #f5f3ff, #ede9fe)' },
+  offwork: { bg: 'linear-gradient(135deg, #fffdf7, #fde68a)' },
+}
+
+/** 预览用真实组件映射（与 NavCard 壳内一致）。 */
+const WIDGET_MAP: Record<WidgetKind, Component> = {
+  clock: ClockWidget,
+  weather: WeatherWidget,
+  hotsearch: HotSearchWidget,
+  note: NoteWidget,
+  anniversary: AnniversaryWidget,
+  folder: FolderWidget,
+  todo: TodoWidget,
+  ai: AIWidget,
+  quote: QuoteWidget,
+  offwork: OffworkWidget,
+}
+
+/** 组装预览卡片：尺寸与 data 均与「真实添加」一致 —— 尺寸走 descriptor.defaultSize →
+ * SIZE_TO_GRID，data 走 initialWidgetData，保证市场预览 = 添加到画布后的实际效果。 */
+function previewCard(kind: WidgetKind, label: string): NavCard {
+  const descriptor = WIDGET_DESCRIPTORS.find((d) => d.kind === kind)
+  const size: CardSize = descriptor?.defaultSize ?? 'medium'
+  const grid = SIZE_TO_GRID[size]
+  return { id: `__preview__${kind}`, kind: 'widget', widget: kind, title: label, w: grid.w, h: grid.h, size, data: initialWidgetData(kind) }
+}
+
+/** 预览盒尺寸：按画布真实格子像素（单格宽 = DESK_CELL_MAX、行高 = DESK_ROW_HEIGHT、
+ * 间距 = DESK_GAP）渲染，再等比缩小装进预览区 —— 比例与画布完全相同。 */
+function previewBoxStyle(kind: WidgetKind): Record<string, string> {
+  const grid = SIZE_TO_GRID[WIDGET_DESCRIPTORS.find((d) => d.kind === kind)?.defaultSize ?? 'medium']
+  const boxW = grid.w * DESK_CELL_MAX + (grid.w - 1) * DESK_GAP
+  const boxH = grid.h * DESK_ROW_HEIGHT + (grid.h - 1) * DESK_GAP
+  const scale = Math.min(0.92, 122 / boxH, 380 / boxW)
+  return {
+    width: `${boxW}px`,
+    height: `${boxH}px`,
+    transform: `scale(${scale})`,
+  }
 }
 </script>
 
@@ -248,55 +298,61 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
 
       <!-- ============ Tab1 在线添加 ============ -->
       <template v-if="tab === 'online'">
-        <div class="store-search">
-          <SearchIcon size="15px" class="store-search__icon" />
-          <input v-model="keyword" placeholder="快捷搜索标签" />
-        </div>
-
-        <div class="store-chips">
-          <button
-            v-for="c in STORE_CATEGORIES"
-            :key="c.id"
-            class="store-chip"
-            :class="{ 'store-chip--active': category === c.id }"
-            @click="category = c.id"
-          >{{ c.label }}</button>
-        </div>
-
-        <div v-if="storeLoading" class="store-state"><LoadingIcon size="18px" /> 正在加载在线标签…</div>
-        <div v-else-if="storeError" class="store-state store-state--error">
-          <ErrorIcon size="16px" /> {{ storeError }}
-          <button class="store-retry" @click="retryStore">重试</button>
-        </div>
-        <template v-else>
-          <div class="store-grid">
-            <div v-for="link in filtered" :key="`${link.id}-${link.url}`" class="store-card">
-              <span class="store-card__icon">
-                <img v-if="link.icon" :src="link.icon" alt="" loading="lazy"
-                  @error="($event.target as HTMLImageElement).style.visibility = 'hidden'" />
-              </span>
-              <span class="store-card__meta">
-                <span class="store-card__name" :title="link.name">{{ link.name }}</span>
-                <span class="store-card__desc" :title="link.desc">{{ link.desc || hostnameOf(link.url) }}</span>
-              </span>
-              <span class="store-card__ops">
-                <span v-if="isAdded(link)" class="store-card__added"><CheckCircleIcon size="13px" /> 已添加</span>
-                <button class="store-card__open" :title="`打开 ${link.name}`" @click="openStoreLink(link)">
-                  <LinkIcon size="13px" />
-                </button>
-                <button class="store-card__add" :disabled="isAdded(link)" @click="addStoreLink(link)">
-                  {{ isAdded(link) ? '已添加' : '添加' }}
-                </button>
-              </span>
-            </div>
+        <div class="market-pane">
+          <div class="store-search">
+            <SearchIcon size="15px" class="store-search__icon" />
+            <input v-model="keyword" placeholder="快捷搜索标签" />
           </div>
-          <div v-if="!filtered.length" class="store-state">没有匹配的标签，换个关键词或分类试试</div>
-        </template>
+
+          <div class="store-chips">
+            <button
+              v-for="c in STORE_CATEGORIES"
+              :key="c.id"
+              class="store-chip"
+              :class="{ 'store-chip--active': category === c.id }"
+              @click="category = c.id"
+            >{{ c.label }}</button>
+          </div>
+
+          <!-- 滚动区：只有标签列表滚动，搜索框与分类 chips 固定不动 -->
+          <div class="market-scroll">
+            <div v-if="storeLoading" class="store-state"><LoadingIcon size="18px" /> 正在加载在线标签…</div>
+            <div v-else-if="storeError" class="store-state store-state--error">
+              <ErrorIcon size="16px" /> {{ storeError }}
+              <button class="store-retry" @click="retryStore">重试</button>
+            </div>
+            <template v-else>
+              <div class="store-grid">
+                <div v-for="link in filtered" :key="`${link.id}-${link.url}`" class="store-card">
+                  <span class="store-card__icon">
+                    <img v-if="link.icon" :src="link.icon" alt="" loading="lazy"
+                      @error="($event.target as HTMLImageElement).style.visibility = 'hidden'" />
+                  </span>
+                  <span class="store-card__meta">
+                    <span class="store-card__name" :title="link.name">{{ link.name }}</span>
+                    <span class="store-card__desc" :title="link.desc">{{ link.desc || hostnameOf(link.url) }}</span>
+                  </span>
+                  <span class="store-card__ops">
+                    <span v-if="isAdded(link)" class="store-card__added"><CheckCircleIcon size="13px" /> 已添加</span>
+                    <button class="store-card__open" :title="`打开 ${link.name}`" @click="openStoreLink(link)">
+                      <LinkIcon size="13px" />
+                    </button>
+                    <button class="store-card__add" :disabled="isAdded(link)" @click="addStoreLink(link)">
+                      {{ isAdded(link) ? '已添加' : '添加' }}
+                    </button>
+                  </span>
+                </div>
+              </div>
+              <div v-if="!filtered.length" class="store-state">没有匹配的标签，换个关键词或分类试试</div>
+            </template>
+          </div>
+        </div>
       </template>
 
       <!-- ============ Tab2 手动添加（对齐截图表单） ============ -->
       <template v-else-if="tab === 'manual'">
-        <div class="manual-form">
+        <div class="market-scroll">
+          <div class="manual-form">
           <div class="manual-field">
             <label>网络地址</label>
             <div class="manual-input-wrap">
@@ -378,23 +434,28 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
             <button class="manual-save manual-save--ghost" @click="saveManual(true)">保存并继续</button>
           </div>
           <div v-if="hint" class="manual-hint">{{ hint }}</div>
+          </div>
         </div>
       </template>
 
       <!-- ============ Tab3 卡片插件（对齐截图大卡） ============ -->
       <template v-else>
-        <div v-for="group in grouped" :key="group.id" class="widget-section">
-          <div class="market-label">{{ group.label }}</div>
-          <div class="widget-grid">
-            <div v-for="w in group.items" :key="w.kind" class="widget-card">
-              <div class="widget-card__title">{{ w.label }}</div>
-              <div class="widget-card__desc">{{ w.description }}</div>
-              <div class="widget-card__preview" :style="{ background: PREVIEWS[w.kind].bg }">
-                <span class="widget-card__emoji">{{ PREVIEWS[w.kind].emoji }}</span>
-              </div>
-              <div class="widget-card__foot">
-                <span class="widget-card__heat">🔥 {{ w.heat }}</span>
-                <button class="widget-card__add" @click="emit('add-widget', w.kind)">添加</button>
+        <div class="market-scroll">
+          <div v-for="group in grouped" :key="group.id" class="widget-section">
+            <div class="market-label">{{ group.label }}</div>
+            <div class="widget-grid">
+              <div v-for="w in group.items" :key="w.kind" class="widget-card">
+                <div class="widget-card__title">{{ w.label }}</div>
+                <div class="widget-card__desc">{{ w.description }}</div>
+                <div class="widget-card__preview" :style="{ background: PREVIEWS[w.kind].bg }">
+                  <div class="widget-live" :style="previewBoxStyle(w.kind)">
+                    <component :is="WIDGET_MAP[w.kind]" :card="previewCard(w.kind, w.label)" />
+                  </div>
+                </div>
+                <div class="widget-card__foot">
+                  <span class="widget-card__heat">🔥 {{ w.heat }}</span>
+                  <button class="widget-card__add" @click="emit('add-widget', w.kind)">添加</button>
+                </div>
               </div>
             </div>
           </div>
@@ -413,7 +474,8 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
 .market-mask { position: absolute; inset: 0; background: rgba(10, 14, 22, 0.34); }
 .market-panel {
   position: relative; width: 900px; max-width: 92vw; height: 660px; max-height: 86vh; box-sizing: border-box;
-  padding: 14px 16px; overflow-y: auto;
+  padding: 14px 16px; overflow: hidden;
+  display: flex; flex-direction: column;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.7);
@@ -421,6 +483,16 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
   -webkit-backdrop-filter: blur(22px) saturate(160%);
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.32);
   animation: market-in 0.22s ease;
+}
+/* Tab 内容面板：撑满剩余高度；内部滚动交给 .market-scroll，头部（Tab/搜索/分类）不动 */
+.market-pane {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.market-scroll {
+  flex: 1; min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .market-panel--zoom { width: 96vw; height: 94vh; max-width: 96vw; max-height: 94vh; }
 @keyframes market-in { from { transform: scale(0.95); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -562,7 +634,15 @@ const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
   height: 130px; border-radius: 12px; margin-top: 4px;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
 }
-.widget-card__emoji { font-size: 44px; filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.2)); }
+/* 实时预览：按画布真实格子像素渲染（尺寸由 previewBoxStyle 按组件档位注入），
+   再等比缩小放进预览区 —— 比例与添加到画布后的实际效果完全一致 */
+.widget-live {
+  flex: none;
+  transform-origin: center center;
+  border-radius: 12px; overflow: hidden;
+  background: #fff; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+:global(.nav-page--dark) .widget-live { background: transparent; box-shadow: none; }
 .widget-card__foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
 .widget-card__heat { font-size: 12.5px; font-weight: 700; color: #e34d59; }
 .widget-card__add {

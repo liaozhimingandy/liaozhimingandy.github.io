@@ -47,7 +47,7 @@ test('设置默认值与迁移：deskColumns=0 自动 / deskGap=16；旧数据�
 
 test('favicon 多源候选链：自定义优先、国内服务主源、直连与 Google 兜底', () => {
   const chain = faviconChain('https://www.taobao.com/')
-  assert.equal(chain[0], 'https://api.iowen.cn/favicon/www.taobao.com.png', '首选国内公共 favicon 服务（直连 favicon.ico 对被墙/慢站点会挂起）')
+  assert.equal(chain[0], 'https://favicon.cccyun.cc/www.taobao.com', '首选国内公共 favicon 服务（原主源 iowen 证书过期已下线）')
   assert.ok(chain.some((s) => s.includes('favicon.im')), '含国际镜像')
   assert.equal(chain[2], 'https://www.taobao.com/favicon.ico', '站点直连排镜像之后')
   assert.ok(chain.some((s) => s.includes('google.com/s2/favicons')), 'Google s2 兜底')
@@ -56,7 +56,7 @@ test('favicon 多源候选链：自定义优先、国内服务主源、直连与
   assert.equal(withCustom[0], 'data:image/png;base64,xxx')
   // 非法 URL 只剩自定义
   assert.deepEqual(faviconChain('not-a-url', 'a.png'), ['a.png'])
-  assert.equal(primaryFavicon('https://github.com/'), 'https://api.iowen.cn/favicon/github.com.png')
+  assert.equal(primaryFavicon('https://github.com/'), 'https://favicon.cccyun.cc/github.com')
 })
 
 test('布局列数/格距接线：NavCanvas 接收 columns+gap props，设置弹窗可调', () => {
@@ -612,7 +612,12 @@ test('设置弹窗账号卡片：登录信息实时显示 + 登录/查看账号�
   assert.doesNotMatch(dialog, /湘ICP备/, '不得残留 WeTab 备案号')
   assert.match(dialog, /粤ICP备2026175415号-1/, '关于页使用我们的备案号')
   const view = read('navigation/views/NavHomeView.vue')
-  assert.match(view, /粤ICP备2026175415号-1/, '页脚使用我们的备案号')
+  // 页脚改用共享 BeianInfo 组件（公安备案 + ICP 备案齐全），页脚本体不再硬编码备案号
+  assert.match(view, /<BeianInfo \/>/, '页脚使用 BeianInfo 共享组件')
+  const beian = read('components/BeianInfo.vue')
+  assert.match(beian, /粤ICP备2026175415号-1/, 'BeianInfo 含 ICP 备案号')
+  assert.match(beian, /粤公网安备44030002019954号/, 'BeianInfo 含公安备案号')
+  assert.match(beian, /beian\.mps\.gov\.cn/, '公安备案链接官方平台')
   assert.match(view, /@account="onAccount"/, '设置账号按钮接线')
   assert.match(view, /nav\.setUserScope\(user\.sub\)/, '登录后切换存储作用域')
   const navSrc = read('navigation/useNavigation.ts')
@@ -694,7 +699,10 @@ test('下班倒计时组件：类型注册 + 组件映射 + 市场入口 + 编�
   const editor = read('navigation/components/CardEditorDialog.vue')
   assert.match(editor, /offworkTime/, '编辑器可配置下班时间')
   const nav = read('navigation/useNavigation.ts')
-  assert.match(nav, /offworkTime: '18:00'/, '初始数据默认 18:00')
+  // 初始 data 收敛到 defaults.ts（添加与市场预览共用同一份）
+  assert.match(nav, /initialWidgetData/, '添加卡片走共享 initialWidgetData')
+  const defaults = read('navigation/defaults.ts')
+  assert.match(defaults, /offworkTime: '18:00'/, '初始数据默认 18:00')
   // 倒计时滚动逻辑：extract offworkAt 计算域验证周末与跨天
   const { WIDGET_DESCRIPTORS } = await import('../src/navigation/types.ts')
   assert.ok(WIDGET_DESCRIPTORS.some((w) => w.kind === 'offwork' && w.label === '下班倒计时'))
@@ -754,10 +762,107 @@ test('桌面自动翻页接线：Dock 预留常量 + 画布测量装箱 + 翻页
   const canvas = read('navigation/components/NavCanvas.vue')
   assert.match(canvas, /measureAvailRows/, '按视口测量可用行数')
   assert.match(canvas, /packGridPages/, '卡片分页装箱')
-  assert.match(canvas, /__desk-add__/, '添加标签占位参与装箱')
+  assert.match(canvas, /key="__desk-add__"/, '添加标签静态 key 渲染')
   assert.match(canvas, /onCanvasWheel/, '画布滚轮翻页')
   assert.match(canvas, /scrollHeight > node\.clientHeight/, '组件内部可滚动区域不拦截滚轮')
   assert.match(canvas, /desk-pager__dot/, '翻页圆点指示条')
   assert.match(canvas, /itemStyle\(card\)/, '显式格位渲染（所见即所得）')
-  assert.match(canvas, /display: 'none'/, '添加标签不在当前页时隐藏')
+  assert.match(canvas, /display: 'none'/, '非当前页卡片/无空格加号隐藏')
+})
+
+test('第二十七轮：下班组件发薪/今日收入可配置 + 市场实时预览 + cols 声明序 TDZ 修复 + 备案齐全', () => {
+  const types = read('navigation/types.ts')
+  assert.match(types, /payday\?: number/, 'OffworkCardData 支持发薪日')
+  assert.match(types, /monthlySalary\?: number/, 'OffworkCardData 支持月薪')
+  const widget = read('navigation/components/widgets/OffworkWidget.vue')
+  assert.match(widget, /daysToPayday/, '发薪倒计时计算')
+  assert.match(widget, /todayEarned/, '今天赚了实时累积')
+  assert.match(widget, /21\.75/, '日薪按国家月计薪天数折算')
+  const editor = read('navigation/components/CardEditorDialog.vue')
+  assert.match(editor, /form\.payday/, '编辑弹窗发薪日字段')
+  assert.match(editor, /form\.monthlySalary/, '编辑弹窗月薪字段')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /OffworkWidget/, '市场预览渲染真实组件')
+  assert.match(market, /previewCard/, '预览卡片组装')
+  assert.match(market, /initialWidgetData/, '预览 data 与真实添加同源（所见即所得）')
+  assert.doesNotMatch(market, /widget-card__emoji/, 'emoji 占位预览已移除')
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // cols 必须先于 packing 声明：watch(pageCount) 在 setup 期立即求值，链路 pageCount → packing → cols
+  assert.ok(
+    canvas.indexOf('const cols = computed') < canvas.indexOf('const packing = computed'),
+    'cols 先于 packing 声明（避免 TDZ 崩溃）',
+  )
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /defineAsyncComponent/, '重弹窗异步分包按需加载')
+  assert.match(home, /<BeianInfo \/>/, '页脚备案走共享组件')
+})
+
+test('第二十八轮：非当前页卡片隐藏（画布不越过 Dock）+ 加号每页可见 + 搜索引擎下拉提级', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // 非当前页卡片必须 display:none，否则全部页都会渲染溢出到 Dock 下方
+  assert.match(canvas, /pl\.page !== activePage\.value\) return \{ display: 'none' \}/, '非当前页卡片隐藏')
+  // 加号不参与装箱，渲染时逐页动态找位（每页都有 + 入口）
+  assert.match(canvas, /deskCellStyle/, '加号格子逐页定位')
+  assert.doesNotMatch(canvas, /'__desk-add__', w: 1/, '添加标签不再参与装箱')
+  assert.match(canvas, /afterLast/, '加号优先紧跟当前页末尾卡片')
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /nav-hero-search \{ flex: none; position: relative; z-index: 30/, '搜索栏容器提级（下拉菜单盖过卡片）')
+})
+
+test('第二十九轮：预览与画布效果一致（真实档位尺寸+同源 data）+ 市场头部固定不随滚动', () => {
+  const market = read('navigation/components/MarketPanel.vue')
+  // 预览尺寸按画布真实像素（CELL_MAX/ROW_HEIGHT/GAP）计算并等比缩放
+  assert.match(market, /previewBoxStyle/, '预览盒尺寸按画布真实像素')
+  assert.match(market, /DESK_CELL_MAX.*DESK_GAP.*DESK_ROW_HEIGHT|DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT/, '复用布局常量')
+  assert.match(market, /SIZE_TO_GRID\[size\]/, '尺寸档位走 SIZE_TO_GRID')
+  // 头部固定：面板 flex 列布局 + 内容区独立滚动
+  assert.match(market, /market-pane/, '在线添加固定头容器')
+  assert.match(market, /market-scroll/, '内容区独立滚动容器')
+  assert.match(market, /overflow: hidden;\n  display: flex; flex-direction: column;/, '面板本体不滚动')
+  // initialWidgetData 收敛到 defaults.ts 供添加与预览共用
+  const defaults = read('navigation/defaults.ts')
+  assert.match(defaults, /export function initialWidgetData/, '初始 data 导出共享')
+  const nav = read('navigation/useNavigation.ts')
+  assert.doesNotMatch(nav, /function initialWidgetData/, 'useNavigation 不再私有重复实现')
+})
+
+test('第三十轮：翻页指示条钉底贴近 Dock + 拖拽跨页（边缘停留自动翻页搬移）', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // 指示条 fixed 钉在视口底部、Dock 顶缘（14+54=68px）上方，不随画布内容高度浮动
+  assert.match(canvas, /\.desk-pager \{\n  position: fixed;/, '指示条 fixed 钉底')
+  assert.match(canvas, /bottom: 76px;/, '指示条贴近 Dock 上缘')
+  // 拖拽跨页：window 级 dragover 边缘带检测 + 停留计时 + 搬移到目标页末尾
+  assert.match(canvas, /onWindowDragOver/, 'window 级拖拽边缘检测')
+  assert.match(canvas, /relocateDraggedToPage/, '被拖卡片搬移到目标页')
+  assert.match(canvas, /dragEdgeTimer/, '边缘停留防误触计时')
+  assert.match(canvas, /400\)/, '停留 400ms 触发翻页')
+  assert.match(canvas, /dragGridRect/, 'dragover 高频读坐标用缓存矩形')
+  assert.match(canvas, /window\.removeEventListener\('dragover', onWindowDragOver\)/, '卸载时注销监听')
+})
+
+test('第三十一轮：拖拽跨页搬移改为插到目标页首（修复只能拖到下一页）', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // 追加到目标页末尾会被装箱推回原页（上一页方向必然满页）→ 必须插到目标页第一个卡片前
+  assert.match(canvas, /insertAt = i\n      break/, '找到目标页首个卡片即停（插其之前）')
+  assert.match(canvas, /let insertAt = list\.length/, '目标页无卡时兜底插到数组末尾')
+  assert.doesNotMatch(canvas, /insertAt = i \+ 1/, '旧的"末尾追加"策略已移除')
+})
+
+test('第三十三轮：拖拽跨页视口级热区+驻留提示+翻页器悬停翻页 + 滚轮滚完切相邻分类', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // 热区扩为视口边缘 ∪ 画布边缘（任一命中即驻留计时）
+  assert.match(canvas, /e\.clientY < 96 \|\|/, '视口上缘 96px 为上一页热区')
+  assert.match(canvas, /vh - 120/, '视口下缘 120px 为下一页热区')
+  assert.match(canvas, /edgeHint/, '驻留方向提示条状态')
+  assert.match(canvas, /desk-edge-hint/, '提示条渲染（按住别动即翻页）')
+  assert.match(canvas, /onPagerDragOver/, '翻页器悬停直接翻页搬移')
+  // 滚轮：页内翻页，边界页继续同向滚 → page-overflow 交给上层切相邻分类
+  assert.match(canvas, /emit\('page-overflow', dir\)/, '边界页滚出事件')
+  assert.match(canvas, /boardId: string/, 'boardId prop（切分类回第 1 页）')
+  assert.match(canvas, /watch\(\(\) => props\.boardId, \(\) => \{ page\.value = 0 \}\)/, '切分类页号重置')
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /:board-id="nav\.state\.value\.activeBoardId"/, 'boardId 接线')
+  assert.match(home, /@page-overflow="onPageOverflow"/, '滚出分类事件接线')
+  assert.match(home, /function onPageOverflow/, '相邻分类切换实现')
+  assert.match(home, /boards\[idx \+ dir\]/, '按方向取相邻分类')
 })
