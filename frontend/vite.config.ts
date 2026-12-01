@@ -24,19 +24,20 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(appVersion),
     __COMMIT_HASH__: JSON.stringify(commitHash),
   },
-  // 本地开发：Vite dev server（热更新，无需构建）+ /v1 反向代理到本地后端。
-  // 后端地址可用 AP_DEV_API 覆盖（默认 127.0.0.1:8081）；同源代理避免 CORS，
+  // 本地开发：Vite dev server（热更新，无需构建）+ /v1 反向代理到本地测试后端。
+  // 后端地址可用 AP_DEV_API 覆盖（默认 127.0.0.1:8003，见 backend/dev_run.py；
+  // 8002 被本机另一个项目 article 后端占用）。同源代理避免 CORS，
   // 前端 fetch('/v1/...') 与生产「后端托管 dist」形态完全一致。
   server: {
     port: 5174,
     proxy: {
       '/v1': {
-        target: process.env.AP_DEV_API || 'http://127.0.0.1:8002',
+        target: process.env.AP_DEV_API || 'http://127.0.0.1:8003',
         changeOrigin: true,
       },
       // 文章封面/正文配图（采集图片静态目录，后端 /images 挂载）
       '/images': {
-        target: process.env.AP_DEV_API || 'http://127.0.0.1:8002',
+        target: process.env.AP_DEV_API || 'http://127.0.0.1:8003',
         changeOrigin: true,
       },
     },
