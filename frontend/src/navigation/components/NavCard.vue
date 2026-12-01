@@ -83,6 +83,7 @@ function open(): void {
       'nav-card--selected': selected && editing,
       'nav-card--link': card.kind === 'link',
       'nav-card--app': appIcon,
+      'nav-card--widget': card.kind === 'widget',
     }"
     :style="{ '--card-opacity': cardOpacity, '--card-radius': `${cardRadius}px`, width: '100%', height: '100%' }"
     @contextmenu.stop="emit('contextmenu', $event)"
@@ -152,6 +153,10 @@ function open(): void {
 }
 .nav-card--link { cursor: pointer; }
 .nav-card--link:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+/* 组件卡片：内边距归零，由组件自己铺满整格（自绘背景/内容呼吸空间各自管理），
+   避免壳层 padding 形成外围空白圈、组件自绘底色又叠加成「卡中卡」 */
+.nav-card--widget { padding: 0; }
+.nav-card--widget:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
 /* 小尺寸网址卡片（1x1）：WeTab 同款毛玻璃图标格，密度优先 ——
    margin（格距）由 Gridstack 统一 6px，这里 padding 只给 4px，两者不同时放大 */
 .nav-card--app {

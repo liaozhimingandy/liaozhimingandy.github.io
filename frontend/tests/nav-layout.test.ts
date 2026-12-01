@@ -699,3 +699,25 @@ test('下班倒计时组件：类型注册 + 组件映射 + 市场入口 + 编�
   const { WIDGET_DESCRIPTORS } = await import('../src/navigation/types.ts')
   assert.ok(WIDGET_DESCRIPTORS.some((w) => w.kind === 'offwork' && w.label === '下班倒计时'))
 })
+
+test('组件卡片铺满格子：壳层对 widget 归零内边距，组件自管呼吸空间', () => {
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /'nav-card--widget': card\.kind === 'widget'/, 'widget 卡片标记类')
+  assert.match(card, /\.nav-card--widget \{ padding: 0;?\s*\}/, '壳层对组件卡片 padding: 0')
+  // 各组件根元素自带内边距（不再依赖壳层 padding 呼吸）
+  for (const [file, cls] of [
+    ['navigation/components/widgets/ClockWidget.vue', 'w-clock'],
+    ['navigation/components/widgets/WeatherWidget.vue', 'w-weather'],
+    ['navigation/components/widgets/HotSearchWidget.vue', 'w-hot'],
+    ['navigation/components/widgets/NoteWidget.vue', 'w-note'],
+    ['navigation/components/widgets/AnniversaryWidget.vue', 'w-anniv'],
+    ['navigation/components/widgets/TodoWidget.vue', 'w-todo'],
+    ['navigation/components/widgets/AIWidget.vue', 'w-ai'],
+    ['navigation/components/widgets/QuoteWidget.vue', 'w-quote'],
+    ['navigation/components/widgets/FolderWidget.vue', 'w-folder'],
+  ] as const) {
+    assert.match(read(file), new RegExp(`\\.${cls} \\{[^}]*padding:`), `${cls} 自管内边距`)
+  }
+  const offwork = read('navigation/components/widgets/OffworkWidget.vue')
+  assert.match(offwork, /border-radius: inherit/, '自绘背景圆角继承壳层')
+})

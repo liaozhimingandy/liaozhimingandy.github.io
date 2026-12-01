@@ -32,7 +32,7 @@ const days = computed(() => {
 </template>
 
 <style scoped>
-.w-anniv { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; text-align: center; }
+.w-anniv { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; text-align: center; padding: 10px; }
 .anniv-title { font-size: 12px; color: var(--nav-text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anniv-date { font-size: 10px; color: var(--nav-text-3); }
 .anniv-count { display: flex; align-items: baseline; gap: 3px; margin-top: 2px; }

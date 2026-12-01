@@ -140,7 +140,7 @@ const stats = computed<StatChip[]>(() => [
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: linear-gradient(135deg, #fffdf7, #fff6e3);
   border-radius: inherit;
 }

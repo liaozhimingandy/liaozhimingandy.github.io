@@ -53,7 +53,7 @@ function removeNote(id: string): void {
 </template>
 
 <style scoped>
-.w-note { height: 100%; display: flex; flex-direction: column; gap: 5px; }
+.w-note { height: 100%; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; }
 .note-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--nav-text-2); }
 .note-add { border: 0; background: rgba(255, 255, 255, 0.3); color: var(--nav-text); border-radius: 6px; width: 20px; height: 20px; cursor: pointer; line-height: 1; }
 .note-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }

@@ -118,7 +118,7 @@ function open(url: string): void {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 6px 4px;
+  padding: 12px 10px 8px;
   overflow: hidden;
 }
 /* 迷你图标方阵：居中、不撑破格子 */

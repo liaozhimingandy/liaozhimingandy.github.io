@@ -56,7 +56,7 @@ const compact = computed(() => (props.card.size ?? 'medium') === 'small')
 </template>
 
 <style scoped>
-.w-clock { display: flex; flex-direction: column; gap: 6px; height: 100%; overflow: hidden; }
+.w-clock { display: flex; flex-direction: column; gap: 6px; height: 100%; overflow: hidden; padding: 12px 14px; }
 .clock-time { font-size: 30px; font-weight: 700; line-height: 1.1; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; color: var(--nav-text); }
 .w-clock--compact .clock-time { font-size: 20px; }
 .clock-date { font-size: 12px; color: var(--nav-text-2); }

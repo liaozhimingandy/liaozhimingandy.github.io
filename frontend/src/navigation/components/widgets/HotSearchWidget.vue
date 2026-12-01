@@ -83,7 +83,7 @@ function open(item: HotItem): void {
 </template>
 
 <style scoped>
-.w-hot { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.w-hot { height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 10px 14px; }
 .hot-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--nav-text-2); margin-bottom: 4px; }
 .hot-refresh { background: none; border: 0; cursor: pointer; color: var(--nav-text-2); display: flex; }
 .hot-platforms { display: flex; gap: 4px; margin-bottom: 5px; flex-wrap: wrap; }

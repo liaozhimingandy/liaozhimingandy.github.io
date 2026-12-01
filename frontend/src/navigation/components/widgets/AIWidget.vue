@@ -29,7 +29,7 @@ function open(url: string): void {
 </template>
 
 <style scoped>
-.w-ai { height: 100%; display: flex; flex-direction: column; gap: 6px; }
+.w-ai { height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
 .ai-head { font-size: 12px; color: var(--nav-text-2); }
 .ai-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
 .ai-item {

@@ -79,7 +79,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.w-weather { height: 100%; display: flex; flex-direction: column; gap: 6px; }
+.w-weather { height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; }
 .weather-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--nav-text-2); }
 .weather-refresh { background: none; border: 0; cursor: pointer; color: var(--nav-text-2); padding: 2px; display: flex; }
 .weather-main { display: flex; align-items: baseline; gap: 8px; margin-top: auto; }

@@ -58,7 +58,7 @@ function remove(id: string): void {
 </template>
 
 <style scoped>
-.w-todo { height: 100%; display: flex; flex-direction: column; gap: 5px; }
+.w-todo { height: 100%; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; }
 .todo-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--nav-text-2); }
 .todo-count { font-size: 10.5px; }
 .todo-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }

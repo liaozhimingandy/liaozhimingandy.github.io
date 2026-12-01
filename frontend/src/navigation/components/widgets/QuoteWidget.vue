@@ -47,7 +47,7 @@ async function next(): Promise<void> {
 </template>
 
 <style scoped>
-.w-quote { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 2px 6px; }
+.w-quote { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 14px; }
 .quote-mark { font-size: 30px; line-height: 0.8; color: var(--td-brand-color); opacity: 0.5; }
 .quote-text { font-size: 14px; line-height: 1.7; color: var(--nav-text); font-weight: 500; }
 .quote-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--nav-text-2); }
