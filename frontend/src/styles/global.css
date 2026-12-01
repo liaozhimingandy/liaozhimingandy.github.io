@@ -31,8 +31,8 @@
   --color-ok-soft: #e6f6ee;
   --color-purple: #7b5cd6;       /* 类型徽标 */
   --color-purple-soft: #f0eefe;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Source Han Sans SC VF', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
 }
 
@@ -50,6 +50,9 @@
     font-size: 14px;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    /* 思源黑体 VF：禁止浏览器伪粗体/伪斜体合成，保证字重来自字体本身 */
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
   }
   a {
     color: var(--color-brand);
