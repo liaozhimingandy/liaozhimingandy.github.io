@@ -122,17 +122,29 @@ export function createNavCloudAdapter(): NavCloudAdapter {
         headers: await headers(a.sub, a.token),
         body: JSON.stringify(body),
       })
-      // 乐观锁冲突：云端版本更新 → 取 actual 重试一次（本地优先，覆盖云端）
+      // 乐观锁冲突：云端版本更新 → 取 actual 重试一次（本地优先，覆盖云端）。
+      // 兜底：actual 缺失或为 0 时（旧版后端 RLS 上下文随事务回滚失效会导致
+      // actual=0 假冲突），主动 GET 探测云端真实 revision 后再重试。
       if (resp.status === 409) {
         const err = await errorOf(resp)
         if (typeof err.actual === 'number' && err.actual > 0) {
           lastRevision = err.actual
-          resp = await fetch(stateUrl(), {
-            method: 'PUT',
-            headers: await headers(a.sub, a.token),
-            body: JSON.stringify({ ...body, expected_revision: err.actual }),
-          })
+        } else {
+          try {
+            const probe = await fetch(stateUrl(), { method: 'GET', headers: await headers(a.sub, a.token) })
+            if (probe.ok) {
+              const rec = (await probe.json()) as RecordResponse
+              lastRevision = rec.revision
+            } else if (probe.status === 404) {
+              lastRevision = 0 // 云端已无记录：按首次创建重试
+            }
+          } catch { /* 探测失败走原响应的错误信息 */ }
         }
+        resp = await fetch(stateUrl(), {
+          method: 'PUT',
+          headers: await headers(a.sub, a.token),
+          body: JSON.stringify({ ...body, expected_revision: lastRevision }),
+        })
       }
       if (!resp.ok) {
         const err = await errorOf(resp)

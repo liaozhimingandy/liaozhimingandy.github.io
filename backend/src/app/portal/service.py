@@ -527,6 +527,19 @@ class ConfigService:
                 schema_version=schema_version,
                 updated_by_device=updated_by_device,
             )
+        except ConflictError as exc:
+            # DAO 唯一约束冲突（actual=-1 哨兵 = 版本未知）：Session 已回滚，
+            # RLS 上下文随之失效。这里重新开启事务并应用行级隔离后补查真实
+            # revision，让客户端拿到可重试的 CAS 期望值（而非 actual=0 假冲突）。
+            if exc.actual == -1:
+                await self.session.rollback()
+                await apply_user_scope(self.session, user_sub)
+                current = await self.dao.get_any(user_sub, tool_id, key)
+                raise ConflictError(
+                    "record already exists", expected=0,
+                    actual=int(current.revision) if current else 0,
+                ) from None
+            raise
         except ValueError as exc:
             raise ConflictError(str(exc)) from None
         await self.session.commit()

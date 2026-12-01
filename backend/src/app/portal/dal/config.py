@@ -84,14 +84,14 @@ class ToolConfigDAO(BaseDAO[ToolConfig]):
                 async with self.session.begin_nested():
                     await self.session.flush()
             except IntegrityError:
-                # 唯一约束冲突：SAVEPOINT 已回滚本次插入；整体回滚后在新事务里
-                # 查当前 revision（供客户端精确 CAS）
+                # 唯一约束冲突：flush 失败后 Session 进入 PendingRollback 状态，
+                # 必须整体回滚才能继续查询——但 rollback 会连带清掉事务内
+                # SET LOCAL app.user_sub（RLS 行级隔离上下文），此处再查 get_any
+                # 会被 RLS 过滤成空（actual=0 假冲突，客户端无法重试）。
+                # 因此这里只回滚并抛 actual=-1 哨兵（=版本未知），
+                # 由 service 层重新应用 RLS 上下文后补查真实 revision。
                 await self.session.rollback()
-                current = await self.get_any(user_sub, tool_id, key)
-                raise ConflictError(
-                    "record already exists", expected=0,
-                    actual=int(current.revision) if current else 0,
-                ) from None
+                raise ConflictError("record already exists", expected=0, actual=-1) from None
             await self.session.refresh(rec)
             return rec
 
