@@ -10,13 +10,13 @@
  *  - resize = 拖拽右下手柄按格子步进调整 span；
  *  - 按住 Alt 拖拽图标卡片 = 加入底部 Dock。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AddIcon } from 'tdesign-icons-vue-next'
 import NavCard from './NavCard.vue'
 import {
-  DESK_CELL_MAX, DESK_GAP_MIN, DESK_MAX_COLS, DESK_ROW_HEIGHT,
+  DESK_CELL_MAX, DESK_GAP_MIN, DESK_DOCK_RESERVE, DESK_MAX_COLS, DESK_ROW_HEIGHT,
   DESK_GAP_MOBILE, DESK_ROW_HEIGHT_MOBILE,
-  clampSpan, colsForWidth, colsForWidthMobile,
+  clampSpan, colsForWidth, colsForWidthMobile, packGridPages, type GridPlacement,
 } from '../layout.ts'
 import { useViewport } from '../useViewport.ts'
 import { createLongPress } from '../useLongPress.ts'
@@ -70,13 +70,100 @@ onMounted(() => {
   resizeObserver = new ResizeObserver((entries) => {
     const width = entries[0]?.contentRect.width
     if (width) autoCols.value = isMobile.value ? colsForWidthMobile(width) : colsForWidth(width)
+    measureAvailRows()
   })
   resizeObserver.observe(containerRef.value)
+  // 时钟/搜索栏等兄弟节点增减会移动画布顶部 → 重新测量可用行数
+  siblingObserver = new MutationObserver(() => measureAvailRows())
+  if (containerRef.value.parentElement) {
+    siblingObserver.observe(containerRef.value.parentElement, { childList: true })
+  }
+  window.addEventListener('resize', measureAvailRows)
+  measureAvailRows()
 })
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  siblingObserver?.disconnect()
+  siblingObserver = null
+  window.removeEventListener('resize', measureAvailRows)
 })
+
+// ---- 桌面分页：图标多时按可视高度自动装箱翻页，不再溢出画布被 Dock 遮挡 ----
+/** Dock 预留高度常量在 layout.ts（DESK_DOCK_RESERVE），可用行数 = 画布顶到底部预留之间的行数。 */
+const availRows = ref(8)
+let siblingObserver: MutationObserver | null = null
+function measureAvailRows(): void {
+  const el = containerRef.value
+  if (!el || isMobile.value) return
+  const rect = el.getBoundingClientRect()
+  const gap = Math.max(DESK_GAP_MIN, props.gap)
+  const avail = window.innerHeight - rect.top - DESK_DOCK_RESERVE
+  availRows.value = Math.max(3, Math.floor((avail + gap) / (DESK_ROW_HEIGHT + gap)))
+}
+
+/**
+ * 分页装箱：桌面端把当前画布全部卡片（含末尾「添加标签」1x1 占位）
+ * 按 row-dense 顺序装箱到 availRows 行的页里；移动端返回 null（走纵向滚动）。
+ */
+const packing = computed(() => {
+  if (isMobile.value) return null
+  const items = props.cards.map((c) => {
+    const { w, h } = clampSpan(c.w, c.h, cols.value)
+    return { id: c.id, w, h }
+  })
+  return packGridPages([...items, { id: '__desk-add__', w: 1, h: 1 }], cols.value, availRows.value)
+})
+const pageCount = computed(() => packing.value?.pageCount ?? 1)
+const page = ref(0)
+watch(pageCount, (n) => {
+  if (page.value > n - 1) page.value = n - 1
+})
+/** 当前页号（钳制在合法范围）。 */
+const activePage = computed(() => Math.min(page.value, pageCount.value - 1))
+function goPage(i: number): void {
+  page.value = Math.min(pageCount.value - 1, Math.max(0, i))
+}
+/** 当前页的卡位表（显式 grid 位置，所见即所得）。 */
+const pagePlacements = computed(() => {
+  const p = packing.value
+  if (!p) return null
+  const map = new Map<string, GridPlacement>()
+  for (const [id, pl] of p.placements) {
+    if (pl.page === activePage.value) map.set(id, pl)
+  }
+  return map
+})
+/** 「添加标签」格子：跟随装箱结果落在卡片末尾；不在当前页时隐藏。 */
+const addStyle = computed<Record<string, string>>((): Record<string, string> => {
+  const pl = packing.value?.placements.get('__desk-add__')
+  if (!pl) return {}
+  if (pl.page !== activePage.value) return { display: 'none' }
+  return { gridColumn: `${pl.col + 1} / span 1`, gridRow: `${pl.row + 1} / span 1` }
+})
+/** 卡片定位样式：桌面分页 = 显式格位；移动端 = span 自动流（纵向滚动）。 */
+function itemStyle(card: NavCardType): Record<string, string> {
+  const pl = pagePlacements.value?.get(card.id)
+  if (pl) return { gridColumn: `${pl.col + 1} / span ${pl.w}`, gridRow: `${pl.row + 1} / span ${pl.h}` }
+  return spanStyle(card)
+}
+/** 滚轮翻页：桌面多页时在画布上滚动即翻页（组件内部可滚动区域不拦截）。 */
+let wheelAt = 0
+function onCanvasWheel(e: WheelEvent): void {
+  if (!packing.value || pageCount.value <= 1) return
+  let node = e.target as HTMLElement | null
+  while (node && node !== containerRef.value) {
+    if (node.scrollHeight > node.clientHeight + 2) {
+      const oy = getComputedStyle(node).overflowY
+      if (oy === 'auto' || oy === 'scroll') return
+    }
+    node = node.parentElement
+  }
+  const now = Date.now()
+  if (Math.abs(e.deltaY) < 12 || now - wheelAt < 380) return
+  wheelAt = now
+  goPage(activePage.value + (e.deltaY > 0 ? 1 : -1))
+}
 
 /** 实际列数：设置里固定了列数（columns > 0）就用固定值，否则跟随窗口自动分档；
  * 移动端始终按屏宽自动分档（用户桌面固定列数在手机上没有意义）。 */
@@ -282,12 +369,13 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
     @dragover.prevent
     @drop.prevent="onCanvasDrop"
     @pointerdown="onCanvasPressStart"
+    @wheel="onCanvasWheel"
     @pointermove="blankLongPress.move"
     @pointerup="blankLongPress.cancel"
     @pointerleave="blankLongPress.cancel"
     @pointercancel="blankLongPress.cancel"
   >
-    <!-- 密集自动流网格：数组顺序即展示顺序，TransitionGroup 提供 FLIP 平滑动画 -->
+    <!-- 密集流网格：桌面端显式格位分页（所见即所得），移动端 span 自动流 + 纵向滚动 -->
     <TransitionGroup tag="div" name="desk" class="desk-grid" :style="gridStyle">
       <div
         v-for="(card, index) in cards"
@@ -299,7 +387,7 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
           'desk-item--selected': editing && selectedId === card.id,
           'desk-item--folder-target': folderTarget === card.id,
         }"
-        :style="spanStyle(card)"
+        :style="itemStyle(card)"
         :draggable="true"
         :title="editing && isTouch
           ? '长按图标弹出菜单（编辑/删除/加入 Dock）'
@@ -339,6 +427,7 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
       <div
         key="__desk-add__"
         class="desk-item desk-add"
+        :style="addStyle"
         title="打开组件市场，添加网址标签或小组件"
         @click="emit('open-market')"
       >
@@ -346,6 +435,30 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
         <div class="desk-add__text">添加标签</div>
       </div>
     </TransitionGroup>
+
+    <!-- 翻页指示条：多页时显示（点圆点 / 前后箭头 / 画布滚轮均可翻页） -->
+    <div v-if="pageCount > 1 && !isMobile" class="desk-pager">
+      <button
+        class="desk-pager__nav"
+        :disabled="activePage === 0"
+        title="上一页"
+        @click="goPage(activePage - 1)"
+      >‹</button>
+      <button
+        v-for="i in pageCount"
+        :key="i"
+        class="desk-pager__dot"
+        :class="{ 'desk-pager__dot--on': i - 1 === activePage }"
+        :title="`第 ${i} 页`"
+        @click="goPage(i - 1)"
+      />
+      <button
+        class="desk-pager__nav"
+        :disabled="activePage === pageCount - 1"
+        title="下一页"
+        @click="goPage(activePage + 1)"
+      >›</button>
+    </div>
 
     <div v-if="!cards.length" class="nav-empty" @click="emit('open-market')">
       <div class="nav-empty__icon">＋</div>
@@ -396,6 +509,36 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 
 /* 引擎缺位的辅助：卡片填满格子 */
 .desk-item > :deep(.nav-card) { width: 100%; height: 100%; }
+
+/* 翻页指示条：Dock 上方居中（DESK_DOCK_RESERVE 预留出的呼吸带内），半透明白不抢戏 */
+.desk-pager {
+  position: absolute;
+  left: 50%;
+  bottom: -26px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  z-index: 5;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.desk-pager__nav {
+  border: 0; background: none; cursor: pointer;
+  color: rgba(255, 255, 255, 0.85); font-size: 14px; line-height: 1;
+  padding: 2px 4px; border-radius: 6px;
+}
+.desk-pager__nav:disabled { opacity: 0.3; cursor: default; }
+.desk-pager__dot {
+  border: 0; padding: 0; cursor: pointer;
+  width: 6px; height: 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+  transition: all 0.18s ease;
+}
+.desk-pager__dot--on { width: 16px; background: #fff; }
 
 /* 「添加标签」格子：对齐 WeTab 白底蓝 ⊕ 图标格 + 下方文字，常驻画布末尾 */
 .desk-add {

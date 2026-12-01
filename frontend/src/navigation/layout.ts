@@ -25,6 +25,72 @@ export const DESK_MIN_COLS = 4
 export const DESK_MAX_COLS = 14
 /** 列数哨兵值：0 表示「自动」——跟随窗口宽度按 DESK_MIN_CELL 分档。 */
 export const DESK_AUTO_COLS = 0
+/** 桌面画布底部为 Dock 预留的高度（px）：dock 本体 ~56 + bottom 偏移 14 + 翻页指示条呼吸空间。 */
+export const DESK_DOCK_RESERVE = 118
+
+/** 分页装箱的单卡格位（页号/列/行均为 0 基）。 */
+export interface GridPlacement {
+  page: number
+  col: number
+  row: number
+  w: number
+  h: number
+}
+
+/**
+ * 行密集装箱分页（与 grid-auto-flow: row dense 同序的确定性模拟）：
+ * 按数组顺序逐卡行优先扫描找第一个能放下的格位，当前页放不下就自动开新页，
+ * 每页最多 rowsPerPage 行 —— 图标多时自动翻页，不再溢出画布被 Dock 遮挡。
+ * 装箱结果即渲染位置（显式 grid-column/grid-row），所见即所得。
+ */
+export function packGridPages(
+  items: ReadonlyArray<{ id: string; w: number; h: number }>,
+  cols: number,
+  rowsPerPage: number,
+): { placements: Map<string, GridPlacement>; pageCount: number } {
+  const C = Math.max(1, Math.round(cols))
+  const R = Math.max(2, Math.round(rowsPerPage))
+  const pages: Array<Set<number>> = [new Set()]
+  const placements = new Map<string, GridPlacement>()
+
+  const fits = (occ: Set<number>, c: number, r: number, w: number, h: number): boolean => {
+    for (let y = r; y < r + h; y++) {
+      for (let x = c; x < c + w; x++) {
+        if (x >= C || y >= R || occ.has(y * C + x)) return false
+      }
+    }
+    return true
+  }
+  const mark = (occ: Set<number>, c: number, r: number, w: number, h: number): void => {
+    for (let y = r; y < r + h; y++) {
+      for (let x = c; x < c + w; x++) occ.add(y * C + x)
+    }
+  }
+  const findSlot = (occ: Set<number>, w: number, h: number): { col: number; row: number } | null => {
+    for (let row = 0; row <= R - h; row++) {
+      for (let col = 0; col <= C - w; col++) {
+        if (fits(occ, col, row, w, h)) return { col, row }
+      }
+    }
+    return null
+  }
+
+  let cur = 0
+  for (const item of items) {
+    const w = Math.min(Math.max(1, Math.round(item.w)), C)
+    const h = Math.min(Math.max(1, Math.round(item.h)), R)
+    let slot = findSlot(pages[cur]!, w, h)
+    if (!slot) {
+      pages.push(new Set())
+      cur++
+      slot = findSlot(pages[cur]!, w, h)
+    }
+    if (!slot) continue
+    mark(pages[cur]!, slot.col, slot.row, w, h)
+    placements.set(item.id, { page: cur, col: slot.col, row: slot.row, w, h })
+  }
+  return { placements, pageCount: pages.length }
+}
 
 /** ---- 移动端栅格模式（≤768px）：窄屏专用节奏 ---- */
 /** 移动端判定断点（px）：小于该宽度进入移动栅格模式。 */

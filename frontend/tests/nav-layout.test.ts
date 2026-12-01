@@ -721,3 +721,43 @@ test('组件卡片铺满格子：壳层对 widget 归零内边距，组件自管
   const offwork = read('navigation/components/widgets/OffworkWidget.vue')
   assert.match(offwork, /border-radius: inherit/, '自绘背景圆角继承壳层')
 })
+
+test('分页装箱：放不下自动开新页，密集补位，跨页大卡不遮挡 Dock', async () => {
+  const { packGridPages } = await import('../src/navigation/layout.ts')
+  // 4 列 4 行：25 个 1x1 → 每页 16 个 → 2 页
+  const many = Array.from({ length: 25 }, (_, i) => ({ id: `c${i}`, w: 1, h: 1 }))
+  const r1 = packGridPages(many, 4, 4)
+  assert.equal(r1.pageCount, 2)
+  assert.equal(r1.placements.get('c15')!.page, 0)
+  assert.equal(r1.placements.get('c16')!.page, 1)
+  // 密集补位（row dense 同序）：2x2、2x1、1x1、1x1、2x2 首卡 (0,0)，二卡 (0,2)，三/四卡补第二行空隙
+  const dense = packGridPages([
+    { id: 'a', w: 2, h: 2 }, { id: 'b', w: 2, h: 1 }, { id: 'c', w: 1, h: 1 }, { id: 'd', w: 1, h: 1 }, { id: 'e', w: 2, h: 2 },
+  ], 4, 4)
+  assert.equal(dense.pageCount, 1)
+  assert.equal(dense.placements.get('b')!.col, 2)
+  assert.equal(dense.placements.get('c')!.row, 1, '小卡补 2x2 下方空隙')
+  assert.equal(dense.placements.get('e')!.row, 2)
+  // 大卡当前页放不下 → 整卡挪到下一页（不拆分）
+  const big = packGridPages([
+    { id: 'fill', w: 4, h: 4 }, { id: 'big', w: 4, h: 3 },
+  ], 4, 4)
+  assert.equal(big.pageCount, 2)
+  assert.equal(big.placements.get('big')!.page, 1)
+  assert.equal(big.placements.get('big')!.row, 0)
+})
+
+test('桌面自动翻页接线：Dock 预留常量 + 画布测量装箱 + 翻页指示条 + 滚轮换页', () => {
+  const layout = read('navigation/layout.ts')
+  assert.match(layout, /DESK_DOCK_RESERVE/, 'Dock 预留高度常量')
+  assert.match(layout, /export function packGridPages/, '分页装箱纯函数（可单测）')
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /measureAvailRows/, '按视口测量可用行数')
+  assert.match(canvas, /packGridPages/, '卡片分页装箱')
+  assert.match(canvas, /__desk-add__/, '添加标签占位参与装箱')
+  assert.match(canvas, /onCanvasWheel/, '画布滚轮翻页')
+  assert.match(canvas, /scrollHeight > node\.clientHeight/, '组件内部可滚动区域不拦截滚轮')
+  assert.match(canvas, /desk-pager__dot/, '翻页圆点指示条')
+  assert.match(canvas, /itemStyle\(card\)/, '显式格位渲染（所见即所得）')
+  assert.match(canvas, /display: 'none'/, '添加标签不在当前页时隐藏')
+})
