@@ -1,0 +1,651 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import {
+  DESK_GAP, DESK_MAX_COLS, DESK_ROW_HEIGHT, clampSpan, colsForWidth, normalizeColumns, normalizeGap,
+} from '../src/navigation/layout.ts'
+import { createDefaultState } from '../src/navigation/defaults.ts'
+import { normalizeState } from '../src/navigation/storage.ts'
+import { SIZE_TO_GRID, inferSize } from '../src/navigation/types.ts'
+import { faviconChain, primaryFavicon } from '../src/navigation/metadata.ts'
+
+const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+function read(rel: string): string {
+  return readFileSync(`${ROOT}/src/${rel}`, 'utf-8')
+}
+
+test('桌面网格常量：行高 80 / 间距 16（TabPlus 呼吸感）/ 响应式列数分档 / 列数与格距收敛', () => {
+  assert.equal(DESK_ROW_HEIGHT, 80)
+  assert.equal(DESK_GAP, 16)
+  assert.equal(colsForWidth(1920), DESK_MAX_COLS)
+  assert.ok(colsForWidth(360) >= 4 && colsForWidth(360) <= DESK_MAX_COLS)
+  // span 钳制：w 不超列数、h 至少 1
+  assert.deepEqual(clampSpan(99, 0, 12), { w: 12, h: 1 })
+  assert.deepEqual(clampSpan(-3, 2), { w: 1, h: 2 })
+  // 列数设置：0=自动；固定列数钳制 4~14
+  assert.equal(normalizeColumns(0), 0)
+  assert.equal(normalizeColumns(12), 12)
+  assert.equal(normalizeColumns(2), 4)
+  assert.equal(normalizeColumns(99), 14)
+  // 格距设置：钳制 6~24
+  assert.equal(normalizeGap(3), 6)
+  assert.equal(normalizeGap(12), 12)
+  assert.equal(normalizeGap(40), 24)
+})
+
+test('设置默认值与迁移：deskColumns=0 自动 / deskGap=16；旧数据自动补默认', () => {
+  const defaults = createDefaultState().settings
+  assert.equal(defaults.deskColumns, 0)
+  assert.equal(defaults.deskGap, 16)
+  const migrated = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { mode: 'dark' } })
+  assert.equal(migrated.settings.deskColumns, 0)
+  assert.equal(migrated.settings.deskGap, 16)
+  const fixed = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { deskColumns: 12, deskGap: 20 } })
+  assert.equal(fixed.settings.deskColumns, 12)
+  assert.equal(fixed.settings.deskGap, 20)
+})
+
+test('favicon 多源候选链：自定义优先、国内服务主源、直连与 Google 兜底', () => {
+  const chain = faviconChain('https://www.taobao.com/')
+  assert.equal(chain[0], 'https://api.iowen.cn/favicon/www.taobao.com.png', '首选国内公共 favicon 服务（直连 favicon.ico 对被墙/慢站点会挂起）')
+  assert.ok(chain.some((s) => s.includes('favicon.im')), '含国际镜像')
+  assert.equal(chain[2], 'https://www.taobao.com/favicon.ico', '站点直连排镜像之后')
+  assert.ok(chain.some((s) => s.includes('google.com/s2/favicons')), 'Google s2 兜底')
+  // 自定义图标（含 dataURL）排最前
+  const withCustom = faviconChain('https://github.com/', 'data:image/png;base64,xxx')
+  assert.equal(withCustom[0], 'data:image/png;base64,xxx')
+  // 非法 URL 只剩自定义
+  assert.deepEqual(faviconChain('not-a-url', 'a.png'), ['a.png'])
+  assert.equal(primaryFavicon('https://github.com/'), 'https://api.iowen.cn/favicon/github.com.png')
+})
+
+test('布局列数/格距接线：NavCanvas 接收 columns+gap props，设置弹窗可调', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /columns: number/, '列数 prop')
+  assert.match(canvas, /gap: number/, '格距 prop')
+  assert.match(canvas, /props\.columns > 0 \?/, '固定列数优先，否则自动分档')
+  assert.match(canvas, /props\.gap/, '格距来自设置')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /:columns="nav\.settings\.value\.deskColumns"/, '列数接线')
+  assert.match(view, /:gap="nav\.settings\.value\.deskGap"/, '格距接线')
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /deskColumns/, '设置弹窗可调列数')
+  assert.match(dialog, /deskGap/, '设置弹窗可调格距')
+})
+
+test('单卡占格设置：编辑弹窗支持宽×高步进与快捷档位，保存写 w/h', () => {
+  const editor = read('navigation/components/CardEditorDialog.vue')
+  assert.match(editor, /stepSpan/, '宽/高步进器')
+  assert.match(editor, /SPAN_PRESETS/, '1×1/2×1/1×2/2×2 快捷档位')
+  assert.match(editor, /w: span\.w/, '保存写 w')
+  assert.match(editor, /h: span\.h/, '保存写 h')
+  assert.match(editor, /inferSize/, '由宽高反推 size 档位')
+  assert.match(editor, /resolveFavicon/, '支持一键自动获取图标')
+})
+
+test('图标体验：1x1 图标大小可设置；NavCard/NavDock 接入 favicon 多源回退', () => {
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /var\(--app-icon-size, 48px\)/, '1x1 应用图标大小走设置变量（默认 48px）')
+  assert.match(card, /useFaviconFallback/, '卡片图标走共享多源回退（候选链 + 看门狗超时）')
+  assert.match(card, /favicon\.onError/, 'onerror 切换下一候选')
+  assert.doesNotMatch(card, /border:\s*1px solid var\(--nav-card-border\)/, '卡片外层描边已移除（用户要求）')
+  const dock = read('navigation/components/NavDock.vue')
+  assert.match(dock, /useFaviconFallback/, 'Dock 图标走共享多源回退')
+  // 默认数据不再硬编码 Google s2（国内不稳定），交给候选链实时解析
+  const defaults = read('navigation/defaults.ts')
+  assert.doesNotMatch(defaults, /google\.com\/s2\/favicons/, '默认 Dock 不硬编码 Google s2')
+})
+
+test('时钟下移可调：clockOffset 设置项接线到 PageClock', () => {
+  const clock = read('navigation/components/PageClock.vue')
+  assert.match(clock, /offsetTop/, '支持下移量 prop')
+  assert.match(clock, /marginTop/, '渲染为 margin-top')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /:offset-top="nav\.settings\.value\.clockOffset"/, '完整模式接线设置值')
+  const simple = read('navigation/components/SimpleHome.vue')
+  assert.match(simple, /:offset-top="0"/, '简洁模式居中布局不偏移')
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /clockOffset/, '设置弹窗可调时钟下移')
+  assert.match(dialog, /iconSize/, '设置弹窗可调图标大小')
+  // 旧数据迁移：无 clockOffset/iconSize 时自动补默认
+  const migrated = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: {} })
+  assert.equal(migrated.settings.clockOffset, 24)
+  assert.equal(migrated.settings.iconSize, 48)
+})
+
+test('尺寸档位映射 span 档位：小=1x1 中=2x1/1x2 大=2x2', () => {
+  assert.deepEqual(SIZE_TO_GRID.small, { w: 1, h: 1 })
+  assert.deepEqual(SIZE_TO_GRID.medium, { w: 2, h: 1 })
+  assert.deepEqual(SIZE_TO_GRID.large, { w: 2, h: 2 })
+  assert.equal(inferSize(1, 1), 'small')
+  assert.equal(inferSize(2, 1), 'medium')
+  assert.equal(inferSize(1, 2), 'medium')
+  assert.equal(inferSize(2, 2), 'large')
+})
+
+test('默认数据：顺序数组语义，无 x/y 坐标，大件在前', () => {
+  const state = createDefaultState()
+  for (const board of state.boards) {
+    for (const card of board.cards) {
+      assert.equal((card as unknown as { x?: number }).x, undefined, '卡片不应携带 x 坐标')
+      assert.equal((card as unknown as { y?: number }).y, undefined, '卡片不应携带 y 坐标')
+      assert.ok(card.w >= 1 && card.h >= 1, '卡片至少占 1 格')
+    }
+    const firstIcon = board.cards.findIndex((c) => c.w <= 1 && c.h <= 1)
+    const lastWidget = board.cards.map((c) => c.w > 1 || c.h > 1).lastIndexOf(true)
+    if (firstIcon >= 0 && lastWidget >= 0) {
+      assert.ok(lastWidget < firstIcon, `画布 ${board.name} 大件应排在图标前`)
+    }
+  }
+})
+
+test('v2 坐标数据自动迁移到 v3 顺序数组（丢弃 x/y，按 y,x 排序）', () => {
+  const state = normalizeState({
+    version: 2,
+    boards: [{
+      id: 'b', name: '旧画布',
+      cards: [
+        // v2 网格坐标：图标 (6,2) 与 (0,2) —— 迁移后按 y,x 升序为数组顺序
+        { id: 'a', kind: 'link', title: 'A', x: 6, y: 2, w: 1, h: 1, size: 'small' },
+        { id: 'b2', kind: 'widget', widget: 'clock', title: 'B', x: 0, y: 0, w: 2, h: 2, size: 'large' },
+        { id: 'c', kind: 'link', title: 'C', x: 0, y: 2, w: 1, h: 1, size: 'small' },
+      ],
+    }],
+    settings: {},
+  })
+  const cards = state.boards[0].cards
+  assert.deepEqual(cards.map((c) => c.id), ['b2', 'c', 'a'], '大件在前、图标按原 y,x 升序')
+  assert.equal(state.version, 3)
+  assert.equal(cards[0].w, 2)
+  assert.equal(cards[0].h, 2)
+})
+
+test('画布实现：CSS Grid 密集自动流 + TransitionGroup FLIP，禁绝对定位引擎', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  // WeTab 同款核心机制
+  assert.match(canvas, /gridAutoFlow: 'row dense'/, '密集自动流装箱（苹果桌面观感的本质）')
+  assert.match(canvas, /gridAutoRows:/, '固定行高节奏')
+  assert.match(canvas, /gridTemplateColumns: `repeat\(\$\{cols\.value\}, minmax\(0, 1fr\)\)`/, '响应式列数')
+  assert.match(canvas, /maxWidth: `calc\(\$\{cols\.value\} \* \$\{DESK_CELL_MAX\}px/, '内容宽度按列数锁定，宽屏两侧留白')
+  assert.match(canvas, /margin: 0 auto/, '网格水平居中')
+  assert.match(canvas, /<TransitionGroup tag="div" name="desk"/, 'TransitionGroup 提供 FLIP')
+  assert.match(canvas, /\.desk-move \{ transition: transform 0\.3s ease/, 'list-move 平滑动画')
+  assert.match(canvas, /gridColumn: `span \$\{w\}`/, 'w/h 为 col/row span 档位')
+  // HTML5 拖拽重排
+  assert.match(canvas, /onItemDragStart/, 'HTML5 drag 接入')
+  assert.match(canvas, /emit\('reorder', list\)/, '拖拽实时重排数组')
+  assert.match(canvas, /application\/x-nav-dock/, 'Alt 拖拽入 Dock 保留')
+  // 全卡片（链接/文件夹/小组件）任意模式可拖拽换位（TabPlus 同款桌面拖拽排序）
+  assert.match(canvas, /:draggable="true"/, '所有卡片任意模式可拖')
+  assert.doesNotMatch(canvas, /function onItemDragStart[\s\S]{0,200}?return(?![^;]*(Alt|altKey))/, '拖拽入口不再有模式守卫')
+  // 文件夹拖出放行：folder-item 读取在编辑守卫之前
+  assert.match(canvas, /const folderItem = readFolderItem\(e\)[\s\S]{0,160}if \(!props\.editing\) return/, '文件夹拖出先于编辑守卫')
+  // 不再依赖 gridstack / 手写碰撞；卡片与网格项不得绝对定位（空态引导覆盖层除外）
+  assert.doesNotMatch(canvas, /gridstack|GridStack/, '不得使用 gridstack 引擎')
+  assert.doesNotMatch(canvas, /addWidget|removeWidget|autoPosition/, '不得残留引擎 API')
+  assert.doesNotMatch(canvas, /\.desk-item \{[^}]*position:\s*absolute/, '卡片网格项必须是文档流元素')
+  assert.doesNotMatch(canvas, /gridTemplateColumns:\s*'[^']*px[^']*'/, '列宽必须是 fr 弹性分配')
+})
+
+test('useNavigation：只做数组重排与 span 落盘，不存坐标', () => {
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /reorderCards/, '拖拽重排入口')
+  assert.match(nav, /resizeCardSpan/, 'span 缩放入口')
+  assert.match(nav, /arrangeAppleStyle/, '一键整理（苹果风格）：大件前置分区')
+  assert.match(nav, /数组顺序即展示顺序/, '密集流语义注释锁定')
+  assert.doesNotMatch(nav, /applyLayout|gridstack|GridStack/, '引擎坐标回写已退役')
+})
+
+test('一键整理接线：TopBar -> NavHomeView -> nav.arrangeAppleStyle', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /nav\.arrangeAppleStyle\(\)/)
+  assert.match(view, /nav\.reorderCards/, 'reorder 接线')
+  assert.match(view, /nav\.resizeCardSpan/, 'resize 接线')
+})
+
+test('长按手势：侧栏单击只切换、长按/右键弹「编辑分类/删除分类」小菜单', () => {
+  const lp = read('navigation/useLongPress.ts')
+  assert.match(lp, /createLongPress/, '通用长按 composable 存在')
+  assert.match(lp, /suppressClick/, '长按后拦截后续 click')
+  assert.match(lp, /tolerance/, '移动超过阈值取消长按（与拖拽兼容）')
+  const sidebar = read('navigation/components/SideBar.vue')
+  assert.match(sidebar, /boardLongPress/, '分类图标接入长按')
+  assert.match(sidebar, /clickBoard/, '单击只切换画布')
+  assert.match(sidebar, /editCategory/, '长按菜单项：编辑分类')
+  assert.match(sidebar, /removeCategory/, '长按菜单项：删除分类')
+  assert.match(sidebar, /rail-ctx/, '小菜单浮层')
+  // 单击不再弹出分类 flyout（clickBoard 不含 flyoutBoardId 赋值切换打开逻辑）
+  const clickBody = sidebar.match(/function clickBoard[\s\S]*?\n}/)?.[0] ?? ''
+  assert.ok(clickBody, 'clickBoard 函数存在')
+  assert.doesNotMatch(clickBody, /flyoutBoardId\.value = board\.id/, '单击不得打开 flyout')
+})
+
+test('页面长按弹菜单：画布卡片/空白接入长按，菜单含新建文件夹与下载壁纸', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /cardLongPress/, '卡片长按')
+  assert.match(canvas, /blankLongPress/, '空白画布长按')
+  assert.match(canvas, /closest\('\.desk-item'\)/, '空白长按避开卡片区域')
+  const context = read('navigation/components/ContextMenu.vue')
+  assert.match(context, /新建文件夹/, '空白菜单：新建文件夹')
+  assert.match(context, /下载当前壁纸/, '空白菜单：下载壁纸')
+  assert.match(context, /add-folder/, 'add-folder 事件')
+  assert.match(context, /download-wallpaper/, 'download-wallpaper 事件')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /onMenuAddFolder/, '新建文件夹接线')
+  assert.match(view, /onMenuDownloadWallpaper/, '下载壁纸接线')
+  assert.match(view, /wallpaperDataUrl/, '壁纸导出工具接线')
+})
+
+test('Bing 每日壁纸：60s.viki.moe 接口拉取 + 设置接线 + 壁纸渲染/下载支持', async () => {
+  const bing = read('navigation/bing.ts')
+  assert.match(bing, /60s\.viki\.moe\/v2\/bing/, '接口地址')
+  assert.match(bing, /export async function fetchBingWallpaper/, '拉取函数')
+  // fetch 注入 mock：校验返回收敛
+  const mod = await import('../src/navigation/bing.ts')
+  const fake = (async () => new Response(JSON.stringify({
+    code: 200,
+    data: { title: '测试图', copyright: '© x', cover: 'https://bing.com/th?a.jpg', cover_4k: 'https://bing.com/th?b.jpg', update_date: '2026-12-01' },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  const wp = await mod.fetchBingWallpaper(fake as unknown as typeof fetch)
+  assert.equal(wp.title, '测试图')
+  assert.equal(wp.url, 'https://bing.com/th?a.jpg')
+  assert.equal(wp.url4k, 'https://bing.com/th?b.jpg')
+  // 接线：设置弹窗按钮 + settings 字段 + 渲染
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /applyBingWallpaper/, '设置弹窗应用按钮')
+  assert.match(dialog, /fetchBingWallpaper/, '设置弹窗调用拉取')
+  assert.match(dialog, /Bing 每日壁纸/, '按钮文案')
+  const types = read('navigation/types.ts')
+  assert.match(types, /bingWallpaper\?: string/, '设置字段')
+  const storage = read('navigation/storage.ts')
+  assert.match(storage, /bingWallpaper/, '持久化收敛')
+  const defaults = read('navigation/defaults.ts')
+  assert.match(defaults, /id === 'bing' && bing/, '壁纸 CSS 支持 bing')
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /settings\.value\.bingWallpaper/, '画布壁纸接线')
+})
+
+test('组件默认尺寸：全部 ≥ 2 列（2x1 横条或 2x2 大卡），内容不再被 1x1 挤爆', () => {
+  const types = read('navigation/types.ts')
+  // WIDGET_DESCRIPTORS 里不允许 defaultSize: 'small'
+  assert.doesNotMatch(types, /defaultSize: 'small'/, '组件默认尺寸不得是 1x1')
+})
+
+test('云端同步：tool_configs /v1/configs/nav_home/state 接线（CAS + 本地优先）', () => {
+  const cloud = read('navigation/cloudSyncPlaceholder.ts')
+  assert.match(cloud, /\/v1\/configs\/\$\{NAV_TOOL_ID\}\/\$\{NAV_STATE_KEY\}/, 'configs 端点')
+  assert.match(cloud, /nav_home/, 'tool_id（与 portal_apps.code NAV_HOME 小写一致）')
+  assert.match(cloud, /expected_revision/, 'CAS 乐观锁')
+  assert.match(cloud, /resp\.status === 409/, '冲突处理')
+  assert.match(cloud, /normalizeState\(rec\.value\)/, '云端数据收敛')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /syncOnBoot/, '启动同步')
+  assert.match(view, /scheduleCloudPush/, '变更防抖推送')
+  assert.match(view, /currentScopeKey\(\)/, '本地无数据才恢复云端（按用户作用域判断）')
+  const backendSql = new URL('../../backend/sql/012_add_nav_home_tool.sql', import.meta.url)
+  const sql = readFileSync(backendSql, 'utf-8')
+  assert.match(sql, /'NAV_HOME'/, '后端种子注册 nav-home 工具')
+  const seed = readFileSync(new URL('../../backend/src/app/portal/seed.py', import.meta.url), 'utf-8')
+  assert.match(seed, /NAV_HOME/, 'seed.py 注册 NAV_HOME')
+})
+
+test('整页长按兜底：时钟旁等任意空白处长按也弹全局菜单', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /pageLongPress/, '页面级长按兜底')
+  assert.match(view, /onPagePressStart/, '根节点接入按下判定')
+  assert.match(view, /@click\.capture="pageLongPress\.suppressClick/, '长按后拦截整页 click')
+  // 交给各区域自处理，避免重复弹窗
+  assert.match(view, /\.nav-canvas, \.wt-rail, \.wt-dock/, '画布/侧栏/Dock 交给自身逻辑')
+  assert.match(view, /closest\('button, a, input, textarea, select/, '交互控件不弹菜单')
+  // 弹窗守卫必须用响应式状态：TDesign Dialog 关闭后 .t-dialog__wrap 仍残留 DOM（v-show 隐藏），
+  // 用 querySelector 判断会导致打开过一次弹窗后页面级长按永久失效
+  assert.match(view, /if \(settingsOpen\.value \|\| editorOpen\.value\) return/, '弹窗打开时用状态判断不弹菜单')
+  assert.doesNotMatch(view, /querySelector\('\.t-dialog__wrap'\)/, '禁止用 DOM 查询判断弹窗（残留节点导致长按失效）')
+})
+
+test('拖拽收纳进文件夹：图标拖到文件夹卡片松手即收入', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /folderTarget/, '悬停文件夹高亮状态')
+  assert.match(canvas, /desk-item--folder-target/, '文件夹目标高亮样式')
+  assert.match(canvas, /move-into-folder/, '收纳事件')
+  assert.match(canvas, /dragSource\.value\.kind === 'link'/, '仅链接卡片可收纳')
+  assert.match(canvas, /onItemDrop/, '松手判定落在文件夹则收纳')
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /moveCardIntoFolder/, '收纳方法存在')
+  assert.match(nav, /links: \[\.\.\.\(fd\.links \?\? \[\]\),/, '追加进文件夹 links')
+  assert.match(nav, /board\.cards = board\.cards\.filter\(\(c\) => c\.id !== sourceId\)/, '原卡片从画布移除')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /@move-into-folder="onMoveIntoFolder"/, '画布事件接线')
+  assert.match(view, /onMoveIntoFolder/, '处理函数存在')
+})
+
+test('文件夹卡片 iOS 风格：迷你图标方阵 + 底部文件夹名（对齐截图）', () => {
+  const w = read('navigation/components/widgets/FolderWidget.vue')
+  assert.match(w, /folder-grid/, '迷你图标方阵容器')
+  assert.match(w, /folder-cell/, '迷你图标格')
+  assert.match(w, /folder-name/, '底部文件夹名')
+  assert.match(w, /capacity/, '按卡片大小限制展示数量（小格 4 / 大格 9）')
+  assert.match(w, /folder-cell--more/, '超出容量 +N 提示')
+  assert.match(w, /空文件夹/, '空态引导拖入')
+  assert.doesNotMatch(w, /folder-row|folder-list/, '不再使用旧的列表样式')
+})
+
+test('在线标签仓库：TabPlus LinkStore 数据源 + 分类映射 + 缓存', () => {
+  const s = read('navigation/linkStore.ts')
+  assert.match(s, /https:\/\/web\.tabplus\.cn/, 'TabPlus 数据源域名')
+  assert.match(s, /\/LinkStore\/list\?page=/, 'TabPlus 官方接口')
+  assert.match(s, /lastPage/, '按 last_page 逐页拉全')
+  assert.match(s, /let cache/, '模块级缓存避免重复拉取')
+  assert.match(s, /\^https\?:\\\/\\\//, '仅保留 http(s) 网址（过滤内部路由应用）')
+  assert.match(s, /STORE_CATEGORIES/, '分类 chips 定义')
+  assert.match(s, /categorize/, '关键词分类映射')
+  assert.match(s, /'all', label: '全部'/, '全部分类')
+  assert.match(s, /'system', label: '系统'/, '系统分类')
+  assert.match(s, /'ai', label: '智能AI'/, '智能AI 分类')
+})
+
+test('组件市场：三 Tab 布局（在线添加/手动添加/卡片插件）+ 已添加徽标', () => {
+  const m = read('navigation/components/MarketPanel.vue')
+  assert.match(m, /'online' \| 'manual' \| 'widgets'/, '三个 Tab')
+  assert.match(m, /在线添加/, 'Tab：在线添加')
+  assert.match(m, /手动添加/, 'Tab：手动添加')
+  assert.match(m, /卡片插件/, 'Tab：卡片插件')
+  assert.match(m, /store-chips/, '分类 chips')
+  assert.match(m, /store-grid/, '在线标签网格')
+  assert.match(m, /store-card__added/, '「已添加」绿色徽标')
+  assert.match(m, /existingUrls/, '已添加判断数据源 prop')
+  assert.match(m, /addStoreLink/, '添加到画布')
+  assert.match(m, /openStoreLink/, '打开网址按钮')
+  assert.match(m, /store-retry/, '加载失败重试')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /:existing-urls="existingUrls"/, '市场接线已添加集合')
+})
+
+test('画布「添加标签」加号格子：常驻末尾、点击打开组件市场', () => {
+  const c = read('navigation/components/NavCanvas.vue')
+  assert.match(c, /desk-add/, '加号格子')
+  assert.match(c, /添加标签/, '格子文字「添加标签」')
+  assert.match(c, /key="__desk-add__"/, 'TransitionGroup 静态 key')
+  assert.match(c, /@click="emit\('open-market'\)"/, '点击打开组件市场')
+})
+
+test('文件夹图标可拖出：迷你图标任意模式 draggable，画布放回新建链接卡片', () => {
+  const w = read('navigation/components/widgets/FolderWidget.vue')
+  assert.match(w, /:draggable="true"/, '迷你图标任意模式可拖拽（浏览态也要能拖出）')
+  assert.doesNotMatch(w, /!props\.editing \|\| !link/, '拖出不因浏览态被禁')
+  assert.match(w, /application\/x-nav-folder-item/, '拖拽数据标记')
+  assert.match(w, /folderId: props\.card\.id/, '携带来源文件夹')
+  assert.match(w, /e\.stopPropagation\(\)/, '阻止整卡拖拽误触发')
+  assert.match(w, /folder-cell--dragging/, '拖出中视觉反馈')
+  const c = read('navigation/components/NavCanvas.vue')
+  assert.match(c, /readFolderItem/, '画布读取拖出负载')
+  assert.match(c, /folder-item-out/, '画布转发拖出事件')
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /moveLinkOutOfFolder/, '移出文件夹方法')
+  assert.match(nav, /links: list\.filter\(\(l\) => l\.url !== link\.url\)/, '按 URL 从文件夹移除')
+  assert.match(nav, /addLinkCard\(\{ url: link\.url/, '画布新建链接卡片')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /@folder-item-out="onFolderItemOut"/, '事件接线')
+})
+
+test('mac 红绿灯：设置/卡片编辑/组件市场均支持 关闭/最小化/放大', () => {
+  const lights = read('navigation/components/MacTrafficLights.vue')
+  assert.match(lights, /mac-light--close/, '红点=关闭')
+  assert.match(lights, /mac-light--min/, '黄点=最小化')
+  assert.match(lights, /mac-light--zoom/, '绿点=放大/还原')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /minimizeDialog\('settings'\)/, '设置弹窗最小化接线')
+  assert.match(view, /minimizeDialog\('editor'\)/, '卡片编辑弹窗最小化接线')
+  assert.match(view, /minimizeDialog\('market'\)/, '组件市场最小化接线')
+  assert.match(view, /restoreMinimized/, '还原胶囊')
+  assert.match(view, /restore-pill/, '还原胶囊样式')
+  const editor = read('navigation/components/CardEditorDialog.vue')
+  assert.match(editor, /MacTrafficLights/, '卡片编辑弹窗接入红绿灯')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /MacTrafficLights/, '组件市场接入红绿灯')
+})
+
+test('时间日期设置：显示/加粗/日期颜色/年月/秒/24小时制/周/农历 全量接线', () => {
+  const s = read('navigation/types.ts')
+  for (const f of ['clockShow', 'clockBold', 'clockDateColor', 'clockShowDate', 'clockShowSeconds', 'clockUse24h', 'clockShowWeek', 'clockShowLunar']) {
+    assert.match(s, new RegExp(f), `设置字段 ${f}`)
+  }
+  const storage = read('navigation/storage.ts')
+  assert.match(storage, /clockUse24h/, 'normalize 收敛新字段')
+  const clock = read('navigation/components/PageClock.vue')
+  assert.match(clock, /use24h/, '12/24 小时制')
+  assert.match(clock, /上午|下午/, '12 小时制前缀')
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /clock-preview/, '时间日期预览卡')
+  assert.match(dialog, /ios-switch/, 'iOS 开关')
+  assert.match(dialog, /内容展示/, '内容展示分组')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /v-if="nav\.settings\.value\.clockShow"/, '显示时间开关接线到页面时钟')
+})
+
+test('手动添加表单：地址/名称/简介/文字图标/图片图标/标签/背景色/保存并继续', () => {
+  const m = read('navigation/components/MarketPanel.vue')
+  assert.match(m, /网络地址/, '网络地址字段')
+  assert.match(m, /获取图标/, '获取图标按钮')
+  assert.match(m, /链接名称/, '链接名称字段')
+  assert.match(m, /网址简介/, '网址简介字段')
+  assert.match(m, /文字图标/, '文字图标字段')
+  assert.match(m, /手动上传/, '图片图标手动上传')
+  assert.match(m, /选择标签/, '选择标签下拉')
+  assert.match(m, /背景颜色/, '背景颜色色板')
+  assert.match(m, /更多设置/, '更多设置折叠')
+  assert.match(m, /保存并继续/, '保存并继续按钮')
+  assert.match(m, /manual-count/, '字数计数')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /:tags="boardTags"/, '标签候选接线')
+})
+
+test('卡片插件大卡：标题描述居中 + 预览区 + 热度 + 添加', () => {
+  const t = read('navigation/types.ts')
+  assert.match(t, /heat: number/, '组件热度字段')
+  const m = read('navigation/components/MarketPanel.vue')
+  assert.match(m, /widget-card__preview/, '大预览区')
+  assert.match(m, /widget-card__heat/, '🔥 热度')
+  assert.match(m, /PREVIEWS/, '组件预览渐变映射')
+})
+
+test('侧栏+号弹创建面板（选图标+名称）；全页拦截浏览器默认右键菜单', () => {
+  const sidebar = read('navigation/components/SideBar.vue')
+  assert.match(sidebar, /openCreatePanel/, '+ 号弹出创建面板')
+  assert.match(sidebar, /panelMode/, '面板支持创建/编辑双模式')
+  assert.match(sidebar, /emit\('add-board', name, icon\)/, '保存携带名称与图标')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /onPageContextMenu/, '根节点拦截右键')
+  assert.match(view, /@contextmenu="onPageContextMenu"/, '根节点绑定')
+  assert.match(view, /if \(e\.defaultPrevented\) return/, '已处理的菜单不重复弹')
+  assert.match(view, /closest\('input, textarea, select, \[contenteditable\]'\)/, '输入区保留浏览器菜单')
+})
+
+test('设置对齐 TabPlus：Dock栏和侧栏/图标和字体 全量接线', () => {
+  const s = read('navigation/types.ts')
+  for (const f of ['openLinkNewTab', 'autoFocusSearch', 'rememberBoard', 'loopScroll', 'iconFontColor', 'iconBgColor', 'iconRadius', 'showTooltip', 'clockShowGanzhi', 'dockMode', 'dockSideBg', 'trashEnabled', 'sidebarAutoHide', 'sidebarPosition', 'profilePosition', 'iconBgEnabled']) {
+    assert.match(s, new RegExp(f), `设置字段 ${f}`)
+  }
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  for (const label of ['标签新页面打开', '进入程序自动聚焦搜索', '保留上次查看的分类', '页面首尾循环滚动', '图标字体颜色', '图标圆角', '标签Tooltip文字提示', '干支',
+    'Dock栏和侧栏', '开启Dock栏', 'Dock和侧边背景色', '垃圾桶', '侧栏开关', '侧栏自动隐藏', '侧栏位置', '个人中心位置', '图标和字体', '图标大小', '图标列距', '图标最大列数', '图标背景颜色']) {
+    assert.ok(dialog.includes(label), `设置界面含「${label}」`)
+  }
+  // 数据变动记录已移除
+  assert.doesNotMatch(dialog, /数据变动记录/, '设置界面不再有数据变动记录')
+  assert.doesNotMatch(dialog, /restore-history/, '不再有恢复历史事件')
+  // 设置生效接线
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /openLinkNewTab/, '标签打开方式接线')
+  assert.match(view, /autoFocusSearch/, '自动聚焦搜索接线')
+  assert.match(view, /--icon-font-color/, '图标字体颜色 CSS 变量')
+  assert.match(view, /iconBgEnabled/, '图标背景开关接线')
+  assert.match(view, /--icon-radius/, '图标圆角 CSS 变量')
+  assert.match(view, /--dock-side-bg/, 'Dock/侧栏背景色 CSS 变量')
+  assert.match(view, /nav-page--rail-right/, '侧栏位置生效')
+  assert.match(view, /nav-page--rail-autohide/, '侧栏自动隐藏生效')
+  assert.doesNotMatch(view, /changeHistory/, '历史数据接线已移除')
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /var\(--icon-radius, 12px\)/, '图标圆角变量兜底')
+  const clock = read('navigation/components/PageClock.vue')
+  assert.match(clock, /showGanzhi/, '时钟干支持')
+  assert.match(clock, /ganzhiText/, '干支文本')
+})
+
+test('数据变动记录：快照历史 + 恢复到时间节点', () => {
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /nav_change_history/, '历史快照 localStorage key')
+  assert.match(nav, /HISTORY_LIMIT = 20/, '最多 20 条')
+  assert.match(nav, /pushHistory/, '落盘时生成快照')
+  assert.match(nav, /restoreHistory/, '恢复方法')
+  assert.match(nav, /normalizeState\(parsed\)/, '恢复走 normalize 兜底')
+})
+
+test('滚轮翻页切换分类：下=下一个 上=上一个，支持首尾循环；侧栏滚动不触发翻页', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /onPageWheel/, '滚轮处理函数')
+  assert.match(view, /@wheel="onPageWheel"/, '根节点绑定滚轮')
+  assert.match(view, /wheelLockAt/, '节流防误触')
+  assert.match(view, /loopScroll/, '循环滚动开关生效')
+  assert.match(view, /setActiveBoard\(boards\[next\]\.id\)/, '滚轮切换分类')
+  // bug 修复：侧栏/分类菜单内滚动只滚自己的列表，不翻页
+  assert.match(view, /closest\('\.wt-rail, \.wt-flyout, \.rail-board-panel'\)/, '滚轮目标落在侧栏区域时跳过翻页')
+  const sidebar = read('navigation/components/SideBar.vue')
+  assert.match(sidebar, /@wheel\.stop/, '侧栏组件拦截滚轮冒泡（双保险）')
+})
+
+test('组件市场：页面居中弹窗 + mac 红绿灯', () => {
+  const m = read('navigation/components/MarketPanel.vue')
+  assert.match(m, /align-items: center; justify-content: center/, '居中布局')
+  assert.match(m, /MacTrafficLights/, '红绿灯')
+  assert.match(m, /scale\(0\.95\)/, '居中弹出动画')
+  assert.doesNotMatch(m, /top: 48px; right: 16px/, '不再是右侧滑出')
+})
+
+test('站点首页 = 导航页；侧栏区域屏蔽全局菜单（右键与长按兜底都排除）', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  // 右键全局菜单排除侧栏全部浮层区域
+  assert.match(view, /closest\('\.wt-rail, \.wt-flyout, \.rail-board-panel, \.rail-ctx'\)/,
+    'onPageContextMenu 排除侧栏区域')
+  // 长按兜底同样排除（含创建面板）
+  assert.match(view, /\.rail-board-panel, \.rail-ctx, \.wt-context/, 'onPagePressStart 排除列表')
+})
+
+test('自动登录：启动静默续登，无会话不回退交互登录页（防重定向循环）', () => {
+  const auth = read('services/auth/logto.ts')
+  assert.match(auth, /export async function autoSignIn/, '自动登录入口')
+  assert.match(auth, /AUTO_SIGNIN_DONE_KEY/, '本会话只探测一次的哨兵')
+  assert.match(auth, /AUTO_PROBE_KEY/, '自动探测标记')
+  assert.match(auth, /prompt: 'none'/, '静默探测')
+  // error 回调 + 仅自动探测 → 保持未登录态，不发起交互登录跳转
+  assert.match(auth, /wasSilentProbe \|\| wasAutoProbe/, 'error 回调识别两类探测标记')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /void autoSignIn\(\)/, '导航页挂载即尝试自动登录')
+  assert.match(view, /emit\('account'\)|@account="onAccount"/, '侧栏账号按钮接线')
+  const sidebar = read('navigation/components/SideBar.vue')
+  assert.match(sidebar, /\(e: 'account'\): void/, 'SideBar 声明 account 事件')
+})
+
+test('组件市场链接库：后端 tool_configs 种子优先加载，tabplus 仅回退', () => {
+  const store = read('navigation/linkStore.ts')
+  assert.match(store, /\/v1\/nav-home\/link-store/, '后端公开端点')
+  assert.match(store, /fetchFromBackend/, '后端优先')
+  assert.match(store, /web\.tabplus\.cn/, '回退源保留')
+  // 后端种子 SQL 落在 tool_configs（nav_home/link-store，user_sub='system'）
+  const sql = readFileSync(`${ROOT}/../backend/sql/013_nav_home_link_store.sql`, 'utf-8')
+  assert.match(sql, /'system', 'nav_home', 'link-store'/, '种子行定位（tool_id 与 code NAV_HOME 小写一致）')
+  assert.match(sql, /ON CONFLICT \(user_sub, tool_id, key\) DO NOTHING/, '幂等播种')
+})
+
+test('简洁模式：搜索框锚定视口垂直居中，时钟固定其上方', () => {
+  const s = read('navigation/components/SimpleHome.vue')
+  assert.match(s, /top: 50%; left: 50%; transform: translate\(-50%, -50%\)/, '搜索框垂直居中锚点')
+  assert.match(s, /bottom: calc\(50% \+ 58px\)/, '时钟位于搜索框上方')
+})
+
+test('设置用户区动态显示登录者（不再硬编码游客），退出登录入口齐备', () => {
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /accountName\?: string/, '登录者名字 prop')
+  assert.match(dialog, /\{\{ accountName \|\| '游客' \}\}/, '登录显示名字，未登录才显示游客')
+  assert.match(dialog, /\(e: 'signout'\): void/, '退出登录事件声明')
+  assert.match(dialog, /退出登录/, '账号卡片退出按钮')
+  assert.doesNotMatch(dialog, /<span class="set-user__name">游客<\/span>/, '不得硬编码游客')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /:account-name="accountName"/, '登录者名字传入设置弹窗')
+  assert.match(view, /@signout="onSignOut"/, '退出登录接线')
+  // 退出流程：清该用户本地作用域 + 切回匿名 + 重置默认布局 + 仅清本地 token
+  assert.match(view, /localStorage\.removeItem\(scopedKey\(userSub\.value\)\)/, '清除用户本地作用域')
+  assert.match(view, /nav\.setUserScope\(null\)/, '切回匿名作用域')
+  assert.match(view, /nav\.resetAll\(\)/, '退出后使用默认布局配置')
+  assert.match(view, /await signOut\(\)/, '仅登出本系统')
+  const auth = read('services/auth/logto.ts')
+  assert.match(auth, /clearAllTokens/, '退出只清本地 token')
+  assert.doesNotMatch(auth, /endSessionUrl|end_session/, '绝不走 Logto end-session（保护其它 app 会话）')
+})
+
+test('自动同步：变更后无操作 5 秒自动推送云端', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /setTimeout\(pushToCloud, 5000\)/, '无操作 5 秒后推送')
+  assert.match(view, /每次变更重置计时/, '连续编辑只推最终状态')
+})
+
+test('favicon 维护期落定：添加/启动时探测并持久化，渲染层候选链仅兜底', () => {
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /import \{ resolveFavicon \} from '\.\/metadata\.ts'/, '探测能力接入')
+  assert.match(nav, /repairLinkFavicon/, '链接卡片图标修复')
+  assert.match(nav, /repairDockFavicon/, 'Dock 入口图标修复')
+  assert.match(nav, /export async function|async function repairMissingFavicons/, '启动批量修复入口')
+  assert.match(nav, /FAVICON_PROBE_CONCURRENCY/, '并发上限')
+  // 添加卡片/Dock 无图标即触发维护期匹配
+  assert.match(nav, /!input\.favicon && input\.url\) void repairLinkFavicon/, 'addLinkCard 无图标即探测落定')
+  assert.match(nav, /!link\.favicon && link\.url\) void repairDockFavicon/, 'addDockLink 无图标即探测落定')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /repairMissingFavicons/, '页面挂载触发启动修复')
+})
+
+test('设置弹窗账号卡片：登录信息实时显示 + 登录/查看账号入口；备案号统一为粤ICP；关于页无项目地址', () => {
+  const dialog = read('navigation/components/SettingsDialog.vue')
+  assert.match(dialog, /账号与云同步/, '设置里展示登录信息区块')
+  assert.match(dialog, /\{\{ cloudStatus \}\}/, 'cloudStatus 响应式渲染')
+  assert.match(dialog, /\(e: 'account'\): void/, 'account 事件声明')
+  assert.doesNotMatch(dialog, /github\.com/, '关于页不显示项目地址')
+  assert.doesNotMatch(dialog, /湘ICP备/, '不得残留 WeTab 备案号')
+  assert.match(dialog, /粤ICP备2026175415号-1/, '关于页使用我们的备案号')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /粤ICP备2026175415号-1/, '页脚使用我们的备案号')
+  assert.match(view, /@account="onAccount"/, '设置账号按钮接线')
+  assert.match(view, /nav\.setUserScope\(user\.sub\)/, '登录后切换存储作用域')
+  const navSrc = read('navigation/useNavigation.ts')
+  assert.match(navSrc, /setUserScope/, '作用域切换实现')
+  assert.match(navSrc, /currentScopeKey/, '作用域 key 读取')
+  assert.match(navSrc, /saveState\(state\.value, browserStorage\(\), scopeKey\)/, 'persist 落盘走当前作用域')
+})
+
+test('千人千面：scopedKey 导出且用户 key 带前缀；匿名回落全局', () => {
+  const storage = read('navigation/storage.ts')
+  assert.match(storage, /export function scopedKey/, 'scopedKey 导出')
+  assert.match(storage, /\$\{STORAGE_KEY\}:u:/, '用户作用域 key 前缀')
+})
+
+test('首次使用引导：极简/默认双模式接线 + 设置可切换 + 图标三态 + 时钟自适应颜色', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /FirstRunDialog/, '首启引导组件接入')
+  assert.match(view, /hasStoredState/, '本地无数据（云端未恢复）才弹引导')
+  assert.match(view, /initLayout/, '选择初始模式立即落盘')
+  assert.match(view, /detectWallpaperTone/, '壁纸明暗检测接入')
+  assert.match(view, /--page-ink/, '亮壁纸输出深色文字变量')
+  const dialog = read('navigation/components/FirstRunDialog.vue')
+  assert.match(dialog, /极简单模式/, '提供极简单模式选项')
+  assert.match(dialog, /默认模式/, '提供默认模式选项')
+  assert.match(dialog, /'empty' \| 'default'/, 'choose 事件携带模式')
+  const settings = read('navigation/components/SettingsDialog.vue')
+  assert.match(settings, /切换极简单模式/, '设置里可切极简单模式')
+  const clock = read('navigation/components/PageClock.vue')
+  assert.match(clock, /var\(--page-ink/, '时钟颜色走自适应变量（亮壁纸深色/暗壁纸白字）')
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /link-icon__skeleton/, '图标加载中显示骨架图')
+  assert.match(card, /link-icon__text/, '候选全失败回退文字图标（不显示破图 X）')
+  assert.match(card, /link-icon__img--hidden/, '加载中图片视觉隐藏，杜绝破图 X')
+  const runtime = read('navigation/faviconRuntime.ts')
+  assert.match(runtime, /FaviconPhase/, '三态跟踪（loading/ok/text）')
+})

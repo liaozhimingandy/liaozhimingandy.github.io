@@ -1,0 +1,599 @@
+<script setup lang="ts">
+/**
+ * WeTab 骨架【区域5：组件市场面板】——三个 Tab 对齐 TabPlus 市场布局：
+ *  - 在线添加：拉取 web.tabplus.cn/LinkStore 在线标签仓库（105 条，模块级缓存），
+ *    顶部搜索 + 分类 chips（系统/全部/智能AI/社交资讯/娱乐/购物/办公/设计/工具/游戏/其他），
+ *    卡片网格：图标 + 名称 + 描述 + 已添加徽标 + 打开 + 添加；
+ *  - 手动添加：对齐截图表单 —— 网络地址(计数/1000+获取图标)、链接名称(/100)、
+ *    网址简介(/200)、文字图标(1~5字)、图片图标(输入+手动上传)、选择标签、
+ *    背景颜色色板、更多设置折叠、保存 + 保存并继续；
+ *  - 卡片插件：对齐截图大卡 —— 标题/描述居中 + 大预览区 + 🔥热度 + 右下添加。
+ * mac 红绿灯：红=关闭 黄=最小化(父级接管) 绿=放大/还原。
+ */
+import { computed, onMounted, ref } from 'vue'
+import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIcon } from 'tdesign-icons-vue-next'
+import MacTrafficLights from './MacTrafficLights.vue'
+import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from '../linkStore.ts'
+import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'
+import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, type WidgetKind } from '../types.ts'
+
+type MarketTab = 'online' | 'manual' | 'widgets'
+
+const props = defineProps<{
+  /** 画布 + Dock 已存在的 URL（判断「已添加」徽标） */
+  existingUrls: string[]
+  /** 标签候选：当前画布分类名（手动添加「选择标签」） */
+  tags?: string[]
+}>()
+
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'minimize'): void
+  (e: 'add-link', payload: {
+    url: string; title?: string; favicon?: string; group?: string
+    desc?: string; textIcon?: string; iconBg?: string
+  }): void
+  (e: 'add-widget', kind: WidgetKind): void
+}>()
+
+const TABS: Array<{ id: MarketTab; label: string }> = [
+  { id: 'online', label: '在线添加' },
+  { id: 'manual', label: '手动添加' },
+  { id: 'widgets', label: '卡片插件' },
+]
+const tab = ref<MarketTab>('online')
+
+// mac 红绿灯：绿点 = 放大 / 还原
+const zoomed = ref(false)
+
+// ---- 在线标签仓库 ----
+const storeLinks = ref<StoreLink[]>([])
+const storeLoading = ref(false)
+const storeError = ref('')
+const keyword = ref('')
+const category = ref<StoreCategoryId>('all')
+const justAdded = ref(new Set<string>())
+
+onMounted(async () => {
+  storeLoading.value = true
+  storeError.value = ''
+  try {
+    storeLinks.value = await fetchLinkStore()
+  } catch (e) {
+    storeError.value = e instanceof Error ? e.message : '在线标签加载失败'
+  } finally {
+    storeLoading.value = false
+  }
+})
+
+async function retryStore(): Promise<void> {
+  storeLoading.value = true
+  storeError.value = ''
+  try {
+    storeLinks.value = await fetchLinkStore(true)
+  } catch (e) {
+    storeError.value = e instanceof Error ? e.message : '在线标签加载失败'
+  } finally {
+    storeLoading.value = false
+  }
+}
+
+const existing = computed(() => new Set(props.existingUrls))
+const isAdded = (link: StoreLink): boolean => existing.value.has(link.url) || justAdded.value.has(link.url)
+
+const filtered = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return storeLinks.value.filter((l) => {
+    if (category.value !== 'all' && l.category !== category.value) return false
+    if (!kw) return true
+    return `${l.name} ${l.desc} ${l.url}`.toLowerCase().includes(kw)
+  })
+})
+
+function addStoreLink(link: StoreLink): void {
+  if (isAdded(link)) return
+  emit('add-link', { url: link.url, title: link.name, favicon: link.icon || undefined })
+  justAdded.value.add(link.url)
+}
+
+function openStoreLink(link: StoreLink): void {
+  window.open(link.url, '_blank', 'noopener,noreferrer')
+}
+
+// ---- 手动添加（对齐截图表单） ----
+const form = ref({
+  url: '',
+  name: '',
+  desc: '',
+  textIcon: '',
+  picIcon: '',
+  tag: '',
+  iconBg: '',
+})
+const moreOpen = ref(false)
+const iconInput = ref<HTMLInputElement | null>(null)
+const probing = ref(false)
+const hint = ref('')
+
+/** 背景颜色色板（对齐截图：默认 + 白/蓝/黄/红/灰/绿/青/棕/深灰/藏蓝）。 */
+const BG_COLORS = ['', '#ffffff', '#2f7bff', '#f5c542', '#f04a44', '#6b6f76', '#3aa257', '#2ab6c9', '#a98457', '#33363d', '#1d4ed8']
+
+/** 「获取图标」：按候选链探测 favicon 并回填图片图标。 */
+async function probeIcon(): Promise<void> {
+  const normalized = normalizeUrl(form.value.url)
+  if (!normalized) {
+    hint.value = '请先输入有效网址（需含 http 开头）'
+    return
+  }
+  probing.value = true
+  hint.value = ''
+  try {
+    const found = await resolveFavicon(normalized)
+    if (found) {
+      form.value.picIcon = found
+      hint.value = '已获取图标'
+    } else {
+      hint.value = '未获取到图标，可手动上传或用文字图标替代'
+    }
+  } finally {
+    probing.value = false
+  }
+}
+
+/** 手动上传图标：本地图片压缩为 128px dataURL。 */
+function onIconFile(e: Event): void {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const img = new Image()
+    img.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 128
+      canvas.height = 128
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      const side = Math.min(img.width, img.height)
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 128, 128)
+      form.value.picIcon = canvas.toDataURL('image/png')
+    }
+    img.src = String(reader.result)
+  }
+  reader.readAsDataURL(file)
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+function resetForm(keepMeta: boolean): void {
+  form.value = {
+    url: '', name: '', desc: '', textIcon: '', picIcon: '',
+    tag: keepMeta ? form.value.tag : '', iconBg: keepMeta ? form.value.iconBg : '',
+  }
+  hint.value = ''
+}
+
+/** 校验 + 组装 payload；continue=true 时保留标签/背景色便于连续添加。 */
+function saveManual(continueAdding: boolean): void {
+  const normalized = normalizeUrl(form.value.url)
+  if (!normalized) {
+    hint.value = '请输入以 http 开头的网址'
+    return
+  }
+  const host = hostnameOf(normalized)
+  const f = form.value
+  emit('add-link', {
+    url: normalized,
+    title: f.name.trim() || host,
+    favicon: f.picIcon.trim() || undefined,
+    group: f.tag || undefined,
+    desc: f.desc.trim() || undefined,
+    textIcon: f.textIcon.trim() || undefined,
+    iconBg: f.iconBg || undefined,
+  })
+  if (continueAdding) {
+    form.value.url = ''
+    form.value.name = ''
+    form.value.desc = ''
+    form.value.textIcon = ''
+    form.value.picIcon = ''
+    hint.value = '已添加，可继续录入'
+  } else {
+    resetForm(true)
+    hint.value = '已添加到画布'
+  }
+}
+
+// ---- 卡片插件大卡（对齐截图：标题/描述居中 + 预览区 + 🔥热度 + 添加） ----
+const grouped = computed(() =>
+  WIDGET_GROUPS.map((g) => ({ ...g, items: WIDGET_DESCRIPTORS.filter((w) => w.group === g.id) })),
+)
+
+/** 每个组件的预览区渐变与符号（模拟 TabPlus 的截图预览位）。 */
+const PREVIEWS: Record<WidgetKind, { bg: string; emoji: string }> = {
+  clock: { bg: 'linear-gradient(135deg, #1e293b, #0f172a)', emoji: '🕒' },
+  weather: { bg: 'linear-gradient(135deg, #dbeafe, #ede9fe)', emoji: '⛅' },
+  hotsearch: { bg: 'linear-gradient(135deg, #0f172a, #1e3a8a)', emoji: '🔥' },
+  note: { bg: 'linear-gradient(135deg, #fef9c3, #fde68a)', emoji: '📝' },
+  todo: { bg: 'linear-gradient(135deg, #dcfce7, #bbf7d0)', emoji: '✅' },
+  ai: { bg: 'linear-gradient(135deg, #e0e7ff, #fce7f3)', emoji: '🤖' },
+  folder: { bg: 'linear-gradient(135deg, #e2e8f0, #f1f5f9)', emoji: '📁' },
+  anniversary: { bg: 'linear-gradient(135deg, #ffe4e6, #fecdd3)', emoji: '💞' },
+  quote: { bg: 'linear-gradient(135deg, #f5f3ff, #ede9fe)', emoji: '💬' },
+}
+</script>
+
+<template>
+  <div class="market-root">
+    <div class="market-mask" @click="emit('close')" />
+    <aside class="market-panel" :class="{ 'market-panel--zoom': zoomed }" aria-label="组件市场">
+      <div class="market-head">
+        <!-- Tab：在线添加 / 手动添加 / 卡片插件 -->
+        <div class="market-tabs">
+          <button
+            v-for="t in TABS"
+            :key="t.id"
+            class="market-tab"
+            :class="{ 'market-tab--active': tab === t.id }"
+            @click="tab = t.id"
+          >{{ t.label }}</button>
+        </div>
+        <!-- mac 红绿灯（对齐截图右上角黄绿红） -->
+        <MacTrafficLights
+          :zoomed="zoomed"
+          @close="emit('close')"
+          @minimize="emit('minimize')"
+          @zoom="zoomed = !zoomed"
+        />
+      </div>
+
+      <!-- ============ Tab1 在线添加 ============ -->
+      <template v-if="tab === 'online'">
+        <div class="store-search">
+          <SearchIcon size="15px" class="store-search__icon" />
+          <input v-model="keyword" placeholder="快捷搜索标签" />
+        </div>
+
+        <div class="store-chips">
+          <button
+            v-for="c in STORE_CATEGORIES"
+            :key="c.id"
+            class="store-chip"
+            :class="{ 'store-chip--active': category === c.id }"
+            @click="category = c.id"
+          >{{ c.label }}</button>
+        </div>
+
+        <div v-if="storeLoading" class="store-state"><LoadingIcon size="18px" /> 正在加载在线标签…</div>
+        <div v-else-if="storeError" class="store-state store-state--error">
+          <ErrorIcon size="16px" /> {{ storeError }}
+          <button class="store-retry" @click="retryStore">重试</button>
+        </div>
+        <template v-else>
+          <div class="store-grid">
+            <div v-for="link in filtered" :key="`${link.id}-${link.url}`" class="store-card">
+              <span class="store-card__icon">
+                <img v-if="link.icon" :src="link.icon" alt="" loading="lazy"
+                  @error="($event.target as HTMLImageElement).style.visibility = 'hidden'" />
+              </span>
+              <span class="store-card__meta">
+                <span class="store-card__name" :title="link.name">{{ link.name }}</span>
+                <span class="store-card__desc" :title="link.desc">{{ link.desc || hostnameOf(link.url) }}</span>
+              </span>
+              <span class="store-card__ops">
+                <span v-if="isAdded(link)" class="store-card__added"><CheckCircleIcon size="13px" /> 已添加</span>
+                <button class="store-card__open" :title="`打开 ${link.name}`" @click="openStoreLink(link)">
+                  <LinkIcon size="13px" />
+                </button>
+                <button class="store-card__add" :disabled="isAdded(link)" @click="addStoreLink(link)">
+                  {{ isAdded(link) ? '已添加' : '添加' }}
+                </button>
+              </span>
+            </div>
+          </div>
+          <div v-if="!filtered.length" class="store-state">没有匹配的标签，换个关键词或分类试试</div>
+        </template>
+      </template>
+
+      <!-- ============ Tab2 手动添加（对齐截图表单） ============ -->
+      <template v-else-if="tab === 'manual'">
+        <div class="manual-form">
+          <div class="manual-field">
+            <label>网络地址</label>
+            <div class="manual-input-wrap">
+              <input v-model="form.url" placeholder="请输入含http开头的网址" maxlength="1000" />
+              <em class="manual-count">{{ form.url.length }} / 1000</em>
+            </div>
+            <button class="manual-side-btn" :disabled="probing" @click="probeIcon">{{ probing ? '获取中…' : '获取图标' }}</button>
+          </div>
+
+          <div class="manual-field">
+            <label>链接名称</label>
+            <div class="manual-input-wrap">
+              <input v-model="form.name" placeholder="标签名称" maxlength="100" />
+              <em class="manual-count">{{ form.name.length }} / 100</em>
+            </div>
+          </div>
+
+          <div class="manual-field">
+            <label>网址简介</label>
+            <div class="manual-input-wrap">
+              <input v-model="form.desc" placeholder="简单介绍标签（非必填）" maxlength="200" />
+              <em class="manual-count">{{ form.desc.length }} / 200</em>
+            </div>
+          </div>
+
+          <div class="manual-field">
+            <label>文字图标</label>
+            <div class="manual-input-wrap">
+              <input v-model="form.textIcon" placeholder="请输入1-5个字符的图标内容（可选，当标题图标获取不到时,用文字图标代替）" maxlength="5" />
+              <em class="manual-count">{{ form.textIcon.length }} / 5</em>
+            </div>
+          </div>
+
+          <div class="manual-field">
+            <label>图片图标</label>
+            <div class="manual-input-wrap">
+              <input v-model="form.picIcon" placeholder="请上传或粘贴图标地址,支持png,jpg.webp,ico,svg格式" />
+            </div>
+            <button class="manual-side-btn" @click="iconInput?.click()"><UploadIcon size="13px" /> 手动上传</button>
+            <input ref="iconInput" type="file" accept="image/*" hidden @change="onIconFile" />
+            <img v-if="form.picIcon" :src="form.picIcon" class="manual-icon-preview" alt="图标预览" />
+          </div>
+
+          <div class="manual-field">
+            <label>选择标签</label>
+            <div class="manual-input-wrap">
+              <select v-model="form.tag">
+                <option value="">不选择</option>
+                <option v-for="t in (tags ?? [])" :key="t" :value="t">{{ t }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="manual-field">
+            <label>背景颜色</label>
+            <div class="manual-colors">
+              <button
+                v-for="c in BG_COLORS"
+                :key="c || 'none'"
+                class="manual-color"
+                :class="{ 'manual-color--active': form.iconBg === c }"
+                :style="c ? { background: c } : undefined"
+                :title="c || '默认'"
+                @click="form.iconBg = c"
+              />
+            </div>
+          </div>
+
+          <button class="manual-more" @click="moreOpen = !moreOpen">
+            更多设置 <span :class="{ 'manual-more--open': moreOpen }">⌄</span>
+          </button>
+          <div v-if="moreOpen" class="manual-more-body">
+            <div class="manual-hint-line">打开方式：新标签页（默认）。</div>
+            <div class="manual-hint-line">未填图片图标时按「直连 → 国内源 → 镜像 → Google」自动探测，仍失败则使用文字图标。</div>
+          </div>
+
+          <div class="manual-actions">
+            <button class="manual-save" @click="saveManual(false)">保存</button>
+            <button class="manual-save manual-save--ghost" @click="saveManual(true)">保存并继续</button>
+          </div>
+          <div v-if="hint" class="manual-hint">{{ hint }}</div>
+        </div>
+      </template>
+
+      <!-- ============ Tab3 卡片插件（对齐截图大卡） ============ -->
+      <template v-else>
+        <div v-for="group in grouped" :key="group.id" class="widget-section">
+          <div class="market-label">{{ group.label }}</div>
+          <div class="widget-grid">
+            <div v-for="w in group.items" :key="w.kind" class="widget-card">
+              <div class="widget-card__title">{{ w.label }}</div>
+              <div class="widget-card__desc">{{ w.description }}</div>
+              <div class="widget-card__preview" :style="{ background: PREVIEWS[w.kind].bg }">
+                <span class="widget-card__emoji">{{ PREVIEWS[w.kind].emoji }}</span>
+              </div>
+              <div class="widget-card__foot">
+                <span class="widget-card__heat">🔥 {{ w.heat }}</span>
+                <button class="widget-card__add" @click="emit('add-widget', w.kind)">添加</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </aside>
+  </div>
+</template>
+
+<style scoped>
+/* 组件市场：页面居中弹窗（用户要求），mac 红绿灯在右上角 */
+.market-root {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+}
+.market-mask { position: absolute; inset: 0; background: rgba(10, 14, 22, 0.34); }
+.market-panel {
+  position: relative; width: 900px; max-width: 92vw; height: 660px; max-height: 86vh; box-sizing: border-box;
+  padding: 14px 16px; overflow-y: auto;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.32);
+  animation: market-in 0.22s ease;
+}
+.market-panel--zoom { width: 96vw; height: 94vh; max-width: 96vw; max-height: 94vh; }
+@keyframes market-in { from { transform: scale(0.95); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.market-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-right: 92px; }
+/* 红绿灯固定右上角（对齐设置弹窗） */
+.market-head :deep(.mac-lights) { position: absolute; top: 14px; right: 16px; }
+.market-tabs {
+  display: flex; gap: 4px; padding: 3px; border-radius: 999px;
+  background: rgba(2, 122, 255, 0.08);
+}
+.market-tab {
+  border: 0; border-radius: 999px; cursor: pointer; padding: 6px 14px;
+  background: transparent; color: #35414d; font-size: 12.5px; font-weight: 600;
+}
+.market-tab--active { background: #027aff; color: #fff; box-shadow: 0 3px 10px rgba(2, 122, 255, 0.32); }
+
+/* ---- 在线添加 ---- */
+.store-search {
+  display: flex; align-items: center; gap: 8px; height: 38px; margin-bottom: 10px;
+  border: 1px solid rgba(223, 227, 233, 0.9); border-radius: 999px; padding: 0 14px;
+  background: rgba(255, 255, 255, 0.85);
+}
+.store-search:focus-within { border-color: #027aff; }
+.store-search__icon { color: #9099a8; flex: none; }
+.store-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 12.5px; color: #1f2329; }
+
+.store-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.store-chip {
+  border: 1px solid rgba(223, 227, 233, 0.9); border-radius: 999px; cursor: pointer;
+  padding: 4px 12px; background: rgba(255, 255, 255, 0.75); color: #4a5462; font-size: 12px;
+}
+.store-chip--active { background: #027aff; border-color: #027aff; color: #fff; }
+
+.store-state {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 40px 0; font-size: 12.5px; color: #5c6673;
+}
+.store-state--error { color: #e34d59; }
+.store-retry {
+  border: 1px solid rgba(227, 77, 89, 0.4); border-radius: 999px; cursor: pointer;
+  padding: 4px 12px; background: transparent; color: #e34d59; font-size: 12px;
+}
+
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.store-card {
+  display: flex; align-items: center; gap: 9px;
+  border: 1px solid rgba(223, 227, 233, 0.9); border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75); padding: 10px;
+}
+.store-card:hover { border-color: rgba(2, 122, 255, 0.5); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1); }
+.store-card__icon {
+  width: 40px; height: 40px; flex: none; border-radius: 10px; overflow: hidden;
+  background: rgba(120, 130, 145, 0.1); display: flex; align-items: center; justify-content: center;
+}
+.store-card__icon img { width: 100%; height: 100%; object-fit: contain; }
+.store-card__meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.store-card__name { font-size: 12.5px; font-weight: 600; color: #1f2329; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-card__desc {
+  font-size: 10.5px; color: #9099a8; line-height: 1.35; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.store-card__ops { flex: none; display: flex; align-items: center; gap: 6px; }
+.store-card__added {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: #0a8756; white-space: nowrap;
+}
+.store-card__open {
+  width: 24px; height: 24px; border: 0; border-radius: 7px; cursor: pointer; flex: none;
+  background: rgba(120, 130, 145, 0.12); color: #5c6673;
+  display: flex; align-items: center; justify-content: center;
+}
+.store-card__open:hover { background: rgba(2, 122, 255, 0.14); color: #027aff; }
+.store-card__add {
+  border: 0; border-radius: 999px; cursor: pointer; padding: 5px 12px; flex: none;
+  background: #027aff; color: #fff; font-size: 11.5px; font-weight: 600;
+}
+.store-card__add:disabled { background: rgba(10, 135, 86, 0.14); color: #0a8756; cursor: default; }
+
+/* ---- 手动添加表单（对齐截图） ---- */
+.manual-form { display: flex; flex-direction: column; gap: 12px; max-width: 100%; }
+.manual-field {
+  display: grid; grid-template-columns: 76px 1fr auto; gap: 10px; align-items: center;
+}
+.manual-field > label { font-size: 12.5px; color: #3d4854; text-align: right; }
+.manual-input-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
+.manual-input-wrap input, .manual-input-wrap select {
+  width: 100%; box-sizing: border-box; height: 34px;
+  border: 1px solid #e2e6ec; border-radius: 8px; background: #f2f4f7;
+  padding: 0 64px 0 10px; font-size: 12.5px; color: #1f2329; outline: 0;
+}
+.manual-input-wrap select { padding-right: 10px; }
+.manual-input-wrap input:focus, .manual-input-wrap select:focus { border-color: #027aff; background: #fff; }
+.manual-count {
+  position: absolute; right: 10px; font-style: normal; font-size: 10.5px; color: #b0b8c4; pointer-events: none;
+}
+.manual-side-btn {
+  height: 34px; flex: none; border: 0; border-radius: 8px; cursor: pointer; padding: 0 14px;
+  display: inline-flex; align-items: center; gap: 4px; align-self: center;
+  background: #e8f1ff; color: #027aff; font-size: 12px; font-weight: 600;
+}
+.manual-side-btn:disabled { opacity: 0.6; cursor: wait; }
+.manual-icon-preview { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #e2e6ec; object-fit: cover; }
+.manual-colors { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.manual-color {
+  width: 22px; height: 22px; border-radius: 6px; border: 2px solid #e2e6ec; cursor: pointer; padding: 0;
+  background: conic-gradient(#ccc, #fff); /* 空 = 默认 */
+}
+.manual-color--active { border-color: #027aff; box-shadow: 0 0 0 2px rgba(2, 122, 255, 0.18); }
+.manual-more {
+  align-self: flex-start; margin-left: 86px; border: 0; background: transparent; cursor: pointer;
+  font-size: 12px; color: #5c6673; display: inline-flex; align-items: center; gap: 4px; padding: 2px 0;
+}
+.manual-more span { transition: transform 0.15s ease; display: inline-block; }
+.manual-more span.manual-more--open { transform: rotate(180deg); }
+.manual-more-body { margin-left: 86px; display: flex; flex-direction: column; gap: 4px; }
+.manual-hint-line { font-size: 11px; color: #9099a8; line-height: 1.5; }
+.manual-actions { display: flex; gap: 8px; margin-top: 6px; }
+.manual-save {
+  flex: 1; height: 36px; border: 0; border-radius: 8px; cursor: pointer;
+  background: #027aff; color: #fff; font-size: 13px; font-weight: 600;
+}
+.manual-save:hover { background: #0268d9; }
+.manual-save--ghost { flex: 0 0 130px; background: #e8f1ff; color: #027aff; }
+.manual-save--ghost:hover { background: #d7e7ff; }
+.manual-hint { font-size: 11px; color: #0a8756; }
+
+/* ---- 卡片插件大卡（对齐截图） ---- */
+.widget-section { margin-bottom: 18px; }
+.widget-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.widget-card {
+  display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid rgba(223, 227, 233, 0.9); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78); padding: 14px 14px 12px;
+}
+.widget-card:hover { box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12); border-color: rgba(2, 122, 255, 0.4); }
+.widget-card__title { text-align: center; font-size: 15px; font-weight: 700; color: #1f2329; }
+.widget-card__desc { text-align: center; font-size: 11.5px; color: #9099a8; }
+.widget-card__preview {
+  height: 130px; border-radius: 12px; margin-top: 4px;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.widget-card__emoji { font-size: 44px; filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.2)); }
+.widget-card__foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.widget-card__heat { font-size: 12.5px; font-weight: 700; color: #e34d59; }
+.widget-card__add {
+  border: 1px solid #dfe3e9; border-radius: 999px; cursor: pointer; padding: 5px 18px;
+  background: #fff; color: #1f2329; font-size: 12px; font-weight: 600;
+}
+.widget-card__add:hover { border-color: #027aff; color: #027aff; }
+
+.market-label { font-size: 12px; font-weight: 700; color: #5c6673; margin-bottom: 8px; }
+
+:global(.nav-page--dark) .market-panel { background: rgba(24, 29, 38, 0.94); border-color: rgba(255, 255, 255, 0.14); }
+:global(.nav-page--dark) .market-label { color: #9aa5b5; }
+:global(.nav-page--dark) .market-tab { color: #cbd5e1; }
+:global(.nav-page--dark) .market-tabs { background: rgba(255, 255, 255, 0.08); }
+:global(.nav-page--dark) .store-search { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); }
+:global(.nav-page--dark) .store-search input { color: #e5e7eb; }
+:global(.nav-page--dark) .store-chip { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); color: #cbd5e1; }
+:global(.nav-page--dark) .store-card { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.14); }
+:global(.nav-page--dark) .store-card__name { color: #e5e7eb; }
+:global(.nav-page--dark) .store-card__open { background: rgba(255, 255, 255, 0.1); color: #cbd5e1; }
+:global(.nav-page--dark) .widget-card { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.14); }
+:global(.nav-page--dark) .widget-card__title { color: #e5e7eb; }
+:global(.nav-page--dark) .widget-card__add { background: rgba(255, 255, 255, 0.08); color: #e5e7eb; border-color: rgba(255, 255, 255, 0.2); }
+:global(.nav-page--dark) .manual-field > label { color: #cbd5e1; }
+:global(.nav-page--dark) .manual-input-wrap input, :global(.nav-page--dark) .manual-input-wrap select { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); color: #e5e7eb; }
+:global(.nav-page--dark) .manual-save--ghost { background: rgba(2, 122, 255, 0.2); color: #93c5fd; }
+
+@media (max-width: 860px) {
+  .market-panel { top: 62px; bottom: 52px; width: 100vw; right: 0; border-radius: 0; }
+  .widget-grid { grid-template-columns: 1fr; }
+  .manual-field { grid-template-columns: 1fr; }
+  .manual-field > label { text-align: left; }
+  .manual-more, .manual-more-body { margin-left: 0; }
+}
+</style>

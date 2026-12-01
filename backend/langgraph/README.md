@@ -1,165 +1,196 @@
-# 官方 LangGraph CLI：本地开发与一键构建
+# LangGraph Agent Server：Aegra 私有部署
 
-本项目同时保留两种运行方式，**互不冲突**：
+本项目同时保留三种入口，**互不冲突**：
 
 | 方式 | 入口 | 用途 |
 | --- | --- | --- |
 | FastAPI + 自建 worker 容器 | `python -m app.article.worker` / `Dockerfile.worker` | 生产业务链路：`/v1/*` API、DB 任务队列、采集/聚合调度 |
-| **官方 LangGraph Server（本文）** | `langgraph dev` / `langgraph build` | 用官方 CLI 本地调试图、在 Studio 里可视化审核、构建标准 Agent Server 镜像 |
+| 官方 `langgraph dev` | `langgraph dev --config langgraph/langgraph.json` | 本地快速调试图、Studio 可视化审核（进程内运行时） |
+| **Aegra 私有部署（本文重点）** | `docker compose up -d --build` | 自有 Postgres + Redis 上跑标准 Agent Protocol API，**不需要许可证 key** |
 
-官方 Server 自带 threads / runs / checkpoints / assistants API 与 Studio UI；
-本项目的 `article` 图已在 `langgraph/langgraph.json` 中注册，可直接用 CLI 跑。
+Aegra（<https://github.com/aegra/aegra>，文档 <https://docs.aegra.dev/guides/deployment>）
+是 Apache 2.0 的开源自托管 Agent Protocol Server，兼容 LangGraph SDK / Studio / Agent Chat UI，
+提供 threads / runs / checkpoints / assistants 与 HITL 中断恢复。它不依赖 LangSmith 云，
+也不需要 `LANGSMITH_API_KEY` 或 `LANGGRAPH_CLOUD_LICENSE_KEY`。
 
-所有 LangGraph 专属文件集中在 `backend/langgraph/`：
+所有 Agent Server 专属文件集中在 `backend/langgraph/`：
 
 ```
 backend/langgraph/
-├── langgraph.json   # 官方 CLI 配置（唯一配置源）
-└── README.md        # 本文：安装 / 开发 / 构建 / 边界
+├── langgraph.json                # 官方 CLI 本地调试配置
+├── aegra.json                    # Aegra 部署配置（唯一部署配置源）
+├── article_graph.py              # Aegra 图入口：复用 server_graph()
+├── Dockerfile.aegra              # Aegra 私有部署镜像
+├── requirements.aegra.txt        # 镜像专用最小依赖（与业务 API 依赖隔离）
+├── docker-compose.yml            # 只跑 api 容器；PG/Redis 外部提供
+├── .env.example                  # compose 变量模板
+├── DATABASE_SCHEMA.md            # 表结构与运维手册（本文第 7 节入口）
+└── README.md                     # 本文
 ```
-
-> 配置不在 `backend/` 根目录，因此**所有 CLI 命令都要显式带 `-c langgraph/langgraph.json`**
-> （`validate` / `build` / `up` / `dockerfile` 用 `-c`，`dev` 用 `--config`）。
-> 路径基准是配置文件所在目录，所以配置里的 `..` 指向 `backend/`。
 
 ## 1. 配置
 
-`backend/langgraph/langgraph.json`：
+`backend/langgraph/aegra.json`：
 
 ```json
 {
-  "python_version": "3.14",
-  "dependencies": [".."],
+  "dependencies": ["../src"],
   "graphs": {
-    "article": "app.article.graph.builder:server_graph"
-  },
-  "env": "../.env"
+    "article": "./article_graph.py:server_graph"
+  }
 }
 ```
 
-- `python_version: "3.14"`：CLI 默认基础镜像是 `langchain/langgraph-api:3.11`，而本项目依赖
-  Python 3.14 内置的 `uuid.uuid7()`；显式指定后 CLI 改用官方 `langchain/langgraph-api:3.14`。
-- `dependencies: [".."]`：从本目录向上一级安装 `backend/pyproject.toml` 项目（图节点依赖
-  LLM/SQLAlchemy 等）。CLI 会把 `backend/` 作为额外构建上下文 `COPY --from=backend`。
-  项目采用**标准 src layout**：`pyproject.toml` 里
-  `[tool.setuptools.packages.find] where = ["src"] include = ["app*"]`——
-  唯一可安装包是 `src/app`，`tests/` `standalone/` `sql/` 等留在仓库根不参与打包。
-- `graphs.article`：指向 **`server_graph()` 工厂**，而不是 `get_graph()`。
-  - 工厂返回**未编译**的 `StateGraph`，由平台调用 `compile()` 并注入自己的 checkpointer；
-  - 生产 `get_graph()` 会调用 `saver.get_checkpointer()`，本地 `.env` 里配的是生产 Postgres DSN，
-    误用会在本地开发时连上生产库并执行 checkpoint 建表。**已被守卫测试锁定**。
-- `env: "../.env"`：加载 LLM 网关配置（Python 的 `.env` 不进 Git；构建镜像时 `backend/.dockerignore`
-  会排除它，部署时通过环境变量注入即可）。
+- `dependencies: ["../src"]`：Aegra 按**配置文件目录**解析该路径并插入 `sys.path`，
+  让 `article_graph.py` 能 `import app.article.graph.builder`；镜像里另设 `PYTHONPATH=/app/src`。
+- `article_graph.py`：Aegra 0.9.x 只接受 `./xxx.py:变量` 形式的文件路径（不接受
+  `app.article.graph.builder:server_graph` 包路径），且按文件方式加载会让节点里的相对导入失效。
+  这个薄入口只重新导出工厂函数，**不复制图定义**。
+- `server_graph()` 返回**未编译**的 `StateGraph`，由 Aegra 注入自己的 checkpointer 并编译。
+  不要改成 `get_graph()`——后者会调用业务侧 `get_checkpointer()`，在部署环境连错数据库并建表。
+  **已被守卫测试锁定**。
+- `langgraph.json` 仍供 `langgraph dev` 使用，两者指向同一个工厂函数。
 
-> 图路径用**包模块路径**（`app.article.graph.builder:...`），不要用文件路径
-> `../app/article/graph/builder.py:...`——后者会被 CLI 当作独立模块加载，
-> 节点里的相对导入（`from .edges import ...`）会报 `attempted relative import with no known parent package`；
-> 且文件路径相对本目录解析，迁移配置后更容易写错。
+Aegra 配置解析顺序：`AEGRA_CONFIG` 环境变量 → `aegra.json` → `langgraph.json`。
+镜像 CMD 显式传 `--config aegra.json`，不会误读调试配置。
 
-## 2. 安装 CLI（一次）
+## 2. 本地开发 CLI（可选）
 
-在本项目虚拟环境内安装（图依赖只在这里，不能用 `uvx` 隔离环境）：
+在本项目虚拟环境内安装（图依赖只在这里）：
 
 ```bash
 cd backend
 uv pip install --python .venv/Scripts/python.exe "langgraph-cli[inmem]"
-# Unix: uv pip install --python .venv/bin/python "langgraph-cli[inmem]"
-
-# 关键：0.19.x 的 inmem extra 需要 langgraph-api-core-bin（Go core），
-# 国内镜像源尚未同步该包，必须从官方 PyPI 补装：
 uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/simple \
   "langgraph-api[inmem]==0.19.1"
+uv pip install --python .venv/Scripts/python.exe -e .
 ```
 
-校验：
-
-```bash
-./.venv/Scripts/langgraph.exe validate -c langgraph/langgraph.json   # valid, 1 graph found
-./.venv/Scripts/langgraph.exe --version
-```
-
-## 3. 本地开发（无需 Docker）
+启动：
 
 ```bash
 cd backend
 ./.venv/Scripts/langgraph.exe dev --config langgraph/langgraph.json --no-browser --allow-blocking
 ```
 
-- API：`http://127.0.0.1:2024`（默认端口）
-- API Docs：`http://127.0.0.1:2024/docs`
-- Studio UI：`https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024`
-- `--allow-blocking`：本项目节点是同步函数（内部走线程池调用 LLM），开发服务器默认会因
-  同步 I/O 报错，本地加此开关；部署到 Agent Server 时同样需要在配置中允许阻塞。
-- 若想用 IDE 断点调试：`--debug-port 5678`；不想自动重载：`--no-reload`。
+- API：`http://127.0.0.1:2024`，Docs：`/docs`
+- Studio：`https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024`
+- `--allow-blocking`：官方 dev server 会拦截同步节点；Aegra 没有这个限制，CMD 无需该参数。
+- 进程内状态落在 `backend/.langgraph_api/`，不要当生产存储。
 
-### 3.1 冒烟测试
+## 3. 镜像依赖边界
+
+Aegra 0.9.x 自带 FastAPI / SQLAlchemy / LangGraph 运行栈，因此
+`requirements.aegra.txt` 只列图运行所需最小依赖，不安装 `backend` 根包：
+
+```
+aegra-cli==0.9.9
+aegra-api==0.9.25
+loguru>=0.7
+pydantic-settings>=2.7
+httpx2>=2.16
+langchain-openai>=1.8.5
+sqlmodel>=0.0.24
+sqlalchemy[asyncio]>=2.1.9
+aiosqlite>=0.21
+```
+
+其中 `sqlmodel` / `sqlalchemy` / `aiosqlite` 是因为 `app.core.__init__` 会连带导入
+`database.py`（图本身不使用业务库，但 Python 包初始化绕不开）。
+
+> 版本说明：国内 PyPI 镜像目前同步到 `aegra-cli 0.9.9` / `aegra-api 0.9.25`，
+> 官方最新为 0.13.x。升级时两个版本必须一起改，并把 `PIP_INDEX_URL` 指向官方源
+> （或等镜像同步），否则 CLI/API 版本错配会导致启动失败。
+
+镜像只 `COPY src/`（图代码）、`aegra.json` 与 `article_graph.py`，不复制 `.env`、
+采集图片和业务 API 层。
+
+## 4. 构建镜像
 
 ```bash
-curl -s http://127.0.0.1:2024/ok
-# {"ok":true,"services":{"database":"skipped","core_api":"healthy"}}
+cd backend
+docker build -f langgraph/Dockerfile.aegra -t aegra-article:latest .
+```
 
-curl -s -X POST http://127.0.0.1:2024/assistants/search \
+默认 pip 源是清华 PyPI 镜像；换源或走代理：
+
+```bash
+docker build -f langgraph/Dockerfile.aegra -t aegra-article:latest \
+  --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple .
+
+# 容器里的 127.0.0.1 指向容器自身，代理必须写 host.docker.internal
+docker build -f langgraph/Dockerfile.aegra -t aegra-article:latest \
+  --build-arg HTTP_PROXY=http://host.docker.internal:7890 \
+  --build-arg HTTPS_PROXY=http://host.docker.internal:7890 \
+  --add-host=host.docker.internal:host-gateway .
+```
+
+代理/镜像源只在构建阶段通过 `ARG` 生效，不会写进镜像运行时环境变量。
+
+## 5. 私有部署（宿主机不装 CLI）
+
+前置条件：
+
+- Docker + Docker Compose v2.24+（`env_file.required: false` 需要该版本）；
+- Windows 上请用 Docker 容器跑 `aegra serve`：官方文档说明 Windows 宿主机的
+  ProactorEventLoop 与 psycopg 不兼容，`aegra dev` 可在 Windows 用，生产请用 Docker 或 Linux；
+- 外部 PostgreSQL（Aegra 用它存 threads/checkpoints）；
+- Redis 可选：`REDIS_BROKER_ENABLED=false` 时单实例进程内执行；
+  多副本生产设 `true` 并提供 `REDIS_URL`；
+- LLM 网关可达；**不需要** LangSmith key 或 license key。
+
+```bash
+cd backend/langgraph
+cp .env.example .env
+# 必填：DATABASE_URL、LLM_API_KEY
+docker compose up -d --build
+
+curl http://127.0.0.1:8123/health
+curl http://127.0.0.1:8123/ready
+curl http://127.0.0.1:8123/info
+curl -s -X POST http://127.0.0.1:8123/assistants/search \
   -H 'Content-Type: application/json' -d '{}'
 # 返回 graph_id = "article" 的 assistant
 ```
 
-跑一次带人工审核的图（会在大纲节点停下）：
+关键约定：
+
+- compose 只定义一个 `aegra-api` 服务；PG/Redis 用外部的，DSN 写在 `.env`。
+- `.env` 同时用于 compose 变量替换和容器环境注入，`.env.example` 列出全部变量。
+- 容器内部端口 `2026`，宿主机默认映射 `8123`；镜像 CMD 固定
+  `aegra serve --host 0.0.0.0 --port 2026 --config aegra.json`。
+- Aegra 默认启动时执行 Alembic 迁移；多副本时设 `RUN_MIGRATIONS_ON_STARTUP=false`，
+  发布前单独跑一次 `aegra db upgrade`。
+- 默认 `AUTH_TYPE=noop`（不校验请求方）。正式对外时改为 `custom` 并在 `aegra.json`
+  配 `auth.path`，或前置网关做鉴权。
+- 对外可用 Traefik：把 `aegra-api` 接入已有 `proxy` 外部网络并加路由 labels
+  （写法参考 `backend/docker-compose.yml`）。
+
+常用运维：
 
 ```bash
-THREAD=$(curl -s -X POST http://127.0.0.1:2024/threads \
-  -H 'Content-Type: application/json' -d '{}' | python -c "import sys,json;print(json.load(sys.stdin)['thread_id'])")
-
-curl -s -X POST "http://127.0.0.1:2024/threads/$THREAD/runs/wait" \
-  -H 'Content-Type: application/json' \
-  -d '{"assistant_id":"article","input":{
-        "event_title":"示例事件","event_summary":"示例摘要",
-        "source_contents":["正文素材..."],"source_urls":[],"need_review":true}}'
+docker compose ps
+docker compose logs -f aegra-api
+docker compose restart aegra-api
+docker compose down          # 状态在外部 PG，停止容器不会丢
 ```
 
-响应里出现 `__interrupt__`（`stage: outline`）即 HITL 断点正常；审核通过则恢复：
+## 6. 已知边界
 
-```bash
-curl -s -X POST "http://127.0.0.1:2024/threads/$THREAD/runs/wait" \
-  -H 'Content-Type: application/json' \
-  -d '{"assistant_id":"article","command":{"resume":{"decision":"pass","suggest":""}}}'
-```
+- Aegra 使用自己的 checkpointer/threads，与本项目 FastAPI 侧 `article_generation_task`
+  队列表是**两套独立运行模式**；当前生产业务链路仍由自建 worker 消费任务表。
+- `langgraph dev` 状态落在本地 `.langgraph_api/`；Aegra 持久化到外部 Postgres，两者不互通。
+- 图节点内部同步 LLM 调用仍建议在节点内走线程池；Aegra 不像官方 dev server 那样拦截同步节点，
+  但事件循环被 CPU 密集任务阻塞的老问题仍要靠 `run_blocking()` 解决。
+- Aegra 是第三方项目，升级前先看 release；`requirements.aegra.txt` 锁定 CLI/API 版本。
 
-`need_review: false` 时不中断，一次跑完大纲→母稿→质检→多平台→终稿（多次 LLM 调用，
-耗时通常在分钟级）。Studio UI 里也能直接看到断点、点击恢复，比 curl 更直观。
+## 7. 数据库表结构与运维
 
-## 4. 一键构建镜像
+Aegra 与 LangGraph 会在外部 Postgres 的 `public` schema 下自动创建 **12 张表**：
+控制面 6 张（`thread` / `assistant` / `assistant_versions` / `runs` / `crons` / `alembic_version`），
+LangGraph 持久层 6 张（`checkpoints` / `checkpoint_blobs` / `checkpoint_writes` /
+`checkpoint_migrations` / `store` / `store_migrations`）。
 
-```bash
-cd backend
-./.venv/Scripts/langgraph.exe build -c langgraph/langgraph.json -t article-agent:dev
-```
-
-CLI 会按官方基础镜像（`langchain/langgraph-api:3.14`）生成 Dockerfile、安装 `dependencies`、
-拷贝 `langgraph/langgraph.json` 和代码，最终产出标准 Agent Server 镜像；
-产物可用 `langgraph up --image article-agent:dev` 启动。
-
-提醒：
-
-- 构建出的镜像是官方 **licensed Agent Server**：运行时必须提供
-  `LANGSMITH_API_KEY`（有 LangGraph Cloud 权限的账号）或
-  `LANGGRAPH_CLOUD_LICENSE_KEY`，否则启动即报 `License verification failed`。
-  本地免 key 调试请直接用 `langgraph dev`（内存运行时，无需 license）。
-- 构建上下文里 `.env` 被 `.dockerignore` 排除，**镜像内没有 LLM 密钥**；
-  运行容器时通过环境变量注入 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`。
-- 若 `langgraph build` 卡在拉取基础镜像，可先 `docker pull langchain/langgraph-api:latest` 或
-  使用 `--no-pull` 配合本地已有基础镜像。
-- 安全提示：可在 `langgraph/langgraph.json` 顶层加 `"image_distro": "wolfi"` 改用 Wolfi 基础镜像。
-
-类生产本地验证（可选，需要 Docker + LangSmith API key，生产需要 license）：
-
-```bash
-./.venv/Scripts/langgraph.exe up -c langgraph/langgraph.json --wait --port 8123
-```
-
-## 5. 已知边界
-
-- 官方 Server 使用自己的 checkpointer/threads，与本项目 FastAPI 侧 `article_generation_task`
-  队列表是**两套独立运行模式**；当前生产链路仍由自建 worker 消费任务表。
-- `langgraph dev` 的进程内运行会把状态持久化到本地目录（`.langgraph_api/`），不要把它当生产存储。
-- 图节点内部同步 LLM 调用依赖线程池；`--allow-blocking` 只是开发期开关，正式接入 Agent Server
-  时应评估节点异步化（与 FastAPI 侧的 `run_blocking` 统一池思路一致）。
+字段定义、索引与级联关系、状态流转、常用巡检 SQL、清理与备份策略见
+[`DATABASE_SCHEMA.md`](DATABASE_SCHEMA.md)。重点提醒：删除 `thread` 不会级联清理
+`checkpoint_*` 表；当前锁定的 0.9.25 版本没有自动 TTL 清扫，长期运行需自行归档。

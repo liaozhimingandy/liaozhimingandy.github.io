@@ -121,6 +121,9 @@ class Settings(BaseSettings):
         "", description="门户管理员 Logto sub 白名单（逗号分隔；空=fail-closed）")
     AP_CORS_ORIGINS: str = Field(
         "", description="允许的跨域来源（逗号分隔；空=仅同源）")
+    AP_CORS_ORIGIN_REGEX: str = Field(
+        r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+        description="允许的跨域来源正则（默认放行本机任意端口，本地 dev 直连无需逐个加白名单；置空=关闭正则放行）")
 
     # ------------------------------------------------------------------ article 流水线
     ARTICLE_SCHEDULER_ENABLED: bool = Field(True, description="随服务启动采集/聚合调度")
@@ -230,6 +233,11 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """允许的跨域来源列表（去尾部斜杠）。"""
         return [item.rstrip("/") for item in parse_csv(self.AP_CORS_ORIGINS)]
+
+    @property
+    def cors_origin_regex(self) -> str:
+        """允许的跨域来源正则（去首尾空白）；空串 = 关闭正则放行。"""
+        return self.AP_CORS_ORIGIN_REGEX.strip()
 
     @property
     def allowed_tool_id_set(self) -> set[str]:

@@ -1,0 +1,165 @@
+/**
+ * 导航首页云端同步适配器：后端 tool_configs 公共配置表（零迁移复用既有接口）。
+ *
+ * 端点（对齐 backend /v1/configs/{tool_id}/{key}，CAS 乐观锁）：
+ *   GET  /v1/configs/nav_home/state -> { value, revision, ... }（404 = 云端无数据）
+ *   PUT  /v1/configs/nav_home/state -> body { value, expected_revision, schema_version, updated_by_device }
+ *
+ * 同步策略（本地优先 LWW）：
+ *  - localStorage 始终是主存储，云端是跨设备通道；
+ *  - push 用 expected_revision 做 CAS，409 冲突时取响应里的 actual 重试一次（本地覆盖云端）；
+ *  - pull 仅在「本地无数据」（新设备首次进入）时被调用，云端数据经 normalizeState 收敛后恢复；
+ *  - 未登录 / 网络失败一律静默降级为纯本地模式，绝不阻断页面。
+ *
+ * 身份：复用 Logto 登录态（services/auth/logto.ts）；请求带 X-User-Sub（passthrough 模式）
+ * 与 Bearer token（logto 模式后端校验），与 services/cloud/client.ts 同一约定。
+ */
+import { cloudConfig } from '@/config.ts'
+import { isAuthenticated, currentAccessToken, currentSub } from '@/services/auth/logto.ts'
+import { normalizeState } from './storage.ts'
+import type { NavState } from './types.ts'
+
+// tool_id 必须与 portal_apps.code（NAV_HOME）的小写形式一致（下划线，非连字符）：
+// configs 准入校验按 code 查（get_by_code 会 upper），'nav-home' 会 TOOL_NOT_FOUND。
+export const NAV_TOOL_ID = 'nav_home'
+export const NAV_STATE_KEY = 'state'
+
+export interface NavSyncResult {
+  ok: boolean
+  message: string
+  /** 云端 revision（push 成功 / pull 到数据时填充） */
+  revision?: number
+  /** pull 到的归一化状态 */
+  payload?: NavState
+}
+
+export interface NavCloudAdapter {
+  /** 当前是否具备同步条件（已登录） */
+  available(): Promise<boolean>
+  /** 账号展示信息 */
+  describe(): Promise<string>
+  push(state: NavState): Promise<NavSyncResult>
+  pull(): Promise<NavSyncResult>
+}
+
+interface RecordResponse {
+  value: unknown
+  revision: number
+  updated_at?: string
+  updated_by_device?: string | null
+}
+
+/** 最近一次 push/pull 已知的云端 revision（CAS 期望值）。 */
+let lastRevision = 0
+
+function apiRoot(): string {
+  return cloudConfig().apiBase.replace(/\/+$/, '')
+}
+
+function stateUrl(): string {
+  return `${apiRoot()}/v1/configs/${NAV_TOOL_ID}/${NAV_STATE_KEY}`
+}
+
+async function account(): Promise<{ sub: string; token: string } | null> {
+  try {
+    if (!(await isAuthenticated())) return null
+    const sub = await currentSub()
+    if (!sub) return null
+    // access token 拿不到不阻塞同步：passthrough 后端只认 X-User-Sub；
+    // logto 模式会 401，错误经 push 结果可见，好过静默放弃同步。
+    const token = (await currentAccessToken()) ?? ''
+    return { sub, token }
+  } catch {
+    return null
+  }
+}
+
+async function headers(sub: string, token: string): Promise<Record<string, string>> {
+  const h: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-User-Sub': sub,
+  }
+  if (token) h.Authorization = `Bearer ${token}` // token 拿不到时省略，交由后端鉴权模式裁决
+  return h
+}
+
+/** 解析统一错误体 {error, message, detail:{expected,actual}}。 */
+async function errorOf(resp: Response): Promise<{ code: string; message: string; actual?: number }> {
+  try {
+    const body = (await resp.json()) as {
+      error?: string; message?: string; detail?: { actual?: number }
+    }
+    return {
+      code: body.error ?? 'HTTP_ERROR',
+      message: body.message ?? `请求失败（${resp.status}）`,
+      actual: typeof body.detail?.actual === 'number' ? body.detail.actual : undefined,
+    }
+  } catch {
+    return { code: 'HTTP_ERROR', message: `请求失败（${resp.status}）` }
+  }
+}
+
+export function createNavCloudAdapter(): NavCloudAdapter {
+  return {
+    async available() {
+      return (await account()) !== null
+    },
+    async describe() {
+      const a = await account()
+      return a ? `已登录（${a.sub.slice(0, 8)}…）· 云端同步已开启` : '未登录 · 仅本地存储'
+    },
+    async push(state: NavState): Promise<NavSyncResult> {
+      const a = await account()
+      if (!a) return { ok: false, message: '未登录，数据仅保存在本机' }
+      const body = {
+        value: state,
+        expected_revision: lastRevision,
+        schema_version: Number(state.version) || 1,
+        updated_by_device: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 128) : null,
+      }
+      let resp = await fetch(stateUrl(), {
+        method: 'PUT',
+        headers: await headers(a.sub, a.token),
+        body: JSON.stringify(body),
+      })
+      // 乐观锁冲突：云端版本更新 → 取 actual 重试一次（本地优先，覆盖云端）
+      if (resp.status === 409) {
+        const err = await errorOf(resp)
+        if (typeof err.actual === 'number' && err.actual > 0) {
+          lastRevision = err.actual
+          resp = await fetch(stateUrl(), {
+            method: 'PUT',
+            headers: await headers(a.sub, a.token),
+            body: JSON.stringify({ ...body, expected_revision: err.actual }),
+          })
+        }
+      }
+      if (!resp.ok) {
+        const err = await errorOf(resp)
+        return { ok: false, message: err.message }
+      }
+      const rec = (await resp.json()) as RecordResponse
+      lastRevision = rec.revision
+      return { ok: true, message: '已同步到云端', revision: rec.revision }
+    },
+    async pull(): Promise<NavSyncResult> {
+      const a = await account()
+      if (!a) return { ok: false, message: '未登录，数据仅保存在本机' }
+      const resp = await fetch(stateUrl(), {
+        method: 'GET',
+        headers: await headers(a.sub, a.token),
+      })
+      if (resp.status === 404) return { ok: true, message: '云端暂无数据' }
+      if (!resp.ok) {
+        const err = await errorOf(resp)
+        return { ok: false, message: err.message }
+      }
+      const rec = (await resp.json()) as RecordResponse
+      lastRevision = rec.revision
+      // 云端数据同样走 normalizeState 收敛：脏字段降级，绝不白屏
+      return { ok: true, message: '已从云端恢复', revision: rec.revision, payload: normalizeState(rec.value) }
+    },
+  }
+}
+
+export const navCloud = createNavCloudAdapter()

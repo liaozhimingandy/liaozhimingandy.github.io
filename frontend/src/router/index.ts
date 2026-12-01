@@ -16,12 +16,12 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
  * 所有路由 path 以 / 结尾；beforeEach 把无尾斜杠的访问统一重定向，保持 URL 形态一致。
  */
 const routes: RouteRecordRaw[] = [
-  // ---- 站点首页 = 官网首页（右上角产品九宫格弹窗进入门户能力） ----
+  // ---- 站点首页 = 自定义卡片导航页（WeTab 风格；原官网静态首页已退役不再使用） ----
   {
     path: '/',
     name: 'home',
-    component: () => import('@/website/views/HomePage.vue'),
-    meta: { title: '欢迎使用', website: true },
+    component: () => import('@/navigation/views/NavHomeView.vue'),
+    meta: { title: '我的导航' },
   },
   // 官网旧路径 /home/ 与旧命名路由 'index' 都归一到 /
   {
@@ -43,6 +43,12 @@ const routes: RouteRecordRaw[] = [
     name: 'apps',
     component: () => import('@/views/AppsCenterView.vue'),
     meta: { title: '应用中心' },
+  },
+  // 自定义卡片导航首页（站点首页本体）：旧 /nav/ 路径保留重定向，历史链接零迁移
+  {
+    path: '/nav/',
+    name: 'nav-home',
+    redirect: '/',
   },
   {
     path: '/apps/:code/',

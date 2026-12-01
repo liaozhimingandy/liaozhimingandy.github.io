@@ -1,0 +1,6 @@
+{
+  "dependencies": ["../src"],
+  "graphs": {
+    "article": "./article_graph.py:server_graph"
+  }
+}

@@ -1,0 +1,53 @@
+/**
+ * 桌面网格常量（WeTab 同款 CSS Grid 密集自动流实现）。
+ *
+ * 实现对齐 wetab.link 逆向结论：
+ *  - 画布容器 = display:grid + grid-auto-flow:row dense + 固定行高 + 响应式列数；
+ *  - 卡片没有 x/y 坐标，cards 数组顺序即展示顺序，w/h 是 col/row span 档位；
+ *  - 拖拽 = HTML5 drag + 数组重排 + Vue TransitionGroup FLIP 动画；
+ *  - 浏览器负责密集装箱：任何空隙都会被后续卡片自动填补，永远整齐无需手动收纳。
+ *  - 列数与间距可在设置弹窗调节：deskColumns=0 时跟随窗口宽度自动分档。
+ */
+
+/** 行高基准（px），对标 WeTab auto-rows 80px 的节奏。 */
+export const DESK_ROW_HEIGHT = 80
+/** 默认格子间距（px）——对齐 TabPlus 桌面 gap-x-4（1rem=16px）的呼吸感；可在设置里调。 */
+export const DESK_GAP = 16
+/** 格距可调范围（px）。 */
+export const DESK_GAP_MIN = 6
+export const DESK_GAP_MAX = 24
+/** 单列最小宽度（px），用于自动模式下按容器宽度推算列数（TabPlus --iconWidth=70 + gap 16 ≈ 96）。 */
+export const DESK_MIN_CELL = 100
+/** 单列最大宽度（px）：画布按列数锁定内容宽度居中，宽屏两侧自然留白（TabPlus 固定列宽思路）。 */
+export const DESK_CELL_MAX = 112
+/** 列数上下限（固定列数模式的可选范围）。 */
+export const DESK_MIN_COLS = 4
+export const DESK_MAX_COLS = 14
+/** 列数哨兵值：0 表示「自动」——跟随窗口宽度按 DESK_MIN_CELL 分档。 */
+export const DESK_AUTO_COLS = 0
+
+/** 固定列数合法性收敛：0（自动）原样保留，其余钳制到 4~14。 */
+export function normalizeColumns(value: number): number {
+  if (!Number.isFinite(value) || Math.round(value) === DESK_AUTO_COLS) return DESK_AUTO_COLS
+  return Math.min(DESK_MAX_COLS, Math.max(DESK_MIN_COLS, Math.round(value)))
+}
+
+/** 格距合法性收敛：钳制到 6~24。 */
+export function normalizeGap(value: number): number {
+  if (!Number.isFinite(value)) return DESK_GAP
+  return Math.min(DESK_GAP_MAX, Math.max(DESK_GAP_MIN, Math.round(value)))
+}
+
+/** 按容器宽度推算桌面列数（WeTab 的 grid-cols-t4~t16 分档思路），自动模式专用。 */
+export function colsForWidth(width: number): number {
+  if (width <= 0) return DESK_MAX_COLS
+  return Math.min(DESK_MAX_COLS, Math.max(DESK_MIN_COLS, Math.floor(width / DESK_MIN_CELL)))
+}
+
+/** span 边界钳制：w 不得超过列数，h 至少 1、最多 6 行。 */
+export function clampSpan(w: number, h: number, cols = DESK_MAX_COLS): { w: number; h: number } {
+  return {
+    w: Math.min(Math.max(Math.round(w || 1), 1), Math.max(1, cols)),
+    h: Math.min(Math.max(Math.round(h || 1), 1), 6),
+  }
+}

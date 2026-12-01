@@ -1,0 +1,226 @@
+<script setup lang="ts">
+/**
+ * 卡片通用壳：浏览态可点击跳转 / 编辑态显示操作条、拖拽把手与缩放手柄。
+ * 小组件内容由 widget 子组件渲染，卡片壳只负责交互与外观。
+ */
+import { computed, type Component } from 'vue'
+import { EditIcon, DeleteIcon } from 'tdesign-icons-vue-next'
+import ClockWidget from './widgets/ClockWidget.vue'
+import WeatherWidget from './widgets/WeatherWidget.vue'
+import HotSearchWidget from './widgets/HotSearchWidget.vue'
+import NoteWidget from './widgets/NoteWidget.vue'
+import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
+import FolderWidget from './widgets/FolderWidget.vue'
+import TodoWidget from './widgets/TodoWidget.vue'
+import AIWidget from './widgets/AIWidget.vue'
+import QuoteWidget from './widgets/QuoteWidget.vue'
+import { hostnameOf } from '../metadata.ts'
+import { useFaviconFallback } from '../faviconRuntime.ts'
+import type { CardData, LinkCardData, NavCard as NavCardType, WidgetKind } from '../types.ts'
+
+const props = defineProps<{
+  card: NavCardType
+  editing: boolean
+  selected: boolean
+  cardOpacity: number
+  cardRadius: number
+}>()
+
+const emit = defineEmits<{
+  (e: 'pointerdown-resize', event: PointerEvent): void
+  (e: 'select'): void
+  (e: 'edit'): void
+  (e: 'remove'): void
+  (e: 'open'): void
+  (e: 'update-data', data: CardData): void
+  (e: 'contextmenu', event: MouseEvent): void
+}>()
+
+const widgetMap: Record<WidgetKind, Component> = {
+  clock: ClockWidget,
+  weather: WeatherWidget,
+  hotsearch: HotSearchWidget,
+  note: NoteWidget,
+  anniversary: AnniversaryWidget,
+  folder: FolderWidget,
+  todo: TodoWidget,
+  ai: AIWidget,
+  quote: QuoteWidget,
+}
+const widgetComponent = computed(() =>
+  props.card.widget ? widgetMap[props.card.widget] : null,
+)
+
+const link = computed(() => (props.card.data ?? {}) as LinkCardData)
+/**
+ * favicon 三态视图（直连 → iowen → 镜像 → Google 顺序在 faviconChain 内）：
+ * loading 骨架图 / ok 图片 / text 文字图标；onerror 与 4s 看门狗超时切下一候选，
+ * 失败候选 24h 内不再尝试，全失败回退文字（textIcon 或首字母），任何阶段不出现破图 X。
+ */
+const favicon = useFaviconFallback()
+function faviconView(): { src: string; phase: 'loading' | 'ok' | 'text' } {
+  return favicon.view(link.value.url || '', link.value.favicon)
+}
+const initial = computed(() => (props.card.title || hostnameOf(link.value.url || '')).trim().charAt(0).toUpperCase() || 'L')
+/** 小尺寸链接卡片按 WeTab 风格渲染为桌面 App 图标格。 */
+const appIcon = computed(() =>
+  props.card.kind === 'link' && props.card.w <= 1 && props.card.h <= 1,
+)
+
+function open(): void {
+  if (props.editing) return
+  emit('open')
+}
+</script>
+
+<template>
+  <div
+    class="nav-card"
+    :class="{
+      'nav-card--editing': editing,
+      'nav-card--selected': selected && editing,
+      'nav-card--link': card.kind === 'link',
+      'nav-card--app': appIcon,
+    }"
+    :style="{ '--card-opacity': cardOpacity, '--card-radius': `${cardRadius}px`, width: '100%', height: '100%' }"
+    @contextmenu.stop="emit('contextmenu', $event)"
+    @click="open"
+    @dblclick.stop="editing && emit('edit')"
+  >
+    <!-- 网址链接卡片 -->
+    <template v-if="card.kind === 'link'">
+      <div class="link-inner" :class="{ 'link-inner--app': appIcon }">
+        <div class="link-icon" :style="link.iconBg ? { background: link.iconBg } : undefined">
+          <template v-if="link.url">
+            <!-- 加载中：图片先行加载（视觉隐藏，避免破图 X），骨架图占位 -->
+            <img
+              v-if="faviconView().phase !== 'text'"
+              :src="faviconView().src"
+              :alt="card.title"
+              loading="lazy"
+              :class="{ 'link-icon__img--hidden': faviconView().phase === 'loading' }"
+              @load="favicon.onLoad(link.url)"
+              @error="favicon.onError(link.url)"
+            />
+            <span v-if="faviconView().phase === 'loading'" class="link-icon__skeleton" />
+            <!-- 候选全部失败：文字图标 -->
+            <span v-if="faviconView().phase === 'text'" class="link-icon__text">{{ link.textIcon || initial }}</span>
+          </template>
+          <!-- 手动添加的文字图标：无 url 时直接显示 -->
+          <span v-else class="link-icon__text">{{ link.textIcon || initial }}</span>
+        </div>
+        <div class="link-text">
+          <div class="link-title">{{ card.title || link.siteTitle || hostnameOf(link.url) }}</div>
+          <div v-if="!appIcon" class="link-url">{{ hostnameOf(link.url) }}</div>
+        </div>
+      </div>
+    </template>
+
+    <!-- 功能小组件卡片 -->
+    <template v-else-if="widgetComponent">
+      <component :is="widgetComponent" :card="card" :editing="editing" @update-data="emit('update-data', $event)" />
+    </template>
+
+    <!-- 编辑态：操作条 + 拖拽把手 + 缩放手柄 -->
+    <template v-if="editing">
+      <div class="card-tools" @pointerdown.stop @click.stop>
+        <button class="card-tool" title="编辑内容" @click="emit('edit')"><EditIcon size="14px" /></button>
+        <button class="card-tool card-tool--danger" title="删除卡片" @click="emit('remove')"><DeleteIcon size="14px" /></button>
+      </div>
+      <div class="card-resize-handle" title="拖动调整大小" @pointerdown.stop="emit('pointerdown-resize', $event)" />
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.nav-card {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: var(--card-radius);
+  padding: 14px;
+  background: var(--nav-card-bg);
+  /* 不给卡片描边：靠毛玻璃背景 + 投影区分层级（用户要求去掉格子外层线框） */
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  color: var(--nav-text);
+  opacity: var(--card-opacity);
+  transition: box-shadow 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+  overflow: hidden;
+}
+.nav-card--link { cursor: pointer; }
+.nav-card--link:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+/* 小尺寸网址卡片（1x1）：WeTab 同款毛玻璃图标格，密度优先 ——
+   margin（格距）由 Gridstack 统一 6px，这里 padding 只给 4px，两者不同时放大 */
+.nav-card--app {
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+}
+.nav-card--app:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15, 23, 42, 0.2); }
+.nav-card--app .card-tools { background: rgba(255, 255, 255, 0.9); }
+.nav-card--editing { cursor: grab; }
+.nav-card--selected { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
+
+.link-inner { display: flex; align-items: center; gap: 11px; height: 100%; }
+/* 1x1 图标格：图标 44px / 圆角 12px，图标与文字垂直间距 3px，文字 12px 单行省略 */
+.link-inner--app { flex-direction: column; justify-content: center; gap: 3px; }
+.link-icon {
+  width: 42px; height: 42px; flex: none;
+  /* 图标圆角/背景色/字体颜色可在设置里自定义（对齐 TabPlus「图标和字体」） */
+  border-radius: var(--icon-radius, 12px);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--icon-bg-color, var(--nav-icon-bg));
+  color: var(--icon-font-color, var(--td-brand-color));
+  font-weight: 700; font-size: 18px; overflow: hidden;
+}
+/* 1x1 应用图标：大小可在设置里调（--app-icon-size，默认 48px） */
+.link-inner--app .link-icon {
+  width: var(--app-icon-size, 48px); height: var(--app-icon-size, 48px);
+  border-radius: var(--icon-radius, calc(var(--app-icon-size, 48px) * 0.27));
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
+}
+.link-icon img { width: 100%; height: 100%; object-fit: contain; }
+/* 加载中视觉隐藏图片（布局仍在，避免破图 X 出现） */
+.link-icon__img--hidden { opacity: 0; }
+/* 加载中骨架图：毛玻璃底上呼吸微光 */
+.link-icon__skeleton {
+  width: 100%; height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(100deg, rgba(148, 163, 184, 0.18) 30%, rgba(148, 163, 184, 0.38) 50%, rgba(148, 163, 184, 0.18) 70%);
+  background-size: 200% 100%;
+  animation: icon-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes icon-shimmer {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+.link-inner--app .link-icon img { object-fit: cover; }
+/* 文字图标（手动添加「文字图标」字段） */
+.link-icon__text { font-size: 15px; font-weight: 700; color: inherit; line-height: 1; }
+.link-text { min-width: 0; flex: 1; }
+.link-inner--app .link-text { width: 100%; flex: none; text-align: center; }
+.link-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-inner--app .link-title {
+  font-size: 12px; line-height: 1.25; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.link-url { font-size: 10.5px; color: var(--nav-text-2); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.card-tools { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+.nav-card:hover .card-tools, .nav-card--selected .card-tools { opacity: 1; }
+.card-tool {
+  border: 0; background: var(--nav-tool-bg); color: var(--nav-text);
+  border-radius: 6px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.card-tool--danger:hover { color: #e34d59; }
+.nav-card--editing .card-resize-handle {
+  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--td-brand-color) 50%);
+  border-bottom-right-radius: var(--card-radius); opacity: 0.75;
+}
+</style>

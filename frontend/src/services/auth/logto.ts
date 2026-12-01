@@ -22,6 +22,14 @@ let lastAuthState: AuthState | null = null
 
 /** 静默登录探测的会话标记：登录入口发起 prompt=none 时置位，回调落地后消费。 */
 const SILENT_PROBE_KEY = 'ap-logto-silent-probe'
+/**
+ * 自动登录探测标记：导航页启动时静默续登置位。与 SILENT_PROBE_KEY 的区别在于
+ * error 回调（Logto 无会话）时的行为——登录按钮的静默探测会回退到交互登录页，
+ * 自动登录则直接保持未登录态静默收场，绝不把访客强制带去登录页。
+ */
+const AUTO_PROBE_KEY = 'ap-logto-auto-probe'
+/** 本会话已做过一次自动登录探测的哨兵：防止「探测失败 → 再启动再探测」的重定向循环。 */
+const AUTO_SIGNIN_DONE_KEY = 'ap-logto-auto-signin-done'
 
 function markSilentProbe(): void {
   try { sessionStorage.setItem(SILENT_PROBE_KEY, '1') } catch { /* 隐私模式忽略 */ }
@@ -31,6 +39,19 @@ function consumeSilentProbe(): boolean {
   try {
     const v = sessionStorage.getItem(SILENT_PROBE_KEY) === '1'
     sessionStorage.removeItem(SILENT_PROBE_KEY)
+    return v
+  } catch {
+    return false
+  }
+}
+
+function markAutoProbe(): void {
+  try { sessionStorage.setItem(AUTO_PROBE_KEY, '1') } catch { /* 隐私模式忽略 */ }
+}
+function consumeAutoProbe(): boolean {
+  try {
+    const v = sessionStorage.getItem(AUTO_PROBE_KEY) === '1'
+    sessionStorage.removeItem(AUTO_PROBE_KEY)
     return v
   } catch {
     return false
@@ -111,14 +132,19 @@ export async function initAuth(): Promise<AuthState> {
   // 一次性消费静默探测标记：无论本次是成功、失败还是普通访问都清掉，
   // 避免残留标记把后续「交互登录取消」误判为静默失败（防循环的关键）。
   const wasSilentProbe = consumeSilentProbe()
+  const wasAutoProbe = consumeAutoProbe()
 
-  // 静默探测失败：error 回调 + 本次来自静默探测 → 清理参数后回退到交互登录。
-  if (isErrorCallback && wasSilentProbe) {
+  // 静默探测失败：error 回调 + 本次来自静默/自动探测 → 清理参数。
+  //  - 登录按钮的静默探测：回退到交互登录页（用户主动点了登录，期望看到登录 UI）；
+  //  - 启动自动登录：只保持未登录态，绝不出跳转（访客不该被强制带去登录页）。
+  if (isErrorCallback && (wasSilentProbe || wasAutoProbe)) {
     stripCallbackParams()
     lastAuthState = { configured: true, authenticated: false, sub: null }
-    try {
-      await c.signIn({ redirectUri: cfg().redirectUri }) // 交互登录，会跳转离开页面
-    } catch { /* 跳转失败则维持未登录态，不阻断挂载 */ }
+    if (wasSilentProbe) {
+      try {
+        await c.signIn({ redirectUri: cfg().redirectUri }) // 交互登录，会跳转离开页面
+      } catch { /* 跳转失败则维持未登录态，不阻断挂载 */ }
+    }
     return lastAuthState
   }
 
@@ -131,6 +157,10 @@ export async function initAuth(): Promise<AuthState> {
     const authed = await c.isAuthenticated()
     const sub = authed ? (await c.getIdTokenClaims()).sub : null
     lastAuthState = { configured: true, authenticated: authed, sub: sub ?? null }
+    // 已登录（含刚消费完回调）：放行下一次会话的自动登录探测（token 过期后还能续）
+    if (authed) {
+      try { sessionStorage.removeItem(AUTO_SIGNIN_DONE_KEY) } catch { /* 隐私模式忽略 */ }
+    }
     return lastAuthState
   } catch {
     lastAuthState = { configured: true, authenticated: false, sub: null }
@@ -175,6 +205,38 @@ export async function signIn(silent = true): Promise<void> {
     // 静默探测跳转失败：清掉标记，避免残留标记影响下次登录
     if (silent) consumeSilentProbe()
     throw e
+  }
+}
+
+/**
+ * 启动自动登录（导航页挂载时调用）：Logto 统一会话仍有效则免密续登。
+ *  - 已登录 / 未配置 / 正在处理回调：什么都不做；
+ *  - 本会话已探测过一次：不再探测（AUTO_SIGNIN_DONE_KEY 防重定向循环）；
+ *  - 探测用 prompt=none 且标记为 AUTO——Logto 无会话时 error 回调落地，
+ *    initAuth 据此只保持未登录态，不会把访客带去交互登录页。
+ * 返回 true 表示已发起跳转探测（页面将短暂离开再回来）。
+ */
+export async function autoSignIn(): Promise<boolean> {
+  if (!cfg().enabled) return false
+  if (hasCallbackParams()) return false
+  try {
+    if (await isAuthenticated()) return false
+  } catch {
+    return false
+  }
+  try {
+    if (sessionStorage.getItem(AUTO_SIGNIN_DONE_KEY)) return false
+    sessionStorage.setItem(AUTO_SIGNIN_DONE_KEY, '1')
+  } catch {
+    return false
+  }
+  markAutoProbe()
+  try {
+    await getClient()?.signIn({ redirectUri: cfg().redirectUri, prompt: 'none' })
+    return true
+  } catch {
+    consumeAutoProbe()
+    return false
   }
 }
 

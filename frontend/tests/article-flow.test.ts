@@ -24,13 +24,13 @@ const preview = read('src/views/ArticlePreview.vue')
 const routes = read('src/router/index.ts')
 const api = read('src/services/portal/articleApi.ts')
 const pkg = read('package.json')
-const config = readRepo('backend/app/core/config.py')
-const nodesSrc = readRepo('backend/app/article/graph/nodes.py')
-const runtimeSrc = readRepo('backend/app/article/graph/runtime.py')
-const saverSrc = readRepo('backend/app/article/graph/saver.py')
-const routerSrc = readRepo('backend/app/article/router.py')
-const modelsSrc = readRepo('backend/app/article/models.py')
-const serviceSrc = readRepo('backend/app/article/service.py')
+const config = readRepo('backend/src/app/core/config.py')
+const nodesSrc = readRepo('backend/src/app/article/graph/nodes.py')
+const runtimeSrc = readRepo('backend/src/app/article/graph/runtime.py')
+const saverSrc = readRepo('backend/src/app/article/graph/saver.py')
+const routerSrc = readRepo('backend/src/app/article/router.py')
+const modelsSrc = readRepo('backend/src/app/article/models.py')
+const serviceSrc = readRepo('backend/src/app/article/service.py')
 
 test('工作台页面真实接线预览组件（传 props 并监听平台切换）', () => {
   assert.match(studio, /<ArticlePreview\b/, '工作台未使用 ArticlePreview 组件')
@@ -270,7 +270,7 @@ test('markdown-it 声明为前端直接依赖（非幽灵依赖）', () => {
 })
 
 test('文章配图链路：素材有图才配图（封面 + 正文插图 + 跨源地址重写）', () => {
-  const illustrateSrc = readRepo('backend/app/article/illustrate.py')
+  const illustrateSrc = readRepo('backend/src/app/article/illustrate.py')
   // 后端：封面选择 + 正文/文章类平台版本插图 + cover_image 落库
   assert.match(illustrateSrc, /def illustrate_state/, '缺少配图后处理入口')
   assert.match(illustrateSrc, /def pick_cover/, '缺少封面选择')

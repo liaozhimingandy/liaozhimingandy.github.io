@@ -49,7 +49,7 @@ def run_db(fn: Callable[..., Any], *args: Any) -> Any:
     async def _inner():
         async with database.session_scope() as session:
             return await fn(session, *args)
-    return asyncio.run(_inner)
+    return asyncio.run(_inner())
 
 
 def seed_portal_fixtures() -> dict[str, str]:

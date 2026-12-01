@@ -126,6 +126,17 @@ class TestCorsOrigins(unittest.TestCase):
         s = make_settings(AP_CORS_ORIGINS="")
         self.assertEqual(s.cors_origin_list, [])
 
+    def test_origin_regex_defaults_to_localhost_any_port(self) -> None:
+        """默认放行本机任意端口：dev server（如 5174）直连正式后端无需逐个加白名单。"""
+        s = make_settings()
+        self.assertEqual(s.cors_origin_regex, r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
+
+    def test_origin_regex_can_be_overridden_or_disabled(self) -> None:
+        s = make_settings(AP_CORS_ORIGIN_REGEX=r"^https://dev\.example\.com$")
+        self.assertEqual(s.cors_origin_regex, r"^https://dev\.example\.com$")
+        s2 = make_settings(AP_CORS_ORIGIN_REGEX="  ")
+        self.assertEqual(s2.cors_origin_regex, "", "置空 = 关闭正则放行")
+
     def test_admin_subs_and_tool_ids_parse(self) -> None:
         s = make_settings(PORTAL_ADMIN_SUBS=" a , b ,", AP_TOOL_IDS="safekeep,notes")
         self.assertEqual(s.portal_admin_sub_set, {"a", "b"})

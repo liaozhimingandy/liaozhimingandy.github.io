@@ -90,11 +90,15 @@ app = FastAPI(
 
 # 跨域：前端部署在 GitHub Pages（https://<user>.github.io），后端在云主机独立域名，
 # 属跨源调用，须把 Pages 源加入白名单（AP_CORS_ORIGINS）。默认空 = 仅同源。
+# 另有 AP_CORS_ORIGIN_REGEX（默认放行 localhost/127.0.0.1 任意端口）：本地 dev server
+# 直连正式后端时无需逐个端口加白名单（此前 dev 端口 5174 不在白名单，预检 400，
+# 前端静默降级导致「已登录但云同步永远不生效」）。置空关闭正则放行。
 # 注意：CORS 是浏览器侧约束，不替代鉴权；passthrough 阶段身份安全由 auth 模式负责。
 # allow_credentials=False：本方案用自定义头 X-User-Sub / Authorization 传身份，不依赖 Cookie。
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.cors_origins(),
+    allow_origin_regex=config.cors_origin_regex() or None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-User-Sub", "If-Match"],

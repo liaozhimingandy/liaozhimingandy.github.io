@@ -27,6 +27,7 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..core.config import get_settings
@@ -43,9 +44,9 @@ from ..schemas import (
     ToolListResponse,
     ToolRecordResponse,
 )
-from .models import ConflictError, NotFoundError, PortalError
+from .models import ConflictError, NotFoundError, PortalError, ToolConfig
 from .router import _api_error, get_auth_provider, get_portal_service, require_principal
-from .service import ConfigService, PortalService, QuotaExceededError
+from .service import ConfigService, PortalService, QuotaExceededError, apply_user_scope
 
 router = APIRouter()
 
@@ -295,3 +296,35 @@ async def delete_config(
     except PortalError as exc:
         raise _api_error(exc.status_code, exc.code, str(exc)) from None
     return _to_response(rec)
+
+
+# --------------------------------------------------------------------------- #
+# 公开只读端点：导航组件市场在线标签库（无鉴权，只读，不暴露用户数据）
+# --------------------------------------------------------------------------- #
+
+@router.get("/v1/nav-home/link-store", tags=["configs"])
+async def nav_link_store(
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """组件市场在线标签库（tool_configs: nav_home/link-store，user_sub='system' 种子行）。
+
+    设计：市场标签是所有用户共享的公共数据，不走 per-user 鉴权读取；
+    这里只读最新未删除的种子行，仅暴露 value（标签数组）与 updated_at，
+    绝不返回 user_sub 等其他字段。404 = 尚未播种（请执行 sql/013）。
+    RLS：tool_configs 有行级安全，公开读取也必须先声明 system 作用域，否则看不到种子行。
+    """
+    await apply_user_scope(session, "system")
+    stmt = (
+        select(ToolConfig)
+        .where(
+            ToolConfig.tool_id == "nav_home",
+            ToolConfig.key == "link-store",
+            ToolConfig.deleted_at.is_(None),  # type: ignore[union-attr]
+        )
+        .order_by(ToolConfig.updated_at.desc())  # type: ignore[union-attr]
+        .limit(1)
+    )
+    rec = (await session.exec(stmt)).first()  # type: ignore[union-attr]
+    if rec is None:
+        raise _api_error(404, "NOT_FOUND", "标签库尚未播种（执行 sql/013_nav_home_link_store.sql）")
+    return {"value": rec.value, "updated_at": rec.updated_at}

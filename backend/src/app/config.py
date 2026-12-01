@@ -90,6 +90,11 @@ def cors_origins() -> list[str]:
     return get_settings().cors_origin_list
 
 
+def cors_origin_regex() -> str:
+    """允许的跨域来源正则（默认放行 localhost/127.0.0.1 任意端口；空串=关闭）。"""
+    return get_settings().cors_origin_regex
+
+
 # --------------------------------------------------------------------------- #
 # 鉴权配置
 # --------------------------------------------------------------------------- #

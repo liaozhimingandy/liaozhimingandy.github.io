@@ -95,6 +95,15 @@ DEFAULT_APPS: tuple[tuple[PortalApp, tuple[str, ...]], ...] = (
     ),
     (
         _app(
+            "NAV_HOME", "Also 导航", "浏览器导航主页",
+            "自定义卡片导航首页：分类画布、小组件、文件夹收纳与多端同步。",
+            app_type="tool", launch_url="/nav/", status="published",
+            published=True, sort_order=15,
+        ),
+        ("productivity", "other"),
+    ),
+    (
+        _app(
             "ALSO_TOOLS", "Also Tools", "实用小工具集合",
             "浏览器内运行的零知识小工具，数据留在你的设备。",
             sort_order=20,

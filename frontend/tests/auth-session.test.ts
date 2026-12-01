@@ -75,7 +75,9 @@ test('initAuth：识别 error + 静默标记后回退交互登录，且只回退
   )
   assert.match(body, /isCallbackError\(/, '必须检测 error 回调')
   assert.match(body, /consumeSilentProbe\(\)/, '必须一次性消费静默标记')
-  assert.match(body, /isErrorCallback && wasSilentProbe/, '仅静默探测失败的 error 才回退')
+  // 自动登录探测（AUTO 标记）失败时只保持未登录态，绝不回退交互登录页
+  assert.match(body, /isErrorCallback && \(wasSilentProbe \|\| wasAutoProbe\)/, 'error 回调识别两类探测标记')
+  assert.match(body, /if \(wasSilentProbe\) \{/, '仅登录按钮的静默探测回退交互登录')
   assert.match(body, /c\.signIn\(\{ redirectUri: cfg\(\)\.redirectUri \}\)/, '回退走交互登录（无 prompt=none）')
 })
 

@@ -305,7 +305,58 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIn("server_graph", cfg["graphs"]["article"])
         self.assertNotIn("get_graph", cfg["graphs"]["article"])
         # 文档随配置同目录，避免两处维护
-        self.assertTrue((BACKEND_DIR / "langgraph" / "README.md").is_file())
+        langgraph_dir = BACKEND_DIR / "langgraph"
+        self.assertTrue((langgraph_dir / "README.md").is_file())
+        # Aegra 私有部署：配置、图入口、镜像、最小依赖、编排文件
+        for name in (
+            "aegra.json",
+            "article_graph.py",
+            "Dockerfile.aegra",
+            "requirements.aegra.txt",
+            "docker-compose.yml",
+            ".env.example",
+            "DATABASE_SCHEMA.md",
+        ):
+            self.assertTrue((langgraph_dir / name).is_file(), f"缺少 langgraph/{name}")
+        for legacy in ("Dockerfile.langhost", "requirements.langhost.txt"):
+            self.assertFalse((langgraph_dir / legacy).exists(), f"残留旧文件 {legacy}")
+
+        # Aegra 只接受文件路径；薄入口必须复用 server_graph，不能指向 get_graph。
+        aegra_cfg = json.loads((langgraph_dir / "aegra.json").read_text(encoding="utf-8"))
+        self.assertEqual(aegra_cfg["dependencies"], ["../src"])
+        self.assertIn("article_graph.py:server_graph", aegra_cfg["graphs"]["article"])
+        entry = (langgraph_dir / "article_graph.py").read_text(encoding="utf-8")
+        self.assertIn("from app.article.graph.builder import server_graph", entry)
+        self.assertNotIn("get_graph", entry)
+
+        # 镜像依赖必须与 FastAPI 侧隔离：CLI 与 API 同版本锁定。
+        req_lines = [
+            line.strip()
+            for line in (langgraph_dir / "requirements.aegra.txt")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertIn("aegra-cli==0.9.9", req_lines)
+        self.assertIn("aegra-api==0.9.25", req_lines)
+        self.assertTrue(
+            all(not line.lower().startswith("fastapi") for line in req_lines),
+            "Aegra 镜像不得安装 fastapi",
+        )
+
+        # Dockerfile 用 Aegra 官方 serve 命令，不需要 --allow-blocking。
+        dockerfile = (langgraph_dir / "Dockerfile.aegra").read_text(encoding="utf-8")
+        self.assertIn("aegra", dockerfile)
+        self.assertIn("serve", dockerfile)
+        self.assertNotIn("--allow-blocking", dockerfile)
+
+        # compose 只跑 api，且不再要求许可证 key。
+        compose = (langgraph_dir / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertNotIn("langgraph-postgres:", compose)
+        self.assertNotIn("langgraph-redis:", compose)
+        self.assertNotIn("LANGGRAPH_CLOUD_LICENSE_KEY", compose)
+        self.assertIn("aegra-api", compose)
+        self.assertNotIn("langhost", compose)
 
     def test_dockerignore_excludes_runtime_artifacts(self) -> None:
         """采集图片/日志/dev 状态不得进入镜像（曾使镜像凭空多 543MB）。"""

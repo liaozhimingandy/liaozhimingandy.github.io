@@ -87,7 +87,7 @@ test('后端 CORS 白名单填前端 origin，不是后端域名', () => {
 
 test('后端镜像名固定为 fastapi-ap', () => {
   const wf = read('.github/workflows/build-images.yml')
-  assert.match(wf, /^\s*IMAGE_NAME: fastapi-ap$/m)
+  assert.match(wf, /^\s*IMAGE_NAME: fastapi-ap(\s+#.*)?$/m)
   assert.doesNotMatch(wf, /fastapi-tools|tools-backend/)
   for (const f of ['backend/.env.example']) {
     assert.match(read(f), /fastapi-ap/, `${f} 未同步新镜像名`)

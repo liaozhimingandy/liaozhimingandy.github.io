@@ -1,0 +1,822 @@
+<script setup lang="ts">
+/**
+ * WeTab 骨架【区域5：设置弹窗】——对齐 TabPlus 截图：mac 窗口（红绿灯控制）
+ * + 左侧菜单（游客头像 + 六项）+ 右侧内容区：
+ *  常规设置 / 主题标签 / 壁纸设置 / 时间日期 / 关于我们。
+ * 时间日期页：预览卡 + 显示时间/日期字体颜色/加粗 + 内容展示（年月/秒/24小时制/周/农历）。
+ * 最小化由父级（NavHomeView）接管：emit('minimize') 后收起并显示还原胶囊。
+ */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  AddIcon, DeleteIcon, DownloadIcon, ImageIcon, InfoCircleIcon,
+  PaletteIcon, TimeIcon, ToolsIcon, UploadIcon,
+} from 'tdesign-icons-vue-next'
+import MacTrafficLights from './MacTrafficLights.vue'
+import PageClock from './PageClock.vue'
+import { BUILTIN_WALLPAPERS } from '../defaults.ts'
+import { fetchBingWallpaper } from '../bing.ts'
+import { SEARCH_ENGINES } from '../search.ts'
+import { hostnameOf, primaryFavicon } from '../metadata.ts'
+import type { DockLink, NavSettings, SearchEngineId } from '../types.ts'
+
+export type SettingsTab = 'general' | 'theme' | 'wallpaper' | 'datetime' | 'about'
+
+const props = defineProps<{
+  visible: boolean
+  settings: NavSettings
+  cloudStatus: string
+  /** 登录者展示名（昵称/邮箱）；空 = 未登录，左上用户区显示「游客」。 */
+  accountName?: string
+  initialTab?: SettingsTab
+}>()
+
+const emit = defineEmits<{
+  (e: 'update:visible', value: boolean): void
+  (e: 'update-settings', patch: Partial<NavSettings>): void
+  (e: 'export'): void
+  (e: 'import', text: string): void
+  (e: 'reset', mode?: 'default' | 'empty'): void
+  (e: 'minimize'): void
+  (e: 'account'): void
+  (e: 'signout'): void
+}>()
+
+/** 是否已登录（依据父级同步的 cloudStatus 文案）。 */
+const isSignedIn = computed(() => props.cloudStatus.includes('已登录'))
+/** 用户区头像首字：登录者名字首字大写，未登录显示「游」。 */
+const userInitial = computed(() => (props.accountName?.trim()?.[0] ?? '游').toUpperCase())
+
+const MENU: Array<{ id: SettingsTab; label: string; icon: unknown }> = [
+  { id: 'general', label: '常规设置', icon: ToolsIcon },
+  { id: 'theme', label: '主题标签', icon: PaletteIcon },
+  { id: 'wallpaper', label: '壁纸设置', icon: ImageIcon },
+  { id: 'datetime', label: '时间日期', icon: TimeIcon },
+  { id: 'about', label: '关于我们', icon: InfoCircleIcon },
+]
+
+/** 固定列数档位（对应设置里的 4×N / 12×N 等网格密度，0=自动在模板里单独渲染）。 */
+const COLUMN_OPTIONS = [4, 6, 8, 10, 12, 14]
+
+/** 日期字体颜色候选（对齐截图色块 + 「默认」）。 */
+const DATE_COLORS = ['', '#ffffff', '#93c5fd', '#fca5a5', '#fbbf24', '#86efac', '#d8b4fe']
+/** 图标字体颜色候选（对齐 TabPlus「图标和字体」）。 */
+const ICON_COLORS = ['', '#ffffff', '#027aff', '#0a8756', '#e34d59', '#f5c542', '#6b6f76']
+/** 图标背景色候选。 */
+const ICON_BG_COLORS = ['', '#ffffff', '#e8f1ff', '#e6f7ef', '#fdeaea', '#fff7dc', '#eef0f4']
+
+const activeTab = ref<SettingsTab>('general')
+watch(() => props.visible, (on) => { if (on) activeTab.value = props.initialTab ?? 'general' })
+
+// mac 窗口：绿点 = 放大 / 还原
+const zoomed = ref(false)
+function close(): void { emit('update:visible', false) }
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const importInput = ref<HTMLInputElement | null>(null)
+const feedback = ref('')
+const dockTitle = ref('')
+const dockUrl = ref('')
+
+/** 底部 Dock 添加入口：URL 必须是 http(s)，favicon 用公共图像服务自动生成。 */
+function addDockLink(): void {
+  const url = dockUrl.value.trim()
+  if (!/^https?:\/\//i.test(url)) {
+    feedback.value = '请输入以 http:// 或 https:// 开头的网址'
+    return
+  }
+  const domain = hostnameOf(url) || 'site'
+  const link: DockLink = {
+    title: dockTitle.value.trim().slice(0, 24) || domain,
+    url,
+    favicon: primaryFavicon(url),
+  }
+  emit('update-settings', { dockLinks: [...props.settings.dockLinks, link].slice(0, 12) })
+  dockTitle.value = ''
+  dockUrl.value = ''
+  feedback.value = '已添加到底部 Dock'
+}
+
+function removeDockLink(index: number): void {
+  emit('update-settings', { dockLinks: props.settings.dockLinks.filter((_, i) => i !== index) })
+}
+
+/** 用户上传壁纸：canvas 压缩到最大宽 1600，JPEG 0.8，避免撑爆 localStorage。 */
+function onWallpaperFile(e: Event): void {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const img = new Image()
+    img.onload = () => {
+      const maxW = 1600
+      const scale = Math.min(1, maxW / img.width)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * scale)
+      canvas.height = Math.round(img.height * scale)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+      emit('update-settings', { wallpaperId: 'custom', customWallpaper: dataUrl })
+      feedback.value = '自定义壁纸已应用'
+    }
+    img.src = String(reader.result)
+  }
+  reader.readAsDataURL(file)
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+async function onImportFile(e: Event): Promise<void> {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const text = await file.text()
+  emit('import', text)
+  feedback.value = '已尝试导入备份文件'
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+/** 壁纸预览背景（对齐截图：大预览图）。 */
+const previewStyle = computed(() => {
+  if (props.settings.wallpaperId === 'custom' && props.settings.customWallpaper) {
+    return { backgroundImage: `url(${props.settings.customWallpaper})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+  }
+  if (props.settings.wallpaperId === 'bing' && props.settings.bingWallpaper) {
+    return { backgroundImage: `url(${props.settings.bingWallpaper})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+  }
+  const css = BUILTIN_WALLPAPERS.find((w) => w.id === props.settings.wallpaperId)?.css
+    ?? BUILTIN_WALLPAPERS[0]?.css ?? ''
+  return { background: css || '#dbe4f0' }
+})
+/** 在线壁纸展开区（内置渐变库 + Bing 每日 + 上传）。 */
+const onlineOpen = ref(false)
+/** Bing 每日壁纸：拉取 60s.viki.moe 接口并应用（已设置过可直接刷新换今日新图）。 */
+const bingLoading = ref(false)
+async function applyBingWallpaper(): Promise<void> {
+  if (bingLoading.value) return
+  bingLoading.value = true
+  try {
+    const bing = await fetchBingWallpaper()
+    emit('update-settings', { wallpaperId: 'bing', bingWallpaper: bing.url })
+    feedback.value = `Bing 每日壁纸已应用：${bing.title}`
+  } catch (e) {
+    feedback.value = e instanceof Error ? e.message : 'Bing 壁纸获取失败'
+  } finally {
+    bingLoading.value = false
+  }
+}
+/** 恢复默认壁纸与蒙层参数。 */
+function resetWallpaper(): void {
+  emit('update-settings', { wallpaperId: 'mist', wallpaperBlur: 0, overlay: 0.2 })
+  feedback.value = '已恢复默认壁纸'
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && props.visible) close()
+}
+window.addEventListener('keydown', onKey)
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="set-pop">
+      <div v-if="visible" class="set-overlay" @click.self="close">
+        <div class="set-window" :class="{ 'set-window--zoom': zoomed }" role="dialog" aria-label="个性化设置">
+          <!-- mac 红绿灯（右上角：红=关闭 黄=最小化 绿=放大/还原） -->
+          <div class="set-lights">
+            <MacTrafficLights
+              :zoomed="zoomed"
+              @close="close"
+              @minimize="emit('minimize')"
+              @zoom="zoomed = !zoomed"
+            />
+          </div>
+
+          <div class="set-layout">
+            <!-- 左侧菜单：登录者（未登录显示游客）+ 菜单项 -->
+            <aside class="set-menu">
+              <div class="set-user" :title="accountName || '游客（未登录）'">
+                <span class="set-user__avatar" :class="{ 'set-user__avatar--signed': isSignedIn }">{{ userInitial }}</span>
+                <span class="set-user__name">{{ accountName || '游客' }}</span>
+              </div>
+              <button
+                v-for="m in MENU"
+                :key="m.id"
+                class="set-menu__item"
+                :class="{ 'set-menu__item--active': activeTab === m.id }"
+                @click="activeTab = m.id"
+              >
+                <component :is="m.icon" size="15px" />
+                <span>{{ m.label }}</span>
+              </button>
+            </aside>
+
+            <!-- 右侧内容区 -->
+            <div class="settings-body">
+              <!-- 常规设置 -->
+              <template v-if="activeTab === 'general'">
+                <!-- 账号与云同步：登录信息实时响应式显示（cloudStatus 由父级同步更新） -->
+                <section class="set-section">
+                  <div class="set-title">账号与云同步</div>
+                  <div class="account-card">
+                    <div class="account-status" :class="{ 'account-status--on': cloudStatus.includes('已登录') }">
+                      <span class="account-dot" />
+                      <span class="account-text">{{ cloudStatus }}</span>
+                    </div>
+                    <button class="ghost-btn" :class="{ 'ghost-btn--danger': isSignedIn }" @click="isSignedIn ? emit('signout') : emit('account')">
+                      {{ isSignedIn ? '退出登录' : '登录账户中心' }}
+                    </button>
+                  </div>
+                  <div class="set-hint">登录后布局与设置自动云端同步（无操作 5 秒自动推送，跨设备一致）；退出登录仅登出本系统，不影响其它应用的登录状态。</div>
+                </section>
+                <section class="set-section">
+                  <div class="set-title">常规设置</div>
+                  <div class="slider-row">
+                    <span>布局模式</span>
+                    <div class="mode-switch">
+                      <button :class="{ active: settings.layout === 'full' }" @click="emit('update-settings', { layout: 'full' })">◫ 完整模式</button>
+                      <button :class="{ active: settings.layout === 'simple' }" @click="emit('update-settings', { layout: 'simple' })">○ 简洁模式</button>
+                    </div>
+                  </div>
+                  <div class="slider-row">
+                    <span>默认引擎</span>
+                    <div class="mode-switch">
+                      <button
+                        v-for="eng in SEARCH_ENGINES"
+                        :key="eng.id"
+                        :class="{ active: settings.searchEngine === eng.id }"
+                        @click="emit('update-settings', { searchEngine: eng.id as SearchEngineId })"
+                      >{{ eng.name }}</button>
+                    </div>
+                  </div>
+                  <div class="slider-row">
+                    <span>时钟下移</span>
+                    <input type="range" min="0" max="200" step="2" :value="settings.clockOffset"
+                      @input="emit('update-settings', { clockOffset: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.clockOffset }}px</em>
+                  </div>
+
+                  <div class="set-label set-label--group">搜索和标签打开方式</div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">标签新页面打开</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.openLinkNewTab }" @click="emit('update-settings', { openLinkNewTab: !settings.openLinkNewTab })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">进入程序自动聚焦搜索</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.autoFocusSearch }" @click="emit('update-settings', { autoFocusSearch: !settings.autoFocusSearch })" />
+                  </div>
+                </section>
+                <section class="set-section">
+                  <div class="set-label">Dock 应用管理</div>
+                  <div class="dock-list">
+                    <div v-for="(link, i) in settings.dockLinks" :key="link.url + i" class="dock-row">
+                      <img :src="link.favicon || primaryFavicon(link.url)" :alt="link.title" @error="($event.target as HTMLImageElement).style.visibility = 'hidden'" />
+                      <span class="dock-row__title">{{ link.title }}</span>
+                      <span class="dock-row__host">{{ hostnameOf(link.url) }}</span>
+                      <button class="dock-row__del" title="移除" @click="removeDockLink(i)"><DeleteIcon size="13px" /></button>
+                    </div>
+                  </div>
+                  <div class="dock-add">
+                    <input v-model="dockTitle" class="dock-input dock-input--title" placeholder="名称（可留空）" maxlength="24" />
+                    <input v-model="dockUrl" class="dock-input" placeholder="https://example.com" />
+                    <button class="ghost-btn" @click="addDockLink"><AddIcon size="14px" /> 添加</button>
+                  </div>
+                  <div class="set-row">
+                    <button class="ghost-btn" @click="emit('export')"><DownloadIcon size="14px" /> 导出 JSON 备份</button>
+                    <button class="ghost-btn" @click="importInput?.click()"><UploadIcon size="14px" /> 导入恢复</button>
+                    <input ref="importInput" type="file" accept="application/json,.json" hidden @change="onImportFile" />
+                    <button class="ghost-btn" @click="emit('reset', 'empty')">切换极简单模式</button>
+                    <button class="ghost-btn ghost-btn--danger" @click="emit('reset', 'default')">恢复默认布局</button>
+                  </div>
+                </section>
+              </template>
+
+              <!-- 主题标签（对齐截图：Dock栏和侧栏 + 图标和字体） -->
+              <template v-else-if="activeTab === 'theme'">
+                <section class="set-section">
+                  <div class="set-title">主题标签</div>
+                  <div class="slider-row">
+                    <span>主题模式</span>
+                    <div class="mode-switch">
+                      <button :class="{ active: settings.mode === 'light' }" @click="emit('update-settings', { mode: 'light' })">☀ 亮色</button>
+                      <button :class="{ active: settings.mode === 'dark' }" @click="emit('update-settings', { mode: 'dark' })">🌙 暗黑</button>
+                      <button :class="{ active: settings.mode === 'system' }" @click="emit('update-settings', { mode: 'system' })">🖥 跟随系统</button>
+                    </div>
+                  </div>
+                  <div class="slider-row">
+                    <span>卡片透明度</span>
+                    <input type="range" min="0.35" max="1" step="0.01" :value="settings.cardOpacity"
+                      @input="emit('update-settings', { cardOpacity: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ Math.round(settings.cardOpacity * 100) }}%</em>
+                  </div>
+                  <div class="slider-row">
+                    <span>卡片圆角</span>
+                    <input type="range" min="8" max="32" step="1" :value="settings.cardRadius"
+                      @input="emit('update-settings', { cardRadius: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.cardRadius }}px</em>
+                  </div>
+
+                  <div class="set-label set-label--group">Dock栏和侧栏</div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">开启Dock栏</span>
+                    <div class="mode-switch">
+                      <button :class="{ active: settings.dockMode === 'off' }" @click="emit('update-settings', { dockMode: 'off' })">关闭</button>
+                      <button :class="{ active: settings.dockMode === 'linked' }" @click="emit('update-settings', { dockMode: 'linked' })">联动</button>
+                      <button :class="{ active: settings.dockMode === 'independent' }" @click="emit('update-settings', { dockMode: 'independent' })">独立</button>
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">Dock和侧边背景色</span>
+                    <div class="color-dots">
+                      <button
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.dockSideBg === '' }"
+                        title="默认"
+                        @click="emit('update-settings', { dockSideBg: '' })"
+                      />
+                      <button
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.dockSideBg === '#11151c96' }"
+                        style="background: #11151c96"
+                        title="深灰"
+                        @click="emit('update-settings', { dockSideBg: '#11151c96' })"
+                      />
+                      <button
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.dockSideBg === '#ffffff96' }"
+                        style="background: #ffffff96"
+                        title="浅白"
+                        @click="emit('update-settings', { dockSideBg: '#ffffff96' })"
+                      />
+                      <button
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.dockSideBg === '#0f172ab0' }"
+                        style="background: #0f172ab0"
+                        title="深蓝"
+                        @click="emit('update-settings', { dockSideBg: '#0f172ab0' })"
+                      />
+                      <input
+                        type="color"
+                        class="color-picker"
+                        title="自定义颜色"
+                        :value="settings.dockSideBg || '#11151c'"
+                        @input="emit('update-settings', { dockSideBg: ($event.target as HTMLInputElement).value })"
+                      />
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">垃圾桶</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.trashEnabled }" @click="emit('update-settings', { trashEnabled: !settings.trashEnabled })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">保留上次查看的分类</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.rememberBoard }" @click="emit('update-settings', { rememberBoard: !settings.rememberBoard })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">页面首尾循环滚动</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.loopScroll }" @click="emit('update-settings', { loopScroll: !settings.loopScroll })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">侧栏开关</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarExpanded }" @click="emit('update-settings', { sidebarExpanded: !settings.sidebarExpanded })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">侧栏自动隐藏</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarAutoHide }" @click="emit('update-settings', { sidebarAutoHide: !settings.sidebarAutoHide })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">侧栏位置</span>
+                    <div class="mode-switch mode-switch--lr">
+                      <span class="lr-label">左侧</span>
+                      <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarPosition === 'right' }" @click="emit('update-settings', { sidebarPosition: settings.sidebarPosition === 'right' ? 'left' : 'right' })" />
+                      <span class="lr-label">右侧</span>
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">个人中心位置</span>
+                    <div class="mode-switch mode-switch--lr">
+                      <span class="lr-label">左侧</span>
+                      <button class="ios-switch" :class="{ 'ios-switch--on': settings.profilePosition === 'right' }" @click="emit('update-settings', { profilePosition: settings.profilePosition === 'right' ? 'left' : 'right' })" />
+                      <span class="lr-label">右侧</span>
+                    </div>
+                  </div>
+                  <div class="layout-hint">鼠标滚轮上下翻页切换分类：滚到底自动进入下一个分类；开启循环后最后一个分类再往下会回到第一个。</div>
+
+                  <div class="set-label set-label--group">图标和字体</div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">图标字体颜色</span>
+                    <div class="color-dots">
+                      <button
+                        v-for="c in ICON_COLORS"
+                        :key="`font-${c || 'default'}`"
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.iconFontColor === c }"
+                        :style="c ? { background: c } : undefined"
+                        :title="c || '默认'"
+                        @click="emit('update-settings', { iconFontColor: c })"
+                      />
+                      <input
+                        type="color"
+                        class="color-picker"
+                        title="自定义颜色"
+                        :value="settings.iconFontColor || '#027aff'"
+                        @input="emit('update-settings', { iconFontColor: ($event.target as HTMLInputElement).value })"
+                      />
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">图标背景</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.iconBgEnabled }" @click="emit('update-settings', { iconBgEnabled: !settings.iconBgEnabled })" />
+                  </div>
+                  <div v-if="settings.iconBgEnabled" class="set-row set-row--switch">
+                    <span class="switch-label">图标背景颜色</span>
+                    <div class="color-dots">
+                      <button
+                        v-for="c in ICON_BG_COLORS"
+                        :key="`bg-${c || 'default'}`"
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.iconBgColor === c }"
+                        :style="c ? { background: c } : undefined"
+                        :title="c || '默认'"
+                        @click="emit('update-settings', { iconBgColor: c })"
+                      />
+                      <input
+                        type="color"
+                        class="color-picker"
+                        title="自定义颜色"
+                        :value="settings.iconBgColor || '#e8f1ff'"
+                        @input="emit('update-settings', { iconBgColor: ($event.target as HTMLInputElement).value })"
+                      />
+                    </div>
+                  </div>
+                  <div class="slider-row">
+                    <span>图标大小</span>
+                    <input type="range" min="32" max="52" step="1" :value="settings.iconSize"
+                      @input="emit('update-settings', { iconSize: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.iconSize }}px</em>
+                  </div>
+                  <div class="slider-row">
+                    <span>图标圆角</span>
+                    <input type="range" min="4" max="24" step="1" :value="settings.iconRadius"
+                      @input="emit('update-settings', { iconRadius: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.iconRadius }}px</em>
+                  </div>
+                  <div class="slider-row">
+                    <span>图标列距</span>
+                    <input type="range" min="6" max="24" step="1" :value="settings.deskGap"
+                      @input="emit('update-settings', { deskGap: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.deskGap }}px</em>
+                  </div>
+                  <div class="slider-row">
+                    <span>图标最大列数</span>
+                    <div class="mode-switch mode-switch--cols">
+                      <button :class="{ active: settings.deskColumns === 0 }" @click="emit('update-settings', { deskColumns: 0 })">自动</button>
+                      <button
+                        v-for="n in COLUMN_OPTIONS"
+                        :key="n"
+                        :class="{ active: settings.deskColumns === n }"
+                        @click="emit('update-settings', { deskColumns: n })"
+                      >{{ n }}</button>
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">标签Tooltip文字提示</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.showTooltip }" @click="emit('update-settings', { showTooltip: !settings.showTooltip })" />
+                  </div>
+                  <div class="layout-hint">列数「自动」按窗口宽度自适应；固定列数即 4×N、12×N 等网格密度；图标列距控制卡片之间的留白。</div>
+                </section>
+              </template>
+
+              <!-- 壁纸设置（对齐截图：大预览图 + 在线壁纸/恢复默认 + 模糊/遮罩滑块） -->
+              <template v-else-if="activeTab === 'wallpaper'">
+                <section class="set-section">
+                  <div class="wallpaper-preview" :style="previewStyle" />
+                  <div class="wallpaper-actions">
+                    <button
+                      class="wallpaper-btn wallpaper-btn--primary"
+                      :class="{ 'wallpaper-btn--open': onlineOpen }"
+                      @click="onlineOpen = !onlineOpen"
+                    >在线壁纸</button>
+                    <button class="wallpaper-btn" @click="resetWallpaper">恢复默认</button>
+                  </div>
+
+                  <template v-if="onlineOpen">
+                    <div class="wallpaper-grid">
+                      <button
+                        v-for="w in BUILTIN_WALLPAPERS"
+                        :key="w.id"
+                        class="wallpaper-item"
+                        :class="{ 'wallpaper-item--active': settings.wallpaperId === w.id }"
+                        :style="{ background: w.thumb }"
+                        :title="w.name"
+                        @click="emit('update-settings', { wallpaperId: w.id })"
+                      >
+                        <span>{{ w.name }}</span>
+                      </button>
+                    </div>
+                    <div class="set-row">
+                      <button
+                        class="ghost-btn"
+                        :class="{ 'ghost-btn--active': settings.wallpaperId === 'bing' }"
+                        :disabled="bingLoading"
+                        title="Bing 每日一图（60s.viki.moe 接口）"
+                        @click="applyBingWallpaper"
+                      ><ImageIcon size="14px" /> {{ bingLoading ? '获取中…' : settings.wallpaperId === 'bing' ? '刷新 Bing 每日壁纸' : 'Bing 每日壁纸' }}</button>
+                      <button class="ghost-btn" @click="fileInput?.click()"><UploadIcon size="14px" /> 上传自定义壁纸</button>
+                      <input ref="fileInput" type="file" accept="image/*" hidden @change="onWallpaperFile" />
+                    </div>
+                  </template>
+
+                  <div class="slider-row slider-row--wide">
+                    <span>背景模糊值</span>
+                    <input type="range" min="0" max="16" step="1" :value="settings.wallpaperBlur"
+                      @input="emit('update-settings', { wallpaperBlur: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.wallpaperBlur }}px</em>
+                  </div>
+                  <div class="slider-row slider-row--wide">
+                    <span>遮罩透明度</span>
+                    <input type="range" min="0" max="1" step="0.01" :value="settings.overlay"
+                      @input="emit('update-settings', { overlay: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ Math.round(settings.overlay * 100) }}%</em>
+                  </div>
+                </section>
+              </template>
+
+              <!-- 时间日期（对齐截图：预览卡 + 开关列表） -->
+              <template v-else-if="activeTab === 'datetime'">
+                <section class="set-section">
+                  <div class="set-title">时间日期</div>
+                  <div class="clock-preview">
+                    <PageClock
+                      :show-seconds="settings.clockShowSeconds"
+                      :offset-top="0"
+                      :size="44"
+                      :use24h="settings.clockUse24h"
+                      :show-date="settings.clockShowDate"
+                      :show-week="settings.clockShowWeek"
+                      :show-lunar="settings.clockShowLunar"
+                      :show-ganzhi="settings.clockShowGanzhi"
+                      :bold="settings.clockBold"
+                      :date-color="settings.clockDateColor"
+                    />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">显示时间</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShow }" @click="emit('update-settings', { clockShow: !settings.clockShow })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">日期字体颜色</span>
+                    <div class="color-dots">
+                      <button
+                        v-for="c in DATE_COLORS"
+                        :key="c || 'default'"
+                        class="color-dot"
+                        :class="{ 'color-dot--active': settings.clockDateColor === c }"
+                        :style="c ? { background: c } : undefined"
+                        :title="c || '默认'"
+                        @click="emit('update-settings', { clockDateColor: c })"
+                      />
+                      <input
+                        type="color"
+                        class="color-picker"
+                        title="自定义颜色"
+                        :value="settings.clockDateColor || '#ffffff'"
+                        @input="emit('update-settings', { clockDateColor: ($event.target as HTMLInputElement).value })"
+                      />
+                    </div>
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">加粗</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockBold }" @click="emit('update-settings', { clockBold: !settings.clockBold })" />
+                  </div>
+
+                  <div class="set-label set-label--group">内容展示</div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">年月</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowDate }" @click="emit('update-settings', { clockShowDate: !settings.clockShowDate })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">秒</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowSeconds }" @click="emit('update-settings', { clockShowSeconds: !settings.clockShowSeconds })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">24小时制</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockUse24h }" @click="emit('update-settings', { clockUse24h: !settings.clockUse24h })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">周</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowWeek }" @click="emit('update-settings', { clockShowWeek: !settings.clockShowWeek })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">农历</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowLunar }" @click="emit('update-settings', { clockShowLunar: !settings.clockShowLunar })" />
+                  </div>
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">干支</span>
+                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowGanzhi }" @click="emit('update-settings', { clockShowGanzhi: !settings.clockShowGanzhi })" />
+                  </div>
+                </section>
+              </template>
+
+              <!-- 关于我们 -->
+              <template v-else>
+                <section class="set-section">
+                  <div class="set-title">关于我们</div>
+                  <div class="about-card">
+                    <div class="about-logo">Y</div>
+                    <div class="about-name">alsoapp 导航</div>
+                    <div class="about-desc">WeTab / TabPlus 风格的自定义起始页：多画布标签、小组件、在线标签仓库。</div>
+                    <div class="about-meta">
+                      <span>前端版本 v0.1.0</span>
+                      <span>粤ICP备2026175415号-1</span>
+                      <span>联系邮箱：support@alsoapp.com</span>
+                    </div>
+                    <div class="about-privacy">
+                      本应用为本地优先：画布、卡片与设置均保存在浏览器 localStorage，可随时导出备份；
+                      在线标签仓库仅作只读拉取，不上传任何个人数据。
+                    </div>
+                  </div>
+                </section>
+              </template>
+
+              <div v-if="feedback" class="feedback">{{ feedback }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.set-overlay {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(10, 14, 22, 0.4);
+  display: flex; align-items: center; justify-content: center;
+}
+.set-window {
+  position: relative; width: 760px; max-width: 94vw; height: 560px; max-height: 88vh;
+  box-sizing: border-box; border-radius: 14px; overflow: hidden;
+  background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, 0.35);
+  display: flex; flex-direction: column;
+}
+.set-window--zoom { width: 94vw; height: 92vh; max-width: 94vw; max-height: 92vh; }
+.set-lights { position: absolute; top: 14px; right: 16px; z-index: 5; }
+.set-pop-enter-active, .set-pop-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.set-pop-enter-from, .set-pop-leave-to { opacity: 0; transform: scale(0.96); }
+
+.set-layout { display: flex; flex: 1; min-height: 0; }
+/* 左侧菜单（对齐截图：白底、选中项圆角高亮） */
+.set-menu {
+  width: 178px; flex: none; box-sizing: border-box; padding: 18px 10px;
+  background: #f5f6f8; border-right: 1px solid #edf0f4;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.set-user { display: flex; align-items: center; gap: 10px; padding: 0 8px 16px; }
+.set-user__avatar {
+  width: 34px; height: 34px; border-radius: 50%; background: #b9bfca; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px;
+}
+/* 已登录：品牌色头像；未登录游客为灰色 */
+.set-user__avatar--signed { background: #027aff; box-shadow: 0 2px 8px rgba(2, 122, 255, 0.35); }
+.set-user__name { font-size: 13.5px; font-weight: 600; color: #1f2329; }
+.set-menu__item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  border: 0; background: transparent; border-radius: 10px; cursor: pointer;
+  padding: 10px 12px; font-size: 13px; color: #3d4854; text-align: left;
+}
+.set-menu__item:hover { background: rgba(2, 122, 255, 0.08); }
+.set-menu__item--active { background: #fff; color: #1f2329; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
+.set-menu__item--active :deep(svg) { color: #027aff; }
+
+/* 右侧内容 */
+.settings-body {
+  flex: 1; min-width: 0; box-sizing: border-box; padding: 18px 22px;
+  overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+}
+.set-title { font-size: 16px; font-weight: 700; color: #1f2329; margin-bottom: 4px; }
+.set-section { border-bottom: 1px solid #edf0f4; padding-bottom: 12px; }
+.set-label { font-size: 12px; color: #5c6673; font-weight: 600; margin-bottom: 8px; }
+.set-label--group { font-size: 14px; color: #1f2329; margin-top: 14px; }
+.wallpaper-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+.wallpaper-item {
+  height: 52px; border-radius: 10px; border: 2px solid transparent; cursor: pointer;
+  color: #fff; font-size: 10px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px;
+}
+.wallpaper-item--active { border-color: #027aff; }
+.set-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.set-row--switch {
+  align-items: center; justify-content: space-between;
+  border-bottom: 1px solid #f0f2f5; padding: 11px 2px; flex-wrap: nowrap;
+}
+.switch-label { font-size: 13px; color: #1f2329; }
+/* iOS 风格开关 */
+.ios-switch {
+  width: 40px; height: 24px; border-radius: 12px; border: 0; cursor: pointer; position: relative;
+  background: #d5dae1; transition: background 0.18s ease; flex: none;
+}
+.ios-switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s ease;
+}
+.ios-switch--on { background: #027aff; }
+.ios-switch--on::after { transform: translateX(16px); }
+/* 日期字体颜色色点 */
+.color-dots { display: flex; align-items: center; gap: 7px; }
+.color-dot {
+  width: 20px; height: 20px; border-radius: 6px; border: 2px solid #e5e8ed; cursor: pointer; padding: 0;
+  background: conic-gradient(#ccc, #fff); /* 空 = 默认（无自定义颜色） */
+}
+.color-dot--active { border-color: #027aff; box-shadow: 0 0 0 2px rgba(2, 122, 255, 0.18); }
+.color-picker { width: 22px; height: 24px; border: 0; background: transparent; cursor: pointer; padding: 0; }
+/* 时间日期预览卡（对齐截图深色圆角卡） */
+.clock-preview {
+  border-radius: 14px; padding: 18px 12px; margin: 8px 0 12px;
+  background: linear-gradient(135deg, #1e293b, #0f172a);
+  display: flex; justify-content: center;
+}
+/* 壁纸设置（对齐截图：大预览图 + 在线壁纸/恢复默认） */
+.wallpaper-preview {
+  height: 200px; border-radius: 14px; margin-bottom: 14px;
+  border: 1px solid #edf0f4; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+}
+.wallpaper-actions { display: flex; justify-content: center; gap: 12px; margin-bottom: 14px; }
+.wallpaper-btn {
+  min-width: 108px; height: 36px; border: 1px solid #dfe3e9; border-radius: 999px;
+  background: #fff; color: #1f2329; font-size: 13px; cursor: pointer;
+}
+.wallpaper-btn:hover { border-color: #027aff; color: #006ae0; }
+.wallpaper-btn--primary { background: #027aff; border-color: #027aff; color: #fff; }
+.wallpaper-btn--primary:hover { background: #0268d9; color: #fff; }
+.wallpaper-btn--open { background: #027aff; border-color: #027aff; color: #fff; }
+/* 关于 - 隐私政策 */
+.about-privacy {
+  margin-top: 10px; max-width: 420px; font-size: 11.5px; color: #9099a8;
+  line-height: 1.7; text-align: center; border-top: 1px solid #edf0f4; padding-top: 10px;
+}
+/* 关于 */
+.about-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0 8px; }
+.about-logo {
+  width: 52px; height: 52px; border-radius: 14px; background: #027aff; color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800;
+}
+.about-name { font-size: 15px; font-weight: 700; color: #1f2329; }
+.about-desc { font-size: 12px; color: #5c6673; text-align: center; max-width: 360px; line-height: 1.6; }
+.about-meta { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: #9099a8; margin-top: 6px; }
+.about-meta a { color: #027aff; text-decoration: none; }
+
+.ghost-btn {
+  display: inline-flex; align-items: center; gap: 5px; border: 1px solid #dfe3e9;
+  background: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; color: #1f2329;
+}
+.ghost-btn:hover { border-color: #027aff; color: #006ae0; }
+.ghost-btn--active { border-color: #027aff; color: #027aff; }
+.ghost-btn--danger:hover { border-color: #e34d59; color: #e34d59; }
+.slider-row { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: #1f2329; }
+.slider-row--wide { grid-template-columns: 92px 1fr 44px; max-width: 420px; }
+.slider-row em { font-style: normal; color: #9099a8; text-align: right; font-size: 11px; }
+.slider-row input[type=range] { width: 100%; }
+.mode-switch { display: flex; gap: 4px; flex-wrap: wrap; }
+.mode-switch--cols button { min-width: 34px; }
+/* 左/右切换（侧栏位置、个人中心位置，对齐截图） */
+.mode-switch--lr { align-items: center; }
+.lr-label { font-size: 12px; color: #9099a8; padding: 0 2px; }
+.lr-label:first-child { color: #027aff; }
+.layout-hint { font-size: 11px; color: #9099a8; line-height: 1.5; margin-top: 2px; }
+.mode-switch button { border: 1px solid #dfe3e9; background: #fff; border-radius: 7px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; }
+.mode-switch button.active { border-color: #027aff; color: #006ae0; background: #e1effe; }
+.dock-list { display: flex; flex-direction: column; gap: 4px; max-height: 132px; overflow-y: auto; margin-top: 6px; }
+.dock-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.dock-row img { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; }
+.dock-row__title { font-weight: 600; min-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-row__host { flex: 1; color: #9099a8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-row__del { border: 0; background: transparent; color: #e34d59; cursor: pointer; display: flex; padding: 2px; }
+.dock-add { display: flex; gap: 6px; margin-top: 8px; }
+.dock-input {
+  flex: 1; min-width: 0; border: 1px solid #dfe3e9; border-radius: 8px;
+  padding: 6px 8px; font-size: 12px; color: #1f2329;
+}
+.dock-input--title { flex: 0 0 120px; }
+.feedback { font-size: 11px; color: #0a8756; }
+/* 账号与云同步卡片 */
+.account-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 6px 0 8px; padding: 12px 14px; border-radius: 12px;
+  background: #f5f7fa;
+}
+.account-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-dot {
+  width: 8px; height: 8px; flex: none; border-radius: 50%;
+  background: #b9bfca;
+}
+.account-status--on .account-dot { background: #12b76a; box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.18); }
+.account-text { font-size: 12px; color: #444c59; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-hint { font-size: 11px; color: #8a93a2; line-height: 1.6; }
+
+@media (max-width: 720px) {
+  .set-window { width: 96vw; height: 92vh; }
+  .set-menu { width: 140px; }
+}
+</style>

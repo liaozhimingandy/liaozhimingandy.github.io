@@ -1,0 +1,27 @@
+/**
+ * 自定义导航首页的设计令牌与基础样式。
+ * 只在 .nav-page 作用域生效，不影响现有门户 / 官网页面。
+ * 顺序：在 global.css 之后 import，变量覆盖不冲突（本文件使用独立 --nav-* 前缀）。
+ */
+.nav-page {
+  --nav-text: #1f2329;
+  --nav-text-2: #5c6673;
+  --nav-text-3: #9099a8;
+  --nav-card-bg: rgba(255, 255, 255, 0.72);
+  --nav-icon-bg: rgba(2, 122, 255, 0.1);
+  --nav-tool-bg: rgba(255, 255, 255, 0.85);
+  --nav-bar-bg: rgba(255, 255, 255, 0.76);
+  min-height: 100vh;
+}
+
+.nav-page--dark {
+  --nav-text: #f3f4f6;
+  --nav-text-2: #cbd5e1;
+  --nav-text-3: #94a3b8;
+  --nav-card-bg: rgba(17, 24, 39, 0.66);
+  --nav-icon-bg: rgba(2, 122, 255, 0.22);
+  --nav-tool-bg: rgba(31, 41, 55, 0.88);
+  --nav-bar-bg: rgba(17, 24, 39, 0.72);
+}
+
+.nav-page ::selection { background: rgba(2, 122, 255, 0.28); }

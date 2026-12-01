@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.portal.models import ValidationError, validate_launch_url
+from app.portal.models import ToolConfig, ValidationError, validate_launch_url
 from app.portal_ids import uuid7
 from tests.helpers import (
     USER_A,
@@ -20,6 +20,7 @@ from tests.helpers import (
     admin_headers,
     api_client,
     get_app_id_by_code,
+    run_db,
     user_headers,
 )
 
@@ -314,6 +315,35 @@ class TestDomainHelpers(unittest.TestCase):
         for bad in ("//evil.com/x", "/a\\b", "relative/no-slash", "/ path with space"):
             with self.assertRaises(ValidationError):
                 validate_launch_url(bad)
+
+
+class TestNavLinkStore(unittest.TestCase):
+    """导航组件市场在线标签库公开端点（GET /v1/nav-home/link-store，只读无鉴权）。"""
+
+    def test_public_read_of_seeded_row(self) -> None:
+        from datetime import datetime, timezone
+
+        async def _seed(session):
+            session.add(ToolConfig(
+                user_sub="system", tool_id="nav_home", key="link-store",
+                value={"version": 1, "items": [
+                    {"id": 1, "name": "示例站点", "url": "https://example.com", "category": "tool"}]},
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            ))
+
+        with api_client(seed_fixtures=False) as c:
+            run_db(_seed)
+            res = c.get("/v1/nav-home/link-store")
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["value"]["items"][0]["url"], "https://example.com")
+            # 公开端点只暴露 value / updated_at，绝不泄露 user_sub 等字段
+            self.assertNotIn("user_sub", body)
+
+    def test_404_when_not_seeded(self) -> None:
+        with api_client(seed_fixtures=False) as c:
+            self.assertEqual(c.get("/v1/nav-home/link-store").status_code, 404)
 
 
 if __name__ == "__main__":
