@@ -82,7 +82,9 @@ const emit = defineEmits<{
 .wt-topbar__btn--edit:hover { background: #0268d9; color: #fff; }
 .wt-topbar__btn--done { background: #0a8756; }
 
-@media (max-width: 860px) {
-  .wt-topbar { top: 8px; right: 8px; }
+/* 移动端：贴边更紧 + 按钮加触摸热区（视觉缩小、命中区保持 ≥40px） */
+@media (max-width: 768px) {
+  .wt-topbar { top: calc(8px + env(safe-area-inset-top, 0px)); right: 10px; }
+  .wt-topbar__btn { width: 36px; height: 36px; }
 }
 </style>

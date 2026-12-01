@@ -26,6 +26,7 @@ import { hasStoredState, scopedKey } from '../storage.ts'
 import { detectWallpaperTone, type WallpaperTone } from '../wallpaperTone.ts'
 import { createLongPress } from '../useLongPress.ts'
 import { createNavCloudAdapter } from '../cloudSyncPlaceholder.ts'
+import { useViewport } from '../useViewport.ts'
 import { autoSignIn, displayUser, isAuthenticated, isConfigured, signIn, signOut } from '@/services/auth/logto.ts'
 import { buildSearchUrl } from '../search.ts'
 import { wallpaperDataUrl } from '../defaults.ts'
@@ -34,6 +35,8 @@ import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.t
 
 const nav = useNavigation()
 const cloud = createNavCloudAdapter()
+/** 移动端（≤768px）：侧栏隐藏改分类条、画布转栅格滚动布局（NavCanvas 内部同步感知）。 */
+const { isMobile, isTouch } = useViewport()
 /** 一键整理（苹果风格）：大件前置排序，密集流自动装箱成 mac 桌面布局。 */
 function onArrange(): void { nav.arrangeAppleStyle() }
 const settingsOpen = ref(false)
@@ -87,8 +90,8 @@ onMounted(async () => {
       .then((bing) => { nav.updateSettings({ bingWallpaper: bing.url }) })
       .catch((e) => { console.warn('[nav-wallpaper] Bing 壁纸拉取失败，回落内置渐变:', e) })
   }
-  // 进入程序自动聚焦搜索（设置-常规）
-  if (nav.settings.value.autoFocusSearch) {
+  // 进入程序自动聚焦搜索（设置-常规）；移动端不自动聚焦（避免弹出键盘遮挡页面）
+  if (nav.settings.value.autoFocusSearch && !isTouch.value) {
     setTimeout(() => {
       (document.querySelector('.nav-hero-search input') as HTMLInputElement | null)?.focus()
     }, 300)
@@ -521,6 +524,7 @@ function onEngine(id: SearchEngineId): void {
       'nav-page--dark': nav.effectiveMode.value === 'dark',
       'nav-page--rail-right': nav.settings.value.sidebarPosition === 'right',
       'nav-page--rail-autohide': nav.settings.value.sidebarAutoHide && nav.settings.value.sidebarExpanded,
+      'nav-page--mobile': isMobile,
     }"
     :style="{
       '--app-icon-size': `${nav.settings.value.iconSize}px`,
@@ -569,9 +573,9 @@ function onEngine(id: SearchEngineId): void {
         @open-settings="openSettings"
       />
 
-      <!-- 区域2：左侧贴边分类图标栏（sidebarExpanded 控制是否显示） -->
+      <!-- 区域2：左侧贴边分类图标栏（sidebarExpanded 控制是否显示；移动端隐藏改用分类条） -->
       <SideBar
-        v-if="nav.settings.value.sidebarExpanded"
+        v-if="!isMobile && nav.settings.value.sidebarExpanded"
         :boards="nav.state.value.boards"
         :active-board-id="nav.state.value.activeBoardId"
         :cloud-status="cloudStatus"
@@ -593,6 +597,19 @@ function onEngine(id: SearchEngineId): void {
         class="nav-canvas-area"
         :class="{ 'nav-canvas-area--no-rail': !nav.settings.value.sidebarExpanded }"
       >
+        <!-- 移动端分类切换条：横向滚动的分类 chips（替代贴边侧栏，触屏友好） -->
+        <nav v-if="isMobile && nav.state.value.boards.length" class="mobile-boards">
+          <button
+            v-for="b in nav.state.value.boards"
+            :key="b.id"
+            type="button"
+            class="mobile-boards__chip"
+            :class="{ 'mobile-boards__chip--active': b.id === nav.state.value.activeBoardId }"
+            @click="nav.setActiveBoard(b.id)"
+          >{{ b.name }}</button>
+          <button type="button" class="mobile-boards__chip mobile-boards__chip--add" @click="marketOpen = true">＋</button>
+        </nav>
+
         <PageClock
           v-if="nav.settings.value.clockShow"
           :show-seconds="nav.settings.value.clockShowSeconds"
@@ -765,8 +782,56 @@ function onEngine(id: SearchEngineId): void {
 
 :global(.nav-page--dark) .nav-canvas-area { color: #f3f4f6; }
 
-@media (max-width: 860px) {
-  .nav-canvas-area { padding: 12px; }
+/* ===================== 移动端栅格模式（≤768px） =====================
+   侧栏隐藏（SideBar v-if），改用分类切换条；主区允许纵向滚动；
+   栅格由 NavCanvas 内部切移动常量（少列/低行高/不锁宽）。 */
+.mobile-boards {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+}
+.mobile-boards::-webkit-scrollbar { display: none; }
+.mobile-boards__chip {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px; font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(17, 24, 38, 0.38);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.mobile-boards__chip--active {
+  background: #027aff;
+  border-color: #027aff;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(2, 122, 255, 0.35);
+}
+.mobile-boards__chip--add { padding: 6px 11px; font-size: 15px; line-height: 1; }
+/* 深色模式分类条描边弱化 */
+:global(.nav-page--dark) .mobile-boards__chip { border-color: rgba(255, 255, 255, 0.22); }
+
+@media (max-width: 768px) {
+  /* 整页允许纵向滚动（画布卡片多时正常翻页浏览）；壁纸 fixed 不受影响 */
+  .nav-page { height: 100dvh; overflow-y: auto; overflow-x: hidden; }
+  .nav-canvas-area {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    padding: 10px 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 底部给 Dock + 备案留位 */
+    gap: 10px;
+  }
   .nav-canvas-area--no-rail { padding-left: 12px; }
+  .nav-hero-search { width: 100%; }
+  .nav-hero-search :deep(.wt-search) { height: 42px; }
+  .nav-icp { left: 12px; bottom: calc(4px + env(safe-area-inset-bottom, 0px)); font-size: 10px; }
 }
 </style>

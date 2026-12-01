@@ -8,6 +8,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ganzhiText, lunarText } from '../lunar.ts'
+import { useViewport } from '../useViewport.ts'
 
 const props = withDefaults(defineProps<{
   showSeconds?: boolean
@@ -44,6 +45,8 @@ const props = withDefaults(defineProps<{
 
 const now = ref(new Date())
 let timer: number | undefined
+/** 移动端时钟按 72% 缩放（设置里的 size 是桌面基准，窄屏按比例缩小避免溢出）。 */
+const { isMobile } = useViewport()
 
 onMounted(() => {
   timer = window.setInterval(() => { now.value = new Date() }, 1000)
@@ -80,7 +83,7 @@ const dateLine = computed(() => {
 })
 
 const timeStyle = computed(() => ({
-  fontSize: `${props.size}px`,
+  fontSize: `${isMobile.value ? Math.round(props.size * 0.72) : props.size}px`,
   fontWeight: props.bold ? 800 : 650,
 }))
 </script>

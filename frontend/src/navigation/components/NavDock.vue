@@ -182,8 +182,14 @@ function onIconLoad(link: DockLink): void {
 
 :global(.nav-page--dark) .wt-dock { background: rgba(24, 29, 38, 0.66); }
 
-@media (max-width: 860px) {
-  .wt-dock { height: 46px; bottom: 10px; }
+/* 移动端：缩小尺寸并抬高，给左下角备案号让位；适配 iPhone 底部安全区 */
+@media (max-width: 768px) {
+  .wt-dock {
+    height: 44px;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    max-width: min(94vw, 760px);
+  }
   .wt-dock__item { width: 30px; height: 30px; border-radius: 9px; }
+  .wt-dock__trash { width: 30px; height: 30px; border-radius: 9px; }
 }
 </style>

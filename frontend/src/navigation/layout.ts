@@ -26,6 +26,28 @@ export const DESK_MAX_COLS = 14
 /** 列数哨兵值：0 表示「自动」——跟随窗口宽度按 DESK_MIN_CELL 分档。 */
 export const DESK_AUTO_COLS = 0
 
+/** ---- 移动端栅格模式（≤768px）：窄屏专用节奏 ---- */
+/** 移动端判定断点（px）：小于该宽度进入移动栅格模式。 */
+export const MOBILE_BREAKPOINT = 768
+/** 移动端行高基准：图标与文字略缩，单屏能容纳更多内容。 */
+export const DESK_ROW_HEIGHT_MOBILE = 64
+/** 移动端单列最小宽度（px）：375px 手机屏 ≈ 4 列。 */
+export const DESK_MIN_CELL_MOBILE = 78
+/** 移动端列数上下限：保证大卡（2x2）有意义且不至于过密。 */
+export const DESK_MIN_COLS_MOBILE = 3
+export const DESK_MAX_COLS_MOBILE = 6
+/** 移动端默认间距（px）：窄屏呼吸感略收。 */
+export const DESK_GAP_MOBILE = 10
+
+/** 按容器宽度推算移动端列数（自动分档，钳制 3~6 列）。 */
+export function colsForWidthMobile(width: number): number {
+  if (width <= 0) return DESK_MAX_COLS_MOBILE
+  return Math.min(
+    DESK_MAX_COLS_MOBILE,
+    Math.max(DESK_MIN_COLS_MOBILE, Math.floor(width / DESK_MIN_CELL_MOBILE)),
+  )
+}
+
 /** 固定列数合法性收敛：0（自动）原样保留，其余钳制到 4~14。 */
 export function normalizeColumns(value: number): number {
   if (!Number.isFinite(value) || Math.round(value) === DESK_AUTO_COLS) return DESK_AUTO_COLS

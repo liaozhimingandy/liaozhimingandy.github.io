@@ -13,7 +13,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AddIcon } from 'tdesign-icons-vue-next'
 import NavCard from './NavCard.vue'
-import { DESK_CELL_MAX, DESK_GAP_MIN, DESK_MAX_COLS, DESK_ROW_HEIGHT, clampSpan, colsForWidth } from '../layout.ts'
+import {
+  DESK_CELL_MAX, DESK_GAP_MIN, DESK_MAX_COLS, DESK_ROW_HEIGHT,
+  DESK_GAP_MOBILE, DESK_ROW_HEIGHT_MOBILE,
+  clampSpan, colsForWidth, colsForWidthMobile,
+} from '../layout.ts'
+import { useViewport } from '../useViewport.ts'
 import { createLongPress } from '../useLongPress.ts'
 import type { CardData, LinkCardData, NavCard as NavCardType } from '../types.ts'
 
@@ -48,15 +53,23 @@ const emit = defineEmits<{
 }>()
 
 const containerRef = ref<HTMLElement | null>(null)
+/** 移动端检测：≤768px 走移动栅格模式（少列数/小行高/不锁宽，见 layout.ts 移动常量）。 */
+const { isMobile, isTouch } = useViewport()
 /** 自动模式下的响应式列数：按容器宽度分档（WeTab grid-cols-t4~t16 思路）。 */
-const autoCols = ref(colsForWidth(typeof window === 'undefined' ? 1200 : window.innerWidth))
+const autoCols = ref(
+  typeof window === 'undefined'
+    ? 10
+    : window.matchMedia('(max-width: 768px)').matches
+      ? colsForWidthMobile(window.innerWidth)
+      : colsForWidth(window.innerWidth),
+)
 let resizeObserver: ResizeObserver | null = null
 
 onMounted(() => {
   if (!containerRef.value || typeof ResizeObserver === 'undefined') return
   resizeObserver = new ResizeObserver((entries) => {
     const width = entries[0]?.contentRect.width
-    if (width) autoCols.value = colsForWidth(width)
+    if (width) autoCols.value = isMobile.value ? colsForWidthMobile(width) : colsForWidth(width)
   })
   resizeObserver.observe(containerRef.value)
 })
@@ -65,32 +78,40 @@ onBeforeUnmount(() => {
   resizeObserver = null
 })
 
-/** 实际列数：设置里固定了列数（columns > 0）就用固定值，否则跟随窗口自动分档。 */
-const cols = computed(() =>
-  props.columns > 0 ? Math.min(DESK_MAX_COLS, props.columns) : autoCols.value,
-)
+/** 实际列数：设置里固定了列数（columns > 0）就用固定值，否则跟随窗口自动分档；
+ * 移动端始终按屏宽自动分档（用户桌面固定列数在手机上没有意义）。 */
+const cols = computed(() => {
+  if (isMobile.value) return autoCols.value
+  return props.columns > 0 ? Math.min(DESK_MAX_COLS, props.columns) : autoCols.value
+})
 
 /**
  * 容器网格样式：密集自动流 + 固定行高 + 列数/间距（列数与间距均可在设置里调节）。
  * 对齐 TabPlus 固定列宽思路：内容总宽锁定为「列数 × 单列上限」，宽屏时左右自然留白，
  * 格子不再拉伸铺满整屏（避免拥挤），网格整体水平居中。
+ * 移动端栅格模式：行高/间距用移动常量，内容铺满屏宽（不锁 maxWidth）。
  */
 const gridStyle = computed(() => {
-  const gap = Math.max(DESK_GAP_MIN, props.gap)
-  return {
+  const gap = isMobile.value ? DESK_GAP_MOBILE : Math.max(DESK_GAP_MIN, props.gap)
+  const rowHeight = isMobile.value ? DESK_ROW_HEIGHT_MOBILE : DESK_ROW_HEIGHT
+  const style: Record<string, string> = {
     display: 'grid',
     gridTemplateColumns: `repeat(${cols.value}, minmax(0, 1fr))`,
-    gridAutoRows: `${DESK_ROW_HEIGHT}px`,
+    gridAutoRows: `${rowHeight}px`,
     gap: `${gap}px`,
-    gridAutoFlow: 'row dense' as const,
-    maxWidth: `calc(${cols.value} * ${DESK_CELL_MAX}px + ${(cols.value - 1) * gap}px)`,
+    gridAutoFlow: 'row dense',
   }
+  if (!isMobile.value) {
+    style.maxWidth = `calc(${cols.value} * ${DESK_CELL_MAX}px + ${(cols.value - 1) * gap}px)`
+  }
+  return style
 })
 
-/** 卡片 span：col 跨 w 格、row 跨 h 格。 */
+/** 卡片 span：col 跨 w 格、row 跨 h 格。移动端行高压缩后，高跨距同步压缩（最多 3 行）。 */
 function spanStyle(card: NavCardType): Record<string, string> {
   const { w, h } = clampSpan(card.w, card.h, cols.value)
-  return { gridColumn: `span ${w}`, gridRow: `span ${h}` }
+  const rows = isMobile.value ? Math.min(h, 3) : h
+  return { gridColumn: `span ${w}`, gridRow: `span ${rows}` }
 }
 
 // ---- HTML5 拖拽重排（WeTab 同款：拖到哪数组就重排到哪，FLIP 平滑跟随） ----
@@ -280,10 +301,12 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
         }"
         :style="spanStyle(card)"
         :draggable="true"
-        :title="editing && card.kind === 'link'
-          ? '拖拽换位；拖到文件夹卡片上可收纳；按住 Alt 拖拽可加入底部 Dock'
-          : editing && card.widget === 'folder' ? '文件夹：把图标卡片拖到这张卡上即可收纳'
-          : showTooltip && card.kind === 'link' ? card.title : undefined"
+        :title="editing && isTouch
+          ? '长按图标弹出菜单（编辑/删除/加入 Dock）'
+          : editing && card.kind === 'link'
+            ? '拖拽换位；拖到文件夹卡片上可收纳；按住 Alt 拖拽可加入底部 Dock'
+            : editing && card.widget === 'folder' ? '文件夹：把图标卡片拖到这张卡上即可收纳'
+            : showTooltip && card.kind === 'link' ? card.title : undefined"
         @dragstart="onItemDragStart($event, card, index)"
         @dragover="onItemDragOver($event, index)"
         @dragleave="onItemDragLeave(card.id)"
@@ -355,6 +378,11 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 }
 .desk-item--editing { cursor: grab; }
 .desk-item--editing:active { cursor: grabbing; }
+/* 触摸设备编辑态：禁用浏览器手势默认行为，保证长按菜单/缩放手柄可用 */
+@media (pointer: coarse) {
+  .desk-item--editing { touch-action: manipulation; }
+  .desk-item--editing :deep(.nav-card) { touch-action: manipulation; }
+}
 .desk-item--dragging { opacity: 0.35; }
 .desk-item--selected { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
 /* 拖拽图标悬停文件夹：高亮提示「松手收纳」 */
