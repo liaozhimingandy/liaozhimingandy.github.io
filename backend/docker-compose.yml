@@ -15,7 +15,7 @@ services:
     # 健康检查（从 Dockerfile HEALTHCHECK 迁移到编排层，便于按部署形态调整）：
     # /v1/health 只做存活探测，不触碰任何用户数据；slim 镜像无 curl，用 python 标准库
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=4).status==200 else 1)"]
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:80/v1/health', timeout=4).status==200 else 1)"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -30,7 +30,7 @@ services:
       - "traefik.http.routers.fastapi-ap.service=fastapi-ap"
 
       # Service
-      - "traefik.http.services.fastapi-ap.loadbalancer.server.port=8000"
+      - "traefik.http.services.fastapi-ap.loadbalancer.server.port=80" # 容器内 fastapi run --port 80
 
       # Middlewares
       - "traefik.http.routers.fastapi-ap.middlewares=compress@file,security-headers@file"

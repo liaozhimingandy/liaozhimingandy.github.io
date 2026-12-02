@@ -11,7 +11,7 @@
 #   - 标准 src layout：镜像内只有 /app/main.py（API）、/app/src/app/、
 #     /app/requirements*.txt；PYTHONPATH=/app/src。没有 VERSION 文件、
 #     没有前端 dist（前端由 GitHub Pages 托管）。
-#   - API 镜像提供 /v1/* API：容器内是 HTTP :8080，HTTPS 由 api.alsoapp.com
+#   - API 镜像提供 /v1/* API：容器内是 HTTP :80（fastapi run --port 80），HTTPS 由 api.alsoapp.com
 #     反向代理终结 TLS 后再转到容器，不需要把证书塞进镜像。
 #   - worker 镜像不监听端口：verify 用依赖导入冒烟替代 /v1/health 探针。
 #   - 版本号唯一来源是 backend/src/app/config.py 的 APP_VERSION，不再依赖 VERSION 文件。
@@ -445,7 +445,7 @@ jobs:
             'test -f /app/main.py && test -f /app/src/app/config.py && test -f /app/sql/001_tool_configs.sql && test -f /app/requirements.txt'
           echo "镜像内文件布局校验通过"
 
-          CID="$(docker run -d --rm -p 18080:8080 "${REF}")"
+          CID="$(docker run -d --rm -p 18080:80 "${REF}")"
           trap 'docker stop "${CID}" >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:18080/v1/health >/tmp/health.json 2>/dev/null; then break; fi
