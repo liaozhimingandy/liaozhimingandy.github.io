@@ -24,7 +24,11 @@ export function initialWidgetData(kind: WidgetKind): CardData | undefined {
       repeatYearly: true,
     } satisfies AnniversaryCardData
     case 'folder': return { links: [] } satisfies FolderCardData
-    case 'offwork': return { offworkTime: '18:00' } satisfies OffworkCardData
+    case 'offwork': return {
+      workStartTime: '09:00',
+      offworkTime: '18:00',
+      workDays: [1, 2, 3, 4, 5],
+    } satisfies OffworkCardData
     case 'bigclock': return {} satisfies BigClockCardData
     case 'numcn': return {} satisfies NumCnCardData
     case 'weather': return {} satisfies WeatherCardData

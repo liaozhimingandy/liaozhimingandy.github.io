@@ -635,15 +635,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   <div class="about-card">
                     <div class="about-logo">Y</div>
                     <div class="about-name">alsoapp 导航</div>
-                    <div class="about-desc">WeTab / TabPlus 风格的自定义起始页：多画布标签、小组件、在线标签仓库。</div>
+                    <div class="about-desc">自定义起始页：多画布标签、小组件、在线标签仓库。</div>
                     <div class="about-meta">
                       <span>前端版本 v0.1.0</span>
                       <span>粤ICP备2026175415号-1</span>
                       <span>联系邮箱：support@alsoapp.com</span>
-                    </div>
-                    <div class="about-privacy">
-                      本应用为本地优先：画布、卡片与设置均保存在浏览器 localStorage，可随时导出备份；
-                      在线标签仓库仅作只读拉取，不上传任何个人数据。
                     </div>
                   </div>
                 </section>

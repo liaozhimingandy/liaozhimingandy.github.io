@@ -106,10 +106,34 @@ export interface AnniversaryCardData {
 export interface OffworkCardData {
   /** 下班时间 HH:MM（24 小时制），默认 18:00 */
   offworkTime?: string
+  /** 上班时间 HH:MM（24 小时制），默认 09:00 */
+  workStartTime?: string
+  /** 工作日（0=周日 … 6=周六），默认周一至周五 */
+  workDays?: number[]
   /** 发薪日（每月几号，1~31）；不配置则不显示「发薪」倒计时块 */
   payday?: number
   /** 月薪（元/月）；不配置则不显示「今天赚了」块 */
   monthlySalary?: number
+  /** 每天收入（元/天），配置后显示「今天收入」块 */
+  dailyIncome?: number
+  /** 自定义背景色（留空用默认奶黄渐变） */
+  bgColor?: string
+  /** 自定义背景图片 URL（留空用背景色） */
+  bgImage?: string
+  /** 字体颜色（留空用默认深色） */
+  textColor?: string
+  /** 字体族（留空用系统默认） */
+  fontFamily?: string
+  /** 显示更多：发薪日倒计时 */
+  showPayday?: boolean
+  /** 显示更多：距离周五 */
+  showFriday?: boolean
+  /** 显示更多：下一个节日 */
+  showFestival?: boolean
+  /** 显示更多：今天收入 */
+  showTodayIncome?: boolean
+  /** 显示更多：今年已过百分比 */
+  showYearProgress?: boolean
 }
 
 /** 全屏时钟卡片数据（样式固定黑底大数字，暂无可配置项）。 */
