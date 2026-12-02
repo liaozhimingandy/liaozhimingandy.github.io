@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,6 +21,16 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.dal_base import BaseDAO
 from ..models import ConflictError, NotFoundError, ToolConfig, utcnow
+
+
+def value_fingerprint(value: Any) -> str:
+    """配置内容指纹：canonical JSON（键递归排序、紧凑分隔、保留非 ASCII）后 SHA-256。
+
+    语义等价的 JSON（键序不同、空白差异）指纹一致 —— 幂等 PUT 判重的基础：
+    内容没变的重复推送直接返回现有记录，revision 不再虚增。
+    """
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class ToolConfigDAO(BaseDAO[ToolConfig]):

@@ -186,6 +186,7 @@ async function syncOnBoot(): Promise<void> {
         lastPushedAt = Date.now() // 抑制恢复写回触发的推送
         cloud.acknowledge(pulled.revision ?? 0)
         nav.restoreBackup(JSON.stringify(pulled.payload))
+        cloud.markSynced(pulled.payload) // 恢复内容登记为推送基线，避免写回被再推一次
         cloudStatus.value = `已从云端恢复布局（v${pulled.revision ?? 0}）`
         return
       }
@@ -231,6 +232,11 @@ async function pushToCloud(): Promise<boolean> {
     const result = await cloud.push(nav.state.value)
     if (result.ok) {
       lastPushedAt = Date.now()
+      if (result.skipped) {
+        // 内容指纹与上次推送一致：不发真实 PUT，云端 revision 不变
+        cloudStatus.value = '已登录 · 云端内容已是最新'
+        return true
+      }
       cloudStatus.value = `已登录 · 云端已同步${result.revision ? `（v${result.revision}）` : ''}`
       return true
     }
@@ -279,6 +285,7 @@ async function syncFromCloud(notify = false): Promise<void> {
     lastPushedAt = Date.now()
     nav.restoreBackup(JSON.stringify(pulled.payload))
     cloud.acknowledge(remote)
+    cloud.markSynced(pulled.payload) // 恢复内容登记为推送基线，避免写回被再推一次
     cloudStatus.value = `已同步云端最新布局（v${remote}）`
     if (notify) MessagePlugin.info(`已同步云端最新布局（v${remote}）`)
   } catch (e) {

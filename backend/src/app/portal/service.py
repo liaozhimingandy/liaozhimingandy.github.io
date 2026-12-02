@@ -20,7 +20,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from .dal import AppDAO, CategoryDAO, FavoriteDAO, RecentDAO, ToolConfigDAO
+from .dal import AppDAO, CategoryDAO, FavoriteDAO, RecentDAO, ToolConfigDAO, value_fingerprint
 from .models import (
     AppCategory,
     PortalApp,
@@ -515,6 +515,14 @@ class ConfigService:
                   max_keys: int | None = None) -> dict[str, Any]:
         """UPSERT；首次创建（expected_revision == 0）先查配额。"""
         await apply_user_scope(self.session, user_sub)
+        # 幂等 PUT：内容指纹一致 → 直接返回现有记录，revision/updated_at 均不变。
+        # 页面刷新、维护任务回写等「没有实际修改」的重复推送不再虚增版本号；
+        # 无论 expected_revision 是否最新，只要内容一致就以幂等语义返回当前记录，
+        # 客户端据此同步自己的 CAS 基线即可。
+        current = await self.dao.get_any(user_sub, tool_id, key)
+        if (current is not None and current.deleted_at is None
+                and value_fingerprint(current.value) == value_fingerprint(value)):
+            return self.dao.to_public(current)
         if expected_revision == 0 and max_keys is not None:
             existing = await self.dao.count_keys(user_sub, tool_id)
             already = await self.dao.get_any(user_sub, tool_id, key)

@@ -120,6 +120,35 @@ class TestConfigAPI(unittest.TestCase):
         self.assertEqual(conflict.json()["error"], "REVISION_CONFLICT")
         self.assertEqual(conflict.json()["detail"]["actual"], 2)
 
+    def test_put_same_value_is_idempotent(self) -> None:
+        """内容没变的重复推送不得虚增 revision（幂等 PUT）。
+
+        前端页面刷新 / 维护任务回写会携带 savedAt 等易变字段重推相同内容，
+        若后端照单全收 revision 会一直涨，跨设备「以最新版本为准」随之失效。
+        """
+        value = {"v": 1, "nested": {"a": [1, 2], "b": "文本"}}
+        r1 = self.client.put("/v1/configs/safekeep/k", json={"value": value, "expected_revision": 0})
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["revision"], 1)
+
+        # 内容完全一致（仅键序不同）→ 返回现有记录，revision/updated_at 不变
+        reordered = {"nested": {"b": "文本", "a": [1, 2]}, "v": 1}
+        r2 = self.client.put(
+            "/v1/configs/safekeep/k", json={"value": reordered, "expected_revision": 1}
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["revision"], 1)
+
+        # 即使 expected_revision 是过期的，只要内容一致仍是幂等返回（客户端可据此对齐基线）
+        r3 = self.client.put("/v1/configs/safekeep/k", json={"value": value, "expected_revision": 99})
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.json()["revision"], 1)
+
+        # 内容真的变了才推进版本
+        r4 = self.client.put("/v1/configs/safekeep/k", json={"value": {"v": 2}, "expected_revision": 1})
+        self.assertEqual(r4.status_code, 200)
+        self.assertEqual(r4.json()["revision"], 2)
+
     def test_first_create_rejects_overwrite(self) -> None:
         self.client.put("/v1/configs/safekeep/k", json={"value": {"a": 1}, "expected_revision": 0})
         again = self.client.put("/v1/configs/safekeep/k", json={"value": {"a": 2}, "expected_revision": 0})

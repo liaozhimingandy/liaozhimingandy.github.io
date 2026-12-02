@@ -19,6 +19,7 @@
 import { cloudConfig } from '@/config.ts'
 import { isAuthenticated, currentAccessToken, currentSub } from '@/services/auth/logto.ts'
 import { normalizeState } from './storage.ts'
+import { stateFingerprint } from './syncFingerprint.ts'
 import type { NavState } from './types.ts'
 
 // tool_id 必须与 portal_apps.code（NAV_HOME）的小写形式一致（下划线，非连字符）：
@@ -33,6 +34,8 @@ export interface NavSyncResult {
   revision?: number
   /** pull 到的归一化状态 */
   payload?: NavState
+  /** true = 内容与上次推送一致，本次跳过了真实 PUT */
+  skipped?: boolean
 }
 
 export interface NavCloudAdapter {
@@ -47,6 +50,8 @@ export interface NavCloudAdapter {
   revision(): number
   /** 确认采用某个远端版本后，把它设为后续 push 的 CAS 基线 */
   acknowledge(revision: number): void
+  /** 从云端恢复后登记内容指纹：恢复写回不再被视为新变更重复推送 */
+  markSynced(state: NavState): void
 }
 
 interface RecordResponse {
@@ -58,6 +63,8 @@ interface RecordResponse {
 
 /** 最近一次 push/pull 已知的云端 revision（CAS 期望值）。 */
 let lastRevision = 0
+/** 最近一次成功推送（或从云端恢复）的内容指纹：内容没变就跳过 PUT，revision 不虚增。 */
+let lastPushedFingerprint: string | null = null
 
 function apiRoot(): string {
   return cloudConfig().apiBase.replace(/\/+$/, '')
@@ -121,9 +128,20 @@ export function createNavCloudAdapter(): NavCloudAdapter {
     acknowledge(revision: number) {
       if (Number.isFinite(revision) && revision >= 0) lastRevision = revision
     },
+    markSynced(state: NavState) {
+      // 从云端恢复的内容视为「已推送基线」：随后的恢复写回（savedAt 变化）
+      // 指纹一致，不会被误判成新变更再次推送。
+      lastPushedFingerprint = stateFingerprint(state)
+    },
     async push(state: NavState): Promise<NavSyncResult> {
       const a = await account()
       if (!a) return { ok: false, message: '未登录，数据仅保存在本机' }
+      // 内容判重：与上次推送/恢复的内容指纹一致就跳过真实 PUT（savedAt 等易变
+      // 字段不参与指纹），页面刷新、维护任务回写不再虚增云端 revision。
+      const fingerprint = stateFingerprint(state)
+      if (fingerprint === lastPushedFingerprint) {
+        return { ok: true, message: '内容无变化，跳过推送', revision: lastRevision, skipped: true }
+      }
       const body = {
         value: state,
         expected_revision: lastRevision,
@@ -165,6 +183,7 @@ export function createNavCloudAdapter(): NavCloudAdapter {
       }
       const rec = (await resp.json()) as RecordResponse
       lastRevision = rec.revision
+      lastPushedFingerprint = fingerprint
       return { ok: true, message: '已同步到云端', revision: rec.revision }
     },
     async pull(): Promise<NavSyncResult> {
