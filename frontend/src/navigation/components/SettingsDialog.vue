@@ -17,7 +17,7 @@ import { BUILTIN_WALLPAPERS } from '../defaults.ts'
 import { fetchBingWallpapers, type BingWallpaper } from '../bing.ts'
 import { SEARCH_ENGINES } from '../search.ts'
 import { hostnameOf, primaryFavicon } from '../metadata.ts'
-import type { DockLink, NavSettings, SearchEngineId } from '../types.ts'
+import type { NavSettings, SearchEngineId } from '../types.ts'
 
 export type SettingsTab = 'general' | 'theme' | 'wallpaper' | 'datetime' | 'about'
 
@@ -39,6 +39,8 @@ const emit = defineEmits<{
   (e: 'minimize'): void
   (e: 'account'): void
   (e: 'signout'): void
+  /** 打开组件中心并把网址加入底部 Dock（在线标签选择 / 手工填写） */
+  (e: 'add-dock'): void
 }>()
 
 /** 是否已登录（依据父级同步的 cloudStatus 文案）。 */
@@ -74,27 +76,6 @@ function close(): void { emit('update:visible', false) }
 const fileInput = ref<HTMLInputElement | null>(null)
 const importInput = ref<HTMLInputElement | null>(null)
 const feedback = ref('')
-const dockTitle = ref('')
-const dockUrl = ref('')
-
-/** 底部 Dock 添加入口：URL 必须是 http(s)，favicon 用公共图像服务自动生成。 */
-function addDockLink(): void {
-  const url = dockUrl.value.trim()
-  if (!/^https?:\/\//i.test(url)) {
-    feedback.value = '请输入以 http:// 或 https:// 开头的网址'
-    return
-  }
-  const domain = hostnameOf(url) || 'site'
-  const link: DockLink = {
-    title: dockTitle.value.trim().slice(0, 24) || domain,
-    url,
-    favicon: primaryFavicon(url),
-  }
-  emit('update-settings', { dockLinks: [...props.settings.dockLinks, link].slice(0, 12) })
-  dockTitle.value = ''
-  dockUrl.value = ''
-  feedback.value = '已添加到底部 Dock'
-}
 
 function removeDockLink(index: number): void {
   emit('update-settings', { dockLinks: props.settings.dockLinks.filter((_, i) => i !== index) })
@@ -286,9 +267,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     </div>
                   </div>
                   <div class="dock-add">
-                    <input v-model="dockTitle" class="dock-input dock-input--title" placeholder="名称（可留空）" maxlength="24" />
-                    <input v-model="dockUrl" class="dock-input" placeholder="https://example.com" />
-                    <button class="ghost-btn" @click="addDockLink"><AddIcon size="14px" /> 添加</button>
+                    <button class="ghost-btn" @click="emit('add-dock')">
+                      <AddIcon size="14px" /> 从组件中心添加（在线选站 / 手工填写）
+                    </button>
                   </div>
                   <div class="set-row">
                     <button class="ghost-btn" @click="emit('export')"><DownloadIcon size="14px" /> 导出 JSON 备份</button>
@@ -830,11 +811,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .dock-row__host { flex: 1; color: #9099a8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-row__del { border: 0; background: transparent; color: #e34d59; cursor: pointer; display: flex; padding: 2px; }
 .dock-add { display: flex; gap: 6px; margin-top: 8px; }
-.dock-input {
-  flex: 1; min-width: 0; border: 1px solid #dfe3e9; border-radius: 8px;
-  padding: 6px 8px; font-size: 12px; color: #1f2329;
-}
-.dock-input--title { flex: 0 0 120px; }
 .feedback { font-size: 11px; color: #0a8756; }
 /* 账号与云同步卡片 */
 .account-card {

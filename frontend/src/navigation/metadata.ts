@@ -9,6 +9,7 @@
  */
 
 import { cloudConfig } from '../config.ts'
+import { currentUtmSource } from '../utils/utm.ts'
 import { isRecentFailure, markSuccess } from './faviconCache.ts'
 
 export interface SiteMeta {
@@ -40,15 +41,19 @@ export function hostnameOf(url: string): string {
 }
 
 /**
- * 跳转外链统一附带来源参数（utm_source=alsoapp.com），便于统计导航站引流效果。
+ * 跳转外链统一附带来源参数（utm_source=当前访问域名），便于统计各部署域名的引流效果。
+ * - 来源取 window.location.hostname（如 go.openaim.cn），无 window 时回退 alsoapp.com；
  * - 仅处理 http(s) 链接（javascript:/data: 等原样返回）；
- * - 已带 utm_source 的不覆盖；已有查询参数的用 & 正确拼接（由 URL API 处理）。
+ * - 已带 utm_source（大小写不敏感）的不覆盖；已有 query/hash 由 URL API 正确拼接。
  */
 export function withUtmSource(url: string): string {
   if (!/^https?:\/\//i.test(url)) return url
   try {
     const u = new URL(url)
-    if (!u.searchParams.has('utm_source')) u.searchParams.set('utm_source', 'alsoapp.com')
+    for (const key of u.searchParams.keys()) {
+      if (key.toLowerCase() === 'utm_source') return url
+    }
+    u.searchParams.set('utm_source', currentUtmSource())
     return u.toString()
   } catch {
     return url
@@ -62,21 +67,21 @@ export function faviconUrl(url: string): string {
 }
 
 /**
- * favicon 多源候选链（清晰度优先）：
+ * favicon 多源候选链（清晰度优先、避免占位假图）：
  *  1. 用户自定义图标（含上传的 dataURL）
- *  2. 服务端固化源 /v1/favicon?host=（方案 A，对齐 itab 图标固化 OSS）：后端首次
- *     抓取转存自有磁盘 + 7 天长缓存 immutable，此后所有浏览器一次请求直出自家
- *     域名秒开；未固化（404）无缝回退下一条候选
- *  3. favicon.im ?larger=true（主源：实测各站返回 96~512px 高清 PNG——
- *     腾讯视频 192 / B 站 512 / 知乎 152 / 京东 96；我们图标渲染位图 44~48px，
- *     低清 32px 源放大必糊，清晰度是第一优先级）
- *  4. cccyun 国内 favicon 服务（快 ~0.2s 但实测多数站只给 32px ICO，作为次选兜底）
- *  5. 站点直连 /favicon.ico（img 标签加载不受 CORS 限制；对被墙/慢站点会挂起，
- *     依赖渲染层看门狗超时与失败缓存跳过）
- *  6. Google s2 兜底（国内访问不稳定）
- * 渲染层按序尝试：onerror / 看门狗超时切下一个候选，全部失败回退首字母。
- * （原主源 api.iowen.cn 证书已过期下线：HTTPS 握手失败秒级 onerror，
- *   不但拖慢每个图标的第一步，还会把全部候选毒化进失败缓存 24 小时。）
+ *  2. 服务端固化源 /v1/favicon?host=（主源，对齐 itab 图标固化 OSS）：后端聚合
+ *     favicon.im 高清源等并过滤占位假图，转存自有磁盘 + 7 天 immutable 缓存，
+ *     所有浏览器直出自家域名秒开；未固化（404）无缝回退下一条候选
+ *  3. 站点直连 /apple-touch-icon.png（多数站点提供 180px 高清图标，img 不受 CORS 限制）
+ *  4. 站点直连 /favicon.ico（经典路径；慢站点依赖渲染层看门狗超时跳过）
+ *  5. cccyun 国内 favicon 服务（快但多数站只给 32px ICO，作为兜底）
+ *  6. DuckDuckGo 图标代理（国内时通时不通，再兜一层）
+ *  7. Google s2（国内访问不稳定，最后兜底）
+ *
+ * 注意：这里**不再直接**使用 favicon.im —— 它对未知域名会返回一张 200 的
+ * 「灰圈 + 斜体 f」SVG 占位图（naturalWidth 可能 >0，前端难识别），曾被固化
+ * 到 IndexedDB 后一直显示 f。高清抓取交给后端做，后端会识别并丢弃占位图。
+ * 渲染层按序尝试：onerror / 看门狗超时切下一个候选，全部失败回退名称文字。
  */
 export function faviconChain(url: string, custom?: string): string[] {
   let host = ''
@@ -86,9 +91,10 @@ export function faviconChain(url: string, custom?: string): string[] {
   const candidates = [
     custom,
     host ? serverFaviconUrl(host) : '',
-    host ? `https://favicon.im/${host}?larger=true` : '',
-    host ? `https://favicon.cccyun.cc/${host}` : '',
+    host ? `https://${host}/apple-touch-icon.png` : '',
     host ? `https://${host}/favicon.ico` : '',
+    host ? `https://favicon.cccyun.cc/${host}` : '',
+    host ? `https://icons.duckduckgo.com/ip3/${host}.ico` : '',
     host ? faviconUrl(url) : '',
   ].filter((s): s is string => !!s)
   return [...new Set(candidates)]

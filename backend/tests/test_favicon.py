@@ -7,6 +7,7 @@ TTL 过期重抓失败回落旧缓存（stale）。
 
 from __future__ import annotations
 
+import asyncio
 import json
 import tempfile
 import time
@@ -104,13 +105,16 @@ class TestFaviconServing(unittest.TestCase):
         self.assertIsNone(sniff(b"<html><body>403 Forbidden</body></html>"), "HTML 错误页必须拒绝")
         self.assertIsNone(sniff(b""), "空体拒绝")
 
-    def _write_cache(self, host: str, body: bytes = b"icon-bytes", fetched_at: float | None = None) -> None:
+    def _write_cache(
+        self, host: str, body: bytes = b"icon-bytes", fetched_at: float | None = None,
+        content_type: str = "image/png",
+    ) -> None:
         bin_path, meta_path = favicon._cache_paths(host)
         bin_path.parent.mkdir(parents=True, exist_ok=True)
         bin_path.write_bytes(body)
         meta_path.write_text(json.dumps({
             "host": host,
-            "content_type": "image/png",
+            "content_type": content_type,
             "fetched_at": fetched_at if fetched_at is not None else time.time(),
         }), encoding="utf-8")
 
@@ -162,6 +166,57 @@ class TestFaviconServing(unittest.TestCase):
             resp = self.client.get("/v1/favicon", params={"host": "renew.example.com"})
         self.assertEqual(resp.content, b"new-icon")
         self.assertEqual(resp.headers["x-favicon-source"], "fetch")
+
+    def test_placeholder_svg_detection(self) -> None:
+        """favicon.im 的「灰圈+斜体 f」占位 SVG 必须被识别，正常 SVG logo 不误杀。"""
+        fake = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            b'<circle cx="50" cy="50" r="40" fill="#808080" />'
+            b'<text x="50" y="65" font-size="50" fill="white" font-style="italic">f</text></svg>'
+        )
+        self.assertTrue(favicon.is_placeholder_icon(fake, "image/svg+xml"))
+        real = b'<svg width="32" height="32" viewBox="0 0 32 32"><path d="M16 0C7 0 0 7 0 16"/></svg>'
+        self.assertFalse(favicon.is_placeholder_icon(real, "image/svg+xml"))
+        self.assertFalse(favicon.is_placeholder_icon(fake, "image/png"))
+        self.assertFalse(favicon.is_placeholder_icon(b"<html>403</html>", "image/svg+xml"))
+
+    def test_cached_placeholder_is_ignored_and_refetched(self) -> None:
+        """历史版本固化的假图不再命中，本次请求重新抓真实图标。"""
+        fake = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            b'<circle cx="50" cy="50" r="40" fill="#808080" />'
+            b'<text font-style="italic">f</text></svg>'
+        )
+        self._write_cache("fake.example.com", fake, content_type="image/svg+xml")
+        with mock.patch.object(
+            favicon, "fetch_candidates", AsyncMock(return_value=(b"real-icon", "image/png"))
+        ):
+            resp = self.client.get("/v1/favicon", params={"host": "fake.example.com"})
+        self.assertEqual(resp.content, b"real-icon")
+        self.assertEqual(resp.headers["x-favicon-source"], "fetch")
+
+    def test_candidates_are_fetched_concurrently_and_placeholder_skipped(self) -> None:
+        """6 个候选并发抓取；favicon.im 占位图被跳过，取下一个有效图标。"""
+        fake = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            b'<circle cx="50" r="40" fill="#808080" /><text font-style="italic">f</text></svg>'
+        )
+        calls: list[str] = []
+
+        async def fake_fetch(url: str) -> tuple[bytes, str] | None:
+            calls.append(url)
+            if "favicon.im" in url:
+                return fake, "image/svg+xml"
+            if "apple-touch-icon" in url:
+                return b"apple-icon", "image/png"
+            return None
+
+        with mock.patch.object(favicon, "_fetch_one", side_effect=fake_fetch):
+            result = asyncio.run(favicon.fetch_candidates("a.example.com"))
+        self.assertEqual(result, (b"apple-icon", "image/png"))
+        self.assertEqual(len(calls), len(favicon.FAVICON_CANDIDATE_TEMPLATES))
+        self.assertTrue(any("apple-touch-icon" in u for u in calls))
+        self.assertTrue(any("icons.duckduckgo.com" in u for u in calls))
 
 
 if __name__ == "__main__":

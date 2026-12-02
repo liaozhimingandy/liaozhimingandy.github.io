@@ -19,6 +19,7 @@ import QuoteWidget from './widgets/QuoteWidget.vue'
 import OffworkWidget from './widgets/OffworkWidget.vue'
 import { hostnameOf } from '../metadata.ts'
 import { useFaviconFallback } from '../faviconRuntime.ts'
+import { nameInitial } from '../iconText.ts'
 import type { CardData, LinkCardData, NavCard as NavCardType, WidgetKind } from '../types.ts'
 
 const props = defineProps<{
@@ -67,7 +68,13 @@ const favicon = useFaviconFallback()
 function faviconView(): { src: string; phase: 'loading' | 'ok' | 'text' } {
   return favicon.view(link.value.url || '', link.value.favicon)
 }
-const initial = computed(() => (props.card.title || hostnameOf(link.value.url || '')).trim().charAt(0).toUpperCase() || 'L')
+/** 图标找不到时的文字兜底：优先用户填的文字图标，否则用名称（中文前两字/英文首字母），不再出现占位图的 f。 */
+const initial = computed(() => {
+  const custom = (link.value.textIcon || '').trim()
+  if (custom) return custom
+  const name = (props.card.title || link.value.siteTitle || hostnameOf(link.value.url || '')).trim()
+  return nameInitial(name)
+})
 /** 小尺寸链接卡片按 WeTab 风格渲染为桌面 App 图标格。 */
 const appIcon = computed(() =>
   props.card.kind === 'link' && props.card.w <= 1 && props.card.h <= 1,
@@ -111,10 +118,14 @@ function open(): void {
             />
             <span v-if="faviconView().phase === 'loading'" class="link-icon__skeleton" />
             <!-- 候选全部失败：文字图标 -->
-            <span v-if="faviconView().phase === 'text'" class="link-icon__text">{{ link.textIcon || initial }}</span>
+            <span
+              v-if="faviconView().phase === 'text'"
+              class="link-icon__text"
+              :title="card.title || link.siteTitle || hostnameOf(link.url)"
+            >{{ link.textIcon || initial }}</span>
           </template>
           <!-- 手动添加的文字图标：无 url 时直接显示 -->
-          <span v-else class="link-icon__text">{{ link.textIcon || initial }}</span>
+          <span v-else class="link-icon__text" :title="card.title || link.siteTitle">{{ link.textIcon || initial }}</span>
         </div>
         <div class="link-text">
           <div class="link-title">{{ card.title || link.siteTitle || hostnameOf(link.url) }}</div>

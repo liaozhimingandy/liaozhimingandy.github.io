@@ -16,7 +16,7 @@ function memory(): StorageAdapter {
 
 test('首次加载返回默认状态且带 WeTab 分类画布', () => {
   const state = loadState(memory())
-  assert.equal(state.boards.length, 6)
+  assert.equal(state.boards.length, 5)
   assert.equal(state.boards[0].name, '首页')
   assert.equal(state.boards[1].name, 'AI')
   assert.ok(state.boards.every((b) => b.cards.length > 0))
@@ -91,7 +91,7 @@ test('normalizeState 保留空画布（用户删光卡片）', () => {
 
 test('normalizeState 对完全非法输入返回默认状态', () => {
   const out = normalizeState('not an object')
-  assert.equal(out.boards.length, 6)
+  assert.equal(out.boards.length, 5)
 })
 
 test('save 遇到配额错误抛出可操作提示', () => {

@@ -8,7 +8,7 @@
  * 简洁模式（layout === 'simple'）为用户单独要求的极简布局，仅渲染时钟+搜索+一言。
  */
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import NavCanvas from '../components/NavCanvas.vue'
 import NavDock from '../components/NavDock.vue'
 import TopBar from '../components/TopBar.vue'
@@ -24,6 +24,7 @@ const CardEditorDialog = defineAsyncComponent(() => import('../components/CardEd
 const SettingsDialog = defineAsyncComponent(() => import('../components/SettingsDialog.vue'))
 const FirstRunDialog = defineAsyncComponent(() => import('../components/FirstRunDialog.vue'))
 import type { SettingsTab } from '../components/SettingsDialog.vue'
+import type { MarketTab } from '../components/MarketPanel.vue'
 import { useNavigation } from '../useNavigation.ts'
 import { hasStoredState, scopedKey } from '../storage.ts'
 import { detectWallpaperTone, type WallpaperTone } from '../wallpaperTone.ts'
@@ -47,6 +48,14 @@ const settingsOpen = ref(false)
 const settingsTab = ref<SettingsTab>('wallpaper')
 const editorOpen = ref(false)
 const marketOpen = ref(false)
+/** 组件市场目标：canvas=加到画布，dock=加到底部 Dock（设置里进入时）。 */
+const marketTarget = ref<'canvas' | 'dock'>('canvas')
+const marketInitialTab = ref<MarketTab>('online')
+function openMarket(target: 'canvas' | 'dock' = 'canvas', tab: MarketTab = 'online'): void {
+  marketTarget.value = target
+  marketInitialTab.value = tab
+  marketOpen.value = true
+}
 const cloudStatus = ref('检查中…')
 /** 登录者展示名（昵称/邮箱），侧栏顶部品牌位头像用；空 = 未登录回退 Also Logo。 */
 const accountName = ref('')
@@ -81,6 +90,8 @@ onMounted(async () => {
   }
   // 云端同步：本地（当前作用域）无数据（新设备首次进入）时从 tool_configs 恢复，随后双向静默同步
   await syncOnBoot()
+  // 定时同步：每 30 秒对比 revision，云端更新就以最新版本覆盖本地（跨设备维护布局）
+  syncTimer = setInterval(() => { void syncFromCloud() }, SYNC_INTERVAL_MS)
   // 首次使用引导：同步后本地仍无任何布局数据（云端也没有）→ 弹出初始模式选择
   if (!hasStoredState(undefined, nav.currentScopeKey())) {
     setupOpen.value = true
@@ -155,13 +166,14 @@ async function onSignOut(): Promise<void> {
 onBeforeUnmount(() => {
   nav.dispose()
   if (pushTimer) clearTimeout(pushTimer)
+  if (syncTimer) clearInterval(syncTimer)
 })
 
 /**
  * 云端同步（tool_configs /v1/configs/nav_home/state）：
- *  - 启动：仅当本地 localStorage 没有布局数据（新设备/清过缓存/退出过登录）才用云端恢复，
- *    本地已有数据以本地为准（本地是主存储，避免旧云端覆盖新本地）；
- *  - 变更：state 深度变更后 5 秒无新操作自动 PUT（CAS 冲突自动取 actual 重试，本地优先）；
+ *  - 启动：本地无数据（新设备/清缓存/退出登录）先从云端恢复；本地有数据则走同一套版本比较；
+ *  - 变更：state 深度变更后 5 秒无新操作自动 PUT（CAS 冲突取 actual 重试）；
+ *  - 定时：每 30 秒拉取云端配置，按后端 revision 比较，云端版本更高就以云端为准覆盖本地；
  *  - 未登录/失败静默降级为纯本地模式，只更新状态文案，不弹错误。
  */
 async function syncOnBoot(): Promise<void> {
@@ -171,8 +183,10 @@ async function syncOnBoot(): Promise<void> {
     if (localEmpty) {
       const pulled = await cloud.pull()
       if (pulled.ok && pulled.payload) {
+        lastPushedAt = Date.now() // 抑制恢复写回触发的推送
+        cloud.acknowledge(pulled.revision ?? 0)
         nav.restoreBackup(JSON.stringify(pulled.payload))
-        cloudStatus.value = '已从云端恢复布局'
+        cloudStatus.value = `已从云端恢复布局（v${pulled.revision ?? 0}）`
         return
       }
       if (!pulled.ok) {
@@ -180,9 +194,11 @@ async function syncOnBoot(): Promise<void> {
         cloudStatus.value = `云端恢复失败：${pulled.message}`
         console.warn('[nav-sync] boot pull failed:', pulled.message)
       }
+      return // 云端也无数据：保留本地默认，等用户操作后再推送
     }
-    lastPushedAt = Date.now()
-    scheduleCloudPush()
+    // 本地已有数据：绝不在启动时盲目推送（旧设备会把过期布局覆盖到云端），
+    // 统一走版本比较，由 revision 决定谁是最新的。
+    await syncFromCloud()
   } catch (e) {
     cloudStatus.value = '云端同步不可用（网络/跨域被拦截），当前仅本地存储'
     console.warn('[nav-sync] boot sync failed:', e)
@@ -192,16 +208,23 @@ async function syncOnBoot(): Promise<void> {
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let pushing = false
 let lastPushedAt = 0
+/** 定时同步间隔：30 秒；与后端 revision 对比，以最新版本为准。 */
+const SYNC_INTERVAL_MS = 30_000
+let syncTimer: ReturnType<typeof setInterval> | null = null
+let syncing = false
+
 function scheduleCloudPush(): void {
   if (pushTimer) clearTimeout(pushTimer)
   // 用户无操作 5 秒后自动推送（每次变更重置计时，连续编辑只推最终状态）
-  pushTimer = setTimeout(pushToCloud, 5000)
+  pushTimer = setTimeout(() => { void pushToCloud() }, 5000)
 }
-async function pushToCloud(): Promise<void> {
-  if (pushing) return
+
+async function pushToCloud(): Promise<boolean> {
+  if (pushTimer) { clearTimeout(pushTimer); pushTimer = null }
+  if (pushing) return false
   if (!(await cloud.available())) {
     cloudStatus.value = '未登录 · 仅本地存储'
-    return
+    return false
   }
   pushing = true
   try {
@@ -209,16 +232,60 @@ async function pushToCloud(): Promise<void> {
     if (result.ok) {
       lastPushedAt = Date.now()
       cloudStatus.value = `已登录 · 云端已同步${result.revision ? `（v${result.revision}）` : ''}`
-    } else {
-      // 推送失败可见化：不再静默吞错（此前跨域被拦/后端异常时用户毫无感知）
-      cloudStatus.value = `云端同步失败：${result.message}`
-      console.warn('[nav-sync] push failed:', result.message)
+      return true
     }
+    // 推送失败可见化：不再静默吞错（此前跨域被拦/后端异常时用户毫无感知）
+    cloudStatus.value = `云端同步失败：${result.message}`
+    console.warn('[nav-sync] push failed:', result.message)
+    return false
   } catch (e) {
     cloudStatus.value = '云端同步失败（网络/跨域被拦截），布局仅保存在本地'
     console.warn('[nav-sync] push error:', e)
+    return false
   } finally {
     pushing = false
+  }
+}
+
+/**
+ * 定时拉取：先冲刷本地未推送变更（保证本地新数据不被云端旧版覆盖），
+ * 再比较后端 revision —— 仅当云端版本更高才以云端为准恢复本地。
+ */
+async function syncFromCloud(notify = false): Promise<void> {
+  if (syncing) return
+  if (!(await cloud.available())) return
+  syncing = true
+  try {
+    if (pushTimer) {
+      const pushed = await pushToCloud()
+      if (!pushed) {
+        cloudStatus.value = '本地有新变更且推送失败，暂不拉取云端'
+        return
+      }
+    }
+    const known = cloud.revision()
+    const pulled = await cloud.pull()
+    if (!pulled.ok) {
+      cloudStatus.value = `云端同步失败：${pulled.message}`
+      return
+    }
+    if (!pulled.payload) return // 云端暂无数据，保持本地
+    const remote = pulled.revision ?? 0
+    if (remote <= known) {
+      if (notify) cloudStatus.value = `云端已是最新（v${known}）`
+      return
+    }
+    // 先标记时间戳，避免 restoreBackup 写回被 watch 误判成「用户新改动」而回推
+    lastPushedAt = Date.now()
+    nav.restoreBackup(JSON.stringify(pulled.payload))
+    cloud.acknowledge(remote)
+    cloudStatus.value = `已同步云端最新布局（v${remote}）`
+    if (notify) MessagePlugin.info(`已同步云端最新布局（v${remote}）`)
+  } catch (e) {
+    cloudStatus.value = '云端同步失败（网络/跨域被拦截），布局仅保存在本地'
+    console.warn('[nav-sync] poll failed:', e)
+  } finally {
+    syncing = false
   }
 }
 // 布局/设置任何变更 → 防抖推送云端（本地 localStorage 落盘已在 useNavigation 内完成）
@@ -349,11 +416,23 @@ function onMenuRemove(): void {
   if (card) onRemoveCard(card.id)
 }
 
+/** 加入 Dock 后立刻落盘：addDockLink 走 250ms 防抖，快速刷新会丢，这里强制 persist。 */
+function addDockLinkNow(link: { title: string; url: string; favicon?: string }): void {
+  if (!/^https?:\/\//i.test(link.url)) return
+  if (nav.settings.value.dockLinks.some((l) => l.url === link.url)) {
+    MessagePlugin.info('该网址已在 Dock 中')
+    return
+  }
+  nav.addDockLink(link)
+  nav.persist()
+  MessagePlugin.success('已加入底部 Dock，拖到垃圾桶可移除')
+}
+
 function addCardToDock(card: NavCard | null): void {
   if (!card || card.kind !== 'link') return
   const data = (card.data ?? {}) as LinkCardData
-  nav.addDockLink({ title: card.title, url: data.url, favicon: data.favicon })
-  MessagePlugin.success('已加入底部 Dock，右键 Dock 图标可移除')
+  if (!data.url) return
+  addDockLinkNow({ title: card.title, url: data.url, favicon: data.favicon })
 }
 
 function onMenuAddDock(): void { addCardToDock(menuCard()) }
@@ -454,10 +533,23 @@ function onImport(text: string): void {
   }
 }
 
+/** 恢复默认 / 切换极简都会整体覆盖布局并落盘，必须先二次确认，防止误点丢失数据。 */
 function onReset(mode: 'default' | 'empty' = 'default'): void {
-  nav.initLayout(mode)
-  settingsOpen.value = false
-  MessagePlugin.success(mode === 'empty' ? '已切换为极简单模式，进入编辑即可添加图标' : '已恢复默认布局')
+  const isDefault = mode === 'default'
+  const dlg = DialogPlugin.confirm({
+    header: isDefault ? '确认恢复默认布局？' : '确认切换极简单模式？',
+    body: isDefault
+      ? '这会清空你当前的分类、网址卡片、小组件和设置，恢复为系统默认布局。操作不可撤销，也没有自动恢复；建议先点「导出备份」保存当前布局。确定继续吗？'
+      : '这会清空当前布局并切换为极简单模式，原有分类、卡片和设置都会被覆盖，操作不可撤销。建议先导出备份。确定继续吗？',
+    confirmBtn: { theme: 'danger', content: '确认清空并继续' },
+    cancelBtn: '取消',
+    onConfirm: () => {
+      nav.initLayout(mode)
+      settingsOpen.value = false
+      MessagePlugin.success(isDefault ? '已恢复默认布局' : '已切换为极简单模式，进入编辑即可添加图标')
+      dlg.hide()
+    },
+  })
 }
 
 /** 首次使用引导选择：极简 / 默认，落盘当前作用域后不再弹出。 */
@@ -486,9 +578,20 @@ function onRemoveCard(id: string): void {
 function onAddLink(payload: {
   url: string; title?: string; favicon?: string; group?: string
   desc?: string; textIcon?: string; iconBg?: string
+  target?: 'canvas' | 'dock'
 }): void {
+  if (payload.target === 'dock') {
+    addDockLinkNow({ title: payload.title || payload.url, url: payload.url, favicon: payload.favicon })
+    return
+  }
   nav.addLinkCard(payload)
   MessagePlugin.success('网址卡片已添加')
+}
+
+/** 设置 → Dock 应用管理：关掉设置，直接在组件中心里选网站或手工添加。 */
+function onAddDockFromMarket(): void {
+  settingsOpen.value = false
+  openMarket('dock', 'online')
 }
 
 function onAddWidget(kind: import('../types.ts').WidgetKind): void {
@@ -600,7 +703,7 @@ function onPageOverflow(dir: 1 | -1): void {
         @add-board="onAddBoard"
         @rename-board="nav.renameBoard"
         @remove-board="onRemoveBoard"
-        @open-market="marketOpen = true"
+        @open-market="openMarket()"
         @open-settings="() => openSettings('general')"
         @open-url="openExternal"
         @account="onAccount"
@@ -623,7 +726,7 @@ function onPageOverflow(dir: 1 | -1): void {
             :class="{ 'mobile-boards__chip--active': b.id === nav.state.value.activeBoardId }"
             @click="nav.setActiveBoard(b.id)"
           >{{ b.name }}</button>
-          <button type="button" class="mobile-boards__chip mobile-boards__chip--add" @click="marketOpen = true">＋</button>
+          <button type="button" class="mobile-boards__chip mobile-boards__chip--add" @click="openMarket()">＋</button>
         </nav>
 
         <PageClock
@@ -665,9 +768,8 @@ function onPageOverflow(dir: 1 | -1): void {
           @open="openCard"
           @update-data="onUpdateData"
           @contextmenu="onContext"
-          @drag-to-dock="onDropToDock"
           @dock-drop="onDockDrop"
-          @open-market="marketOpen = true"
+          @open-market="openMarket()"
           @page-overflow="onPageOverflow"
         />
       </main>
@@ -687,6 +789,8 @@ function onPageOverflow(dir: 1 | -1): void {
         v-if="marketOpen"
         :existing-urls="existingUrls"
         :tags="boardTags"
+        :target="marketTarget"
+        :initial-tab="marketInitialTab"
         @close="marketOpen = false"
         @minimize="minimizeDialog('market')"
         @add-link="onAddLink"
@@ -732,6 +836,7 @@ function onPageOverflow(dir: 1 | -1): void {
       @update-settings="nav.updateSettings"
       @account="onAccount"
       @signout="onSignOut"
+      @add-dock="onAddDockFromMarket"
       @export="onExport"
       @import="onImport"
       @reset="onReset"

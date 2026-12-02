@@ -7,9 +7,13 @@ CORS / 用户网络 / 第三方服务存活影响，长尾域名仍会失败。i
 
   GET /v1/favicon?host=jd.com
     1. 磁盘缓存命中且未过 TTL → 直接返回字节（Cache-Control 7 天 immutable）；
-    2. 未命中（或 TTL 过期重抓）→ 按聚合源链服务端抓取 → 成功转存磁盘并返回；
+    2. 未命中（或 TTL 过期重抓）→ 并发抓取聚合源链 → 成功转存磁盘并返回；
     3. 全部失败 → 404（no-store；前端回退自身多源链，浏览器层 IndexedDB 固化
        继续作为第三层兜底）。
+
+占位假图防护：favicon.im 对未知域名返回一张 200 的「灰圈 + 斜体 f」SVG
+（浏览器会显示成字母 f 并被前端固化）。抓取与缓存读取都会识别并丢弃这类图，
+避免假图被 7 天 immutable 缓存毒化。
 
 SSRF 防护（本接口会按用户输入发起出站请求，必须 fail-closed）：
   - host 必须匹配公网域名白名单正则（拒绝 IP 字面量 / 端口 / 凭证 / 下划线）；
@@ -132,6 +136,25 @@ def sniff_image_type(body: bytes) -> str | None:
     return None
 
 
+def is_placeholder_icon(body: bytes, content_type: str) -> bool:
+    """识别聚合源的默认占位图（尤其 favicon.im 的「灰圈 + 斜体 f」SVG）。
+
+    这类图 HTTP 200 + image/*，魔数嗅探完全合法，但并不是站点真实图标。
+    特征来自实测响应：<circle> 灰底 + <text> 单个 f/viewBox 100x100。
+    只对小体积 SVG 生效，避免误杀站点自己的正规 SVG logo。
+    """
+    if not content_type.startswith("image/svg+xml") or len(body) > 4096:
+        return False
+    head = body[:4096].decode("utf-8", "ignore").lower()
+    if "<svg" not in head:
+        return False
+    if "<circle" in head and "<text" in head and re.search(r">\s*f\s*<", head):
+        return True
+    if 'viewbox="0 0 100 100"' in head and "#808080" in head:
+        return True
+    return False
+
+
 async def _fetch_one(url: str) -> tuple[bytes, str] | None:
     """抓单个候选：不跟随重定向、限图片内容、限量 512KB。失败返回 None（不抛）。
 
@@ -157,20 +180,36 @@ async def _fetch_one(url: str) -> tuple[bytes, str] | None:
                     if not sniffed:
                         return None
                     content_type = sniffed
+                if is_placeholder_icon(bytes(body), content_type):
+                    return None
                 return bytes(body), content_type
     except Exception:  # noqa: BLE001 —— 抓取链任何失败都只是「换下一候选」
         return None
 
 
+# 聚合源链：favicon.im 高清优先（后端过滤其占位图），再补直连苹果图标 / ico /
+# 国内 cccyun / DuckDuckGo / Google。全部由已校验的公网 host 拼出。
+FAVICON_CANDIDATE_TEMPLATES = (
+    "https://favicon.im/{host}?larger=true",
+    "https://{host}/apple-touch-icon.png",
+    "https://{host}/favicon.ico",
+    "https://favicon.cccyun.cc/{host}",
+    "https://icons.duckduckgo.com/ip3/{host}.ico",
+    "https://www.google.com/s2/favicons?domain={host}&sz=128",
+)
+
+
 async def fetch_candidates(host: str) -> tuple[bytes, str] | None:
-    """聚合源链抓取（清晰度优先，与前端链序一致）。"""
-    for url in (
-        f"https://favicon.im/{host}?larger=true",
-        f"https://favicon.cccyun.cc/{host}",
-        f"https://{host}/favicon.ico",
-    ):
-        result = await _fetch_one(url)
-        if result:
+    """并发抓取全部候选，按优先级返回第一个有效图标（占位图已由 _fetch_one 过滤）。
+
+    并发而非串行：慢站点的 5s 超时不再累加成 30s 首图标延迟；per-host 锁与
+    7 天缓存保证 misses 不会反复打爆出站配额。
+    """
+    urls = [template.format(host=host) for template in FAVICON_CANDIDATE_TEMPLATES]
+    results = await asyncio.gather(*(_fetch_one(url) for url in urls), return_exceptions=True)
+    for result in results:
+        # _fetch_one 已过滤一次；这里再兜一层，避免 mock/代理层绕过导致假图被固化
+        if isinstance(result, tuple) and result[0] and not is_placeholder_icon(result[0], result[1]):
             return result
     return None
 
@@ -197,7 +236,11 @@ def _load_cache(host: str, ignore_ttl: bool = False) -> tuple[bytes, str] | None
         body = bin_path.read_bytes()
         if not body:
             return None
-        return body, str(meta.get("content_type") or "image/png")
+        content_type = str(meta.get("content_type") or "image/png")
+        # 历史版本可能固化过 favicon.im 的假图：读取时也拦截，让本次请求重抓真实图标
+        if is_placeholder_icon(body, content_type):
+            return None
+        return body, content_type
     except (OSError, ValueError, json.JSONDecodeError):
         return None
 

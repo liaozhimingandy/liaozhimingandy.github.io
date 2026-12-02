@@ -1,6 +1,6 @@
 /**
- * 天气数据（纯 Web，免 key）：IP 定位或指定城市 -> Open-Meteo。
- * 所有 fetch 都带超时与降级，失败时组件展示上一次缓存或提示，不影响页面。
+ * 天气数据（纯 Web，免 key）：用户城市 → 已授权浏览器定位 → IP 定位 → 北京兜底 → Open-Meteo。
+ * 定位结果缓存 6 小时；所有 fetch 都带超时与降级，失败时组件展示上一次缓存或提示，不影响页面。
  */
 import type { WeatherForecast } from './types.ts'
 
@@ -57,17 +57,105 @@ async function getJson<T>(url: string, timeoutMs = 6000): Promise<T> {
   }
 }
 
-/** 无城市时用 IP 粗定位；失败回退北京坐标（保证组件永远有内容）。 */
-async function locate(): Promise<{ lat: number; lon: number; city: string }> {
+interface UserLocation {
+  lat: number
+  lon: number
+  city: string
+}
+
+/** 定位结果缓存 6 小时：避免每次进页面都打一轮外部定位/逆地理接口。 */
+const LOCATION_CACHE_KEY = 'nav.weather.location'
+const LOCATION_TTL_MS = 6 * 60 * 60 * 1000
+
+function readLocationCache(): UserLocation | null {
   try {
-    const ip = await getJson<{ city?: string; latitude?: number; longitude?: number }>(
-      'https://ipapi.co/json/', 5000,
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(LOCATION_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as UserLocation & { ts?: number }
+    if (
+      typeof parsed.ts === 'number' && Date.now() - parsed.ts < LOCATION_TTL_MS
+      && Number.isFinite(parsed.lat) && Number.isFinite(parsed.lon)
+    ) return parsed
+  } catch { /* 缓存损坏：当作未缓存 */ }
+  return null
+}
+
+function writeLocationCache(loc: UserLocation): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify({ ...loc, ts: Date.now() }))
+  } catch { /* 隐私模式禁用存储：不影响本次天气 */ }
+}
+
+/** 经纬度 → 中文城市名（BigDataCloud 免 key 逆地理，失败时返回空）。 */
+async function reverseCity(lat: number, lon: number): Promise<string> {
+  try {
+    const geo = await getJson<{ city?: string; locality?: string; principalSubdivision?: string }>(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=zh`,
+      4000,
     )
-    if (typeof ip.latitude === 'number' && typeof ip.longitude === 'number') {
-      return { lat: ip.latitude, lon: ip.longitude, city: ip.city || '当前位置' }
+    return (geo.city || geo.locality || geo.principalSubdivision || '').trim()
+  } catch { return '' }
+}
+
+/**
+ * 浏览器精确定位：仅在用户**已经授权**时才调用，避免每次打开都弹权限框；
+ * 未授权/不支持时直接走 IP 粗定位。
+ */
+async function browserLocation(): Promise<UserLocation | null> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return null
+  try {
+    if (navigator.permissions?.query) {
+      const status = await navigator.permissions.query({ name: 'geolocation' })
+      if (status.state !== 'granted') return null
     }
-  } catch { /* 回退 */ }
-  return { lat: 39.9042, lon: 116.4074, city: '北京' }
+  } catch { return null }
+  return new Promise((resolve) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (value: UserLocation | null): void => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolve(value)
+    }
+    timer = setTimeout(() => finish(null), 5000)
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          void reverseCity(pos.coords.latitude, pos.coords.longitude).then((city) => {
+            finish({ lat: pos.coords.latitude, lon: pos.coords.longitude, city: city || '当前位置' })
+          })
+        },
+        () => finish(null),
+        { enableHighAccuracy: false, timeout: 4500, maximumAge: 10 * 60 * 1000 },
+      )
+    } catch { finish(null) }
+  })
+}
+
+/** IP 粗定位多服务降级：ipwho.is 为主（实测国内可达），ipapi.co 被 Cloudflare 挡时自动换。 */
+async function ipLocation(): Promise<UserLocation | null> {
+  for (const endpoint of ['https://ipwho.is/', 'https://ipapi.co/json/']) {
+    try {
+      const ip = await getJson<{ city?: string; latitude?: number; longitude?: number }>(endpoint, 4000)
+      if (typeof ip.latitude !== 'number' || typeof ip.longitude !== 'number') continue
+      const city = (await reverseCity(ip.latitude, ip.longitude)) || ip.city?.trim() || '当前位置'
+      return { lat: ip.latitude, lon: ip.longitude, city }
+    } catch { /* 换下一个定位服务 */ }
+  }
+  return null
+}
+
+/** 用户未指定城市时：缓存 → 已授权浏览器定位 → IP 定位 → 北京兜底。 */
+async function locate(): Promise<UserLocation> {
+  const cached = readLocationCache()
+  if (cached) return cached
+  const loc = (await browserLocation()) ?? (await ipLocation())
+    ?? { lat: 39.9042, lon: 116.4074, city: '北京' }
+  writeLocationCache(loc)
+  return loc
 }
 
 export async function fetchWeather(city?: string): Promise<WeatherInfo> {

@@ -8,7 +8,9 @@ import {
 import { createDefaultState } from '../src/navigation/defaults.ts'
 import { normalizeState } from '../src/navigation/storage.ts'
 import { SIZE_TO_GRID, inferSize } from '../src/navigation/types.ts'
-import { faviconChain, primaryFavicon } from '../src/navigation/metadata.ts'
+import { faviconChain, primaryFavicon, withUtmSource } from '../src/navigation/metadata.ts'
+import { nameInitial } from '../src/navigation/iconText.ts'
+import { isPlaceholderIconData } from '../src/navigation/faviconStore.ts'
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 function read(rel: string): string {
@@ -58,14 +60,16 @@ test('设置默认值与迁移：deskColumns=0 自动 / deskGap=30；旧默认�
   assert.equal(fixed.settings.deskGap, 20)
 })
 
-test('favicon 多源候选链：服务端固化源链首、自定义优先、高清源 favicon.im 次选、直连与 Google 兜底', () => {
+test('favicon 多源候选链：服务端固化源链首、自定义优先、直连高清图标与 Google 兜底，不再直连 favicon.im', () => {
   const chain = faviconChain('https://www.taobao.com/')
   // 方案 A：服务端固化源 /v1/favicon 链首（apiBase 空 = 同源相对路径，node 下同）
   assert.equal(chain[0], '/v1/favicon?host=www.taobao.com', '服务端固化源链首（后端抓取转存 + 7 天长缓存）')
-  assert.equal(chain[1], 'https://favicon.im/www.taobao.com?larger=true', '次选高清源 favicon.im（实测 96~512px；cccyun 多数站只给 32px ICO 放大必糊）')
+  assert.equal(chain[1], 'https://www.taobao.com/apple-touch-icon.png', '次选站点高清苹果图标')
+  assert.equal(chain[2], 'https://www.taobao.com/favicon.ico', '再退站点 ico')
   assert.ok(chain.some((s) => s.includes('favicon.cccyun.cc')), 'cccyun 兜底')
-  assert.equal(chain[3], 'https://www.taobao.com/favicon.ico', '站点直连排其后')
+  assert.ok(chain.some((s) => s.includes('icons.duckduckgo.com')), 'DuckDuckGo 兜底')
   assert.ok(chain.some((s) => s.includes('google.com/s2/favicons')), 'Google s2 兜底')
+  assert.ok(!chain.some((s) => s.includes('favicon.im')), 'favicon.im 占位假图只由后端过滤，不进浏览器候选链')
   // 自定义图标（含 dataURL）排最前
   const withCustom = faviconChain('https://github.com/', 'data:image/png;base64,xxx')
   assert.equal(withCustom[0], 'data:image/png;base64,xxx')
@@ -321,10 +325,17 @@ test('云端同步：tool_configs /v1/configs/nav_home/state 接线（CAS + 本�
   assert.match(cloud, /expected_revision/, 'CAS 乐观锁')
   assert.match(cloud, /resp\.status === 409/, '冲突处理')
   assert.match(cloud, /normalizeState\(rec\.value\)/, '云端数据收敛')
+  assert.match(cloud, /revision\(\): number/, '暴露当前云端版本号')
+  assert.match(cloud, /acknowledge\(revision: number\)/, '采用远端版本后更新 CAS 基线')
   const view = read('navigation/views/NavHomeView.vue')
   assert.match(view, /syncOnBoot/, '启动同步')
   assert.match(view, /scheduleCloudPush/, '变更防抖推送')
   assert.match(view, /currentScopeKey\(\)/, '本地无数据才恢复云端（按用户作用域判断）')
+  assert.match(view, /SYNC_INTERVAL_MS = 30_000/, '30 秒定时同步')
+  assert.match(view, /setInterval\(\(\) => \{ void syncFromCloud\(\) \}, SYNC_INTERVAL_MS\)/, '定时器接线')
+  assert.match(view, /remote <= known/, '只有云端版本号更高才覆盖本地')
+  assert.match(view, /cloud\.acknowledge\(remote\)/, '应用远端配置后同步版本基线')
+  assert.match(view, /if \(pushTimer\)[\s\S]{0,120}pushToCloud\(\)/, '拉取前先冲刷本地待推送变更')
   const backendSql = new URL('../../backend/sql/012_add_nav_home_tool.sql', import.meta.url)
   const sql = readFileSync(backendSql, 'utf-8')
   assert.match(sql, /'NAV_HOME'/, '后端种子注册 nav-home 工具')
@@ -629,7 +640,7 @@ test('设置用户区动态显示登录者（不再硬编码游客），退出�
 
 test('自动同步：变更后无操作 5 秒自动推送云端', () => {
   const view = read('navigation/views/NavHomeView.vue')
-  assert.match(view, /setTimeout\(pushToCloud, 5000\)/, '无操作 5 秒后推送')
+  assert.match(view, /setTimeout\(\(\) => \{ void pushToCloud\(\) \}, 5000\)/, '无操作 5 秒后推送')
   assert.match(view, /每次变更重置计时/, '连续编辑只推最终状态')
 })
 
@@ -923,14 +934,14 @@ test('第三十五轮：图标格透明无毛玻璃 + 跳转带 utm_source（间
   assert.match(storage, /DESK_GAP_LEGACY_DEFAULTS\.includes\(raw\.deskGap as number\)/, '存量 16/8px 一次性迁移到 30px')
   const meta = read('navigation/metadata.ts')
   assert.match(meta, /export function withUtmSource/, 'UTM 工具函数')
-  assert.match(meta, /utm_source/, '来源参数 alsoapp.com')
+  assert.match(meta, /currentUtmSource\(\)/, '来源参数取当前部署域名')
   const home = read('navigation/views/NavHomeView.vue')
   assert.match(home, /withUtmSource\(url\)/, '卡片/Dock 跳转带来源')
   const folder = read('navigation/components/widgets/FolderWidget.vue')
   assert.match(folder, /withUtmSource\(url\)/, '文件夹链接跳转带来源')
 })
 
-test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高清源 favicon.im 主源', () => {
+test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + 服务端固化源为主、占位假图由后端过滤', () => {
   const lights = read('navigation/components/MacTrafficLights.vue')
   const minIdx = lights.indexOf('mac-light--min')
   const zoomIdx = lights.indexOf('mac-light--zoom')
@@ -938,13 +949,13 @@ test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高
   assert.ok(minIdx > 0 && minIdx < zoomIdx && zoomIdx < closeIdx, '模板顺序：最小化 → 放大 → 关闭')
   const meta = read('navigation/metadata.ts')
   assert.ok(
-    meta.indexOf('favicon.im') < meta.indexOf('favicon.cccyun.cc'),
-    '候选链 favicon.im（高清）先于 cccyun（32px ICO）',
+    meta.indexOf('/v1/favicon') < meta.indexOf('apple-touch-icon'),
+    '服务端固化源先于任何浏览器直连候选',
   )
-  assert.match(meta, /96~512px/, '高清实测数据入注释')
+  assert.match(meta, /占位假图/, '注释说明 favicon.im 假图由后端过滤')
 })
 
-test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高清源 favicon.im 主源', () => {
+test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + 服务端固化源为主、占位假图由后端过滤', () => {
   const lights = read('navigation/components/MacTrafficLights.vue')
   const minIdx = lights.indexOf('mac-light--min')
   const zoomIdx = lights.indexOf('mac-light--zoom')
@@ -952,10 +963,10 @@ test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高
   assert.ok(minIdx > 0 && minIdx < zoomIdx && zoomIdx < closeIdx, '模板顺序：最小化 → 放大 → 关闭')
   const meta = read('navigation/metadata.ts')
   assert.ok(
-    meta.indexOf('favicon.im') < meta.indexOf('favicon.cccyun.cc'),
-    '候选链 favicon.im（高清）先于 cccyun（32px ICO）',
+    meta.indexOf('/v1/favicon') < meta.indexOf('apple-touch-icon'),
+    '服务端固化源先于任何浏览器直连候选',
   )
-  assert.match(meta, /96~512px/, '高清实测数据入注释')
+  assert.match(meta, /占位假图/, '注释说明 favicon.im 假图由后端过滤')
 })
 
 test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧菜单 16px 字体', () => {
@@ -1060,7 +1071,9 @@ test('第四十四轮：favicon 服务端固化（方案 A）——后端 /v1/fa
   assert.match(py, /follow_redirects=False/, '抓取不跟随重定向（SSRF）')
   assert.match(py, /MAX_ICON_BYTES = 512 \* 1024/, '响应限 512KB')
   assert.match(py, /IMMUTABLE_CACHE/, '7 天长缓存 immutable')
-  assert.match(py, /favicon\.im/, '服务端抓取链复用前端链序（favicon.im 首选）')
+  assert.match(py, /favicon\.im/, '后端仍抓取 favicon.im 高清源')
+  assert.match(py, /is_placeholder_icon/, '后端识别并丢弃「灰圈 f」占位图')
+  assert.match(py, /FAVICON_CANDIDATE_TEMPLATES/, '多候选并发抓取提升命中率')
   assert.match(py, /ignore_ttl/, '过期重抓失败回落旧缓存')
   assert.match(py, /_per_host_locks/, '同 host 并发合并防穿透')
   const settings = readSource('backend/src/app/core/config.py')
@@ -1084,10 +1097,9 @@ test('默认链接审查清理（2026-12）：失效/冷门移除、改版旧链
   for (const dead of ['chatgpt.com/', 'claude.ai/', 'gemini.google.com/', 'poe.com/', 'huggingface.co/', 'mubu.com/']) {
     assert.ok(!urls.some((u) => u.includes(dead)), `默认库不含失效/冷门链接 ${dead}`)
   }
-  assert.ok(urls.includes('https://www.qianwen.com/'), '通义千问修正到 qianwen.com（旧入口跳阿里云活动页）')
-  assert.ok(urls.includes('https://www.kimi.com/'), 'Kimi 规范域名')
-  assert.ok(urls.includes('https://ct.ctrip.com/'), '携程商旅修正到商旅子站（原误挂 ctrip.com 首页）')
-  assert.ok(state.boards.find((b) => b.name === 'AI')!.cards.length === 7, 'AI 分类保留 7 个国内可用入口')
+  assert.ok(!urls.some((u) => u.includes('tongyi.aliyun.com')), '默认库已移除改版旧入口')
+  assert.equal(state.boards.length, 5, '默认分类精简为首页 + AI/娱乐/办公/游戏')
+  assert.equal(state.boards.find((b) => b.name === 'AI')!.cards.length, 2, 'AI 分类只保留 DeepSeek/豆包')
   // 存量状态：预置旧链被清理/改写，用户自定义的同域链接不受影响
   const stub = (title: string, url: string) => ({ id: `c-${title}`, kind: 'link', title, w: 1, h: 1, data: { url } })
   const migrated = normalizeState({
@@ -1105,4 +1117,76 @@ test('默认链接审查清理（2026-12）：失效/冷门移除、改版旧链
     'https://www.notion.com/',
     'https://chatgpt.com/my',
   ], '预置失效链接删除、旧链规范域名、自定义链接保留')
+})
+
+test('图标找不到时用名称文字兜底，不再显示第三方占位图的 f', () => {
+  assert.equal(nameInitial('龙华-单点登录地址'), '龙华')
+  assert.equal(nameInitial('GitHub'), 'G')
+  assert.equal(nameInitial(''), 'L')
+  const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+    + '<circle cx="50" cy="50" r="40" fill="#808080" />'
+    + '<text x="50" y="65" font-style="italic">f</text></svg>'
+  const dataUrl = `data:image/svg+xml;base64,${Buffer.from(placeholder).toString('base64')}`
+  assert.equal(isPlaceholderIconData(dataUrl), true, '历史固化的灰圈 f 假图必须识别')
+  assert.equal(isPlaceholderIconData('data:image/png;base64,iVBORw0KGgo='), false, '正常 PNG 不误杀')
+})
+
+test('导航跳转 utm_source 跟随当前部署域名', () => {
+  Object.defineProperty(globalThis, 'window', {
+    value: { location: { hostname: 'go.openaim.cn' } },
+    configurable: true,
+  })
+  try {
+    assert.equal(
+      withUtmSource('https://example.com/'),
+      'https://example.com/?utm_source=go.openaim.cn',
+    )
+    assert.equal(
+      withUtmSource('https://example.com/?utm_source=partner'),
+      'https://example.com/?utm_source=partner',
+      '已有来源不覆盖',
+    )
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
+test('破坏性「恢复默认布局」必须先二次确认且提示不可恢复', () => {
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /DialogPlugin\.confirm/, '恢复布局接入二次确认弹窗')
+  assert.match(home, /不可撤销/, '明确告知无法自动恢复')
+  assert.match(home, /导出备份/, '引导用户先备份')
+  assert.match(home, /theme: 'danger'/, '危险操作使用红色确认按钮')
+})
+
+test('天气组件按用户所在地区定位，失败才回退北京', () => {
+  const weather = read('navigation/weather.ts')
+  assert.match(weather, /navigator\.geolocation/, '已授权时用浏览器精确定位')
+  assert.match(weather, /ipwho\.is/, '国内可达的 IP 定位主服务')
+  assert.match(weather, /reverse-geocode-client/, '经纬度反查中文城市名')
+  assert.match(weather, /lat: 39\.9042, lon: 116\.4074, city: '北京'/, '仅最终兜底仍为北京')
+  const widget = read('navigation/components/widgets/WeatherWidget.vue')
+  assert.match(widget, /fetchWeather\(data\.value\.city\)/, '用户指定城市仍优先')
+})
+
+test('添加标签加号块与普通图标格同尺寸/同圆角，文字移出格子', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /\.desk-add__icon \{[\s\S]*?height: min\(100%, var\(--app-icon-size, 60px\)\)/, '同格高钳制')
+  assert.match(canvas, /\.desk-add__icon \{[\s\S]*?aspect-ratio: 1/, '正方形')
+  assert.match(canvas, /\.desk-add__icon \{[\s\S]*?var\(--icon-radius/, '圆角跟随设置')
+  assert.match(canvas, /\.desk-add__text \{[\s\S]*?position: absolute; top: 100%/, '文字悬挂格外不挤占图标位置')
+})
+
+test('设置里 Dock 添加改为调出组件中心（在线选站 / 手工填写）', () => {
+  const settings = read('navigation/components/SettingsDialog.vue')
+  assert.match(settings, /emit\('add-dock'\)/, '设置按钮改为发出 add-dock')
+  assert.doesNotMatch(settings, /dockUrl|dockTitle/, '不再让用户输入名称+网址')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /target\?: 'canvas' \| 'dock'/, '市场支持添加目标')
+  assert.match(market, /target: props\.target \?\? 'canvas'/, '添加事件携带目标')
+  assert.match(market, /props\.target === 'dock' \? TABS\.filter/, 'Dock 模式隐藏小组件 Tab')
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /@add-dock="onAddDockFromMarket"/, '设置与市场接线')
+  assert.match(view, /openMarket\('dock', 'online'\)/, '默认打开在线选站')
+  assert.match(view, /payload\.target === 'dock'/, '按目标分流到 Dock')
 })

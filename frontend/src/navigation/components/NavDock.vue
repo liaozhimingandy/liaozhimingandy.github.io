@@ -4,11 +4,12 @@
  *  - 居中圆角药丸 + 毛玻璃，浮在壁纸上方（不是通栏条）；
  *  - 图标横排，常驻收藏；Dock 图标可拖拽（编辑态拖回画布新建卡片）；
  *  - 右端「分隔线 + 垃圾桶」：把 Dock 图标拖到垃圾桶即移除（右键不触发任何操作，防误删）；
- *  - 编辑模式下整栏高亮虚线，可把画布卡片（Alt + 拖拽）拖入常驻。
+ *  - 编辑模式下整栏高亮虚线，画布链接卡片直接拖入即可常驻（浏览态也接受）。
  */
 import { ref } from 'vue'
 import { DeleteIcon } from 'tdesign-icons-vue-next'
 import { useFaviconFallback } from '../faviconRuntime.ts'
+import { nameInitial } from '../iconText.ts'
 import type { DockLink, NavSettings } from '../types.ts'
 
 const props = defineProps<{
@@ -106,13 +107,13 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
             @error="onIconError(link)"
           />
           <span v-if="phaseOf(link) === 'loading'" class="wt-dock__skeleton" />
-          <span v-if="phaseOf(link) === 'text'">{{ link.title.charAt(0).toUpperCase() }}</span>
+          <span v-if="phaseOf(link) === 'text'">{{ nameInitial(link.title) }}</span>
         </template>
-        <span v-else>{{ link.title.charAt(0).toUpperCase() }}</span>
+        <span v-else>{{ nameInitial(link.title) }}</span>
       </button>
 
       <span v-if="!settings.dockLinks.length" class="wt-dock__empty">
-        {{ editing ? '把网址卡片拖到这里常驻（Alt + 拖拽）' : 'Dock 还是空的，进入编辑后拖入卡片' }}
+        {{ editing ? '把网址卡片拖到这里常驻' : 'Dock 还是空的，拖入网址卡片或到设置里添加' }}
       </span>
 
       <!-- 分隔线 + 垃圾桶：Dock 图标或画布卡片拖上来即移除（stop 防冒泡触发 Dock 添加） -->

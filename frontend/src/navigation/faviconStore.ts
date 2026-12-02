@@ -34,6 +34,27 @@ export interface CachedIcon {
 /** 同步热缓存：预热完成/写入成功后命中，渲染层零异步成本。 */
 const hot = new Map<string, string>()
 
+function decodeSvgDataUrl(data: string): string {
+  try {
+    if (data.startsWith('data:image/svg+xml;base64,')) {
+      return typeof atob === 'function' ? atob(data.slice('data:image/svg+xml;base64,'.length)) : ''
+    }
+    if (data.startsWith('data:image/svg+xml')) {
+      return decodeURIComponent(data.slice(data.indexOf(',') + 1))
+    }
+  } catch { /* 解码失败：按非 SVG 处理 */ }
+  return ''
+}
+
+/** 识别 favicon.im 的「灰圈 + 斜体 f」占位 SVG（HTTP 200 假图，曾被固化后一直显示 f）。 */
+export function isPlaceholderIconData(data: string): boolean {
+  const svg = decodeSvgDataUrl(data).toLowerCase()
+  if (!svg.includes('<svg')) return false
+  return (
+    svg.includes('<circle') && svg.includes('<text') && /<text[^>]*>\s*f\s*<\/text>/.test(svg)
+  ) || (svg.includes('viewbox="0 0 100 100"') && svg.includes('#808080'))
+}
+
 let opening: Promise<IDBDatabase | null> | null = null
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -69,7 +90,8 @@ function warm(): void {
         if (!cur) return
         const rec = cur.value as CachedIcon
         if (rec?.url && rec?.data && typeof rec.ts === 'number') {
-          if (now - rec.ts < ICON_TTL) hot.set(rec.url, rec.data)
+          if (isPlaceholderIconData(rec.data)) cur.delete()
+          else if (now - rec.ts < ICON_TTL) hot.set(rec.url, rec.data)
           else cur.delete()
         }
         cur.continue()
@@ -81,7 +103,9 @@ warm()
 
 /** 命中本地固化的图标（url → dataURL），无则 null。 */
 export function getCachedIcon(url: string): string | null {
-  return hot.get(url) ?? null
+  const data = hot.get(url)
+  if (!data || isPlaceholderIconData(data)) return null
+  return data
 }
 
 /** 异步 fetch 候选图并固化（onLoad 成功后调用；任何失败静默放弃）。 */
@@ -99,6 +123,7 @@ export function cacheIcon(url: string, src: string): void {
         fr.onerror = () => reject(fr.error)
         fr.readAsDataURL(blob)
       })
+      if (isPlaceholderIconData(data)) return
       hot.set(url, data)
       const db = await openDb()
       if (!db) return

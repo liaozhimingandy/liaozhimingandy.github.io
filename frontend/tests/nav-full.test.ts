@@ -52,19 +52,21 @@ test('旧版单条便签迁移为多条，主题 system 与模糊度被保留', 
   assert.equal(DEFAULT_SETTINGS.wallpaperBlur, 0)
 })
 
-test('右键菜单、Alt 拖拽入 Dock 与主题跟随系统已接入', () => {
+test('右键菜单、直接拖拽入 Dock 与主题跟随系统已接入', () => {
   const context = read('navigation/components/ContextMenu.vue')
   assert.match(context, /复制卡片/)
   assert.match(context, /加入底部 Dock/)
   assert.match(context, /更换壁纸/)
   const canvas = read('navigation/components/NavCanvas.vue')
-  // Alt 拖拽入 Dock 逻辑在画布 wrapper 上（拖拽统一由 TransitionGroup 子项处理）
-  assert.match(canvas, /e\.altKey/)
-  assert.match(canvas, /application\/x-nav-dock/)
+  // 写入方与读取方必须用同一个 MIME 键，否则拖到 Dock 什么都不发生
+  assert.match(canvas, /setData\('application\/x-nav-card', card\.id\)/, '画布拖拽写入 Dock 识别键')
+  assert.doesNotMatch(canvas, /e\.altKey/, '普通拖拽即可加入 Dock，无需按 Alt')
   const dock = read('navigation/components/NavDock.vue')
   assert.match(dock, /getData\('application\/x-nav-card'\)/)
+  assert.match(dock, /@drop\.stop\.prevent="onTrashDrop/, '垃圾桶阻止冒泡，不与 Dock 添加冲突')
   assert.match(dock, /remove-dock/)
   const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /nav\.persist\(\)/, '加入 Dock 后立即落盘，防抖不吞更新')
   assert.match(view, /<ContextMenu/)
   assert.match(view, /nav\.effectiveMode\.value/)
   assert.match(view, /duplicateCard/)

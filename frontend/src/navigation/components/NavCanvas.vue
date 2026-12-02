@@ -20,7 +20,7 @@ import {
 } from '../layout.ts'
 import { useViewport } from '../useViewport.ts'
 import { createLongPress } from '../useLongPress.ts'
-import type { CardData, LinkCardData, NavCard as NavCardType } from '../types.ts'
+import type { CardData, NavCard as NavCardType } from '../types.ts'
 
 const props = defineProps<{
   cards: NavCardType[]
@@ -45,7 +45,6 @@ const emit = defineEmits<{
   (e: 'open', card: NavCardType): void
   (e: 'update-data', id: string, data: CardData): void
   (e: 'contextmenu', event: MouseEvent, card: NavCardType | null): void
-  (e: 'drag-to-dock', id: string): void
   (e: 'dock-drop', link: { url: string; title?: string; favicon?: string }): void
   (e: 'reorder', list: NavCardType[]): void
   (e: 'resize', id: string, w: number, h: number): void
@@ -261,27 +260,18 @@ const folderTarget = ref<string | null>(null)
 
 function onItemDragStart(e: DragEvent, card: NavCardType, index: number): void {
   // 全部卡片（链接/文件夹/小组件）浏览态与编辑态都可拖拽换位（TabPlus 同款桌面拖拽排序）
-  // Alt + 拖拽 = 把链接图标加入底部 Dock（沿用原有交互）
-  if (e.altKey && card.kind === 'link') {
-    const link = (card.data ?? {}) as LinkCardData
-    e.dataTransfer?.setData('application/x-nav-dock', JSON.stringify({
-      url: link.url,
-      title: card.title || link.siteTitle,
-      favicon: link.favicon,
-    }))
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
-    emit('drag-to-dock', card.id)
-    return
-  }
   dragId.value = card.id
   dragIndex.value = index
   dragSource.value = card
   dragGridRect.value = containerRef.value?.getBoundingClientRect() ?? null
   e.dataTransfer?.setData('text/plain', card.id)
-  // 专用键：Dock 垃圾桶据此识别「画布卡片拖入」，松手即删除（与 Dock 图标同一交互）。
-  // 不用 application/x-nav-card（Dock 根部 drop 会把它当「常驻 Dock」添加，与删除冲突）。
+  // 专用键：Dock 垃圾桶据此识别「画布卡片拖入」，松手即删除。
+  // 垃圾桶 drop 带 .stop.prevent，不会冒泡到 Dock 根部的「加入常驻」逻辑。
   e.dataTransfer?.setData('application/x-nav-trash', card.id)
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+  // Dock 根部 drop 读取此键把链接图标加入常驻（复制，源卡片保留）。
+  // 必须与 NavDock.onDrop 的 getData 键完全一致，否则拖过去什么都不发生。
+  if (card.kind === 'link') e.dataTransfer?.setData('application/x-nav-card', card.id)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove'
 }
 
 function onItemDragOver(e: DragEvent, index: number): void {
@@ -565,7 +555,7 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
         title="打开组件市场，添加网址标签或小组件"
         @click="emit('open-market')"
       >
-        <div class="desk-add__icon"><AddIcon size="22px" /></div>
+        <div class="desk-add__icon"><AddIcon size="1em" /></div>
         <div class="desk-add__text">添加标签</div>
       </div>
     </TransitionGroup>
@@ -707,35 +697,40 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   from { opacity: 0; transform: translate(-50%, -4px); }
 }
 
-/* 「添加标签」格子：对齐 WeTab 白底蓝 ⊕ 图标格 + 下方文字，常驻画布末尾 */
+/* 「添加标签」格子：图标块与前面 1x1 卡片图标完全同尺寸/同圆角/同居中方式，
+   文字也像 NavCard 一样绝对定位到格子外，避免加号被文字挤得偏上。 */
 .desk-add {
   cursor: pointer;
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   user-select: none;
 }
 .desk-add__icon {
-  width: var(--app-icon-size, 60px);
-  height: var(--app-icon-size, 60px);
-  border-radius: calc(var(--app-icon-size, 60px) * 0.27);
+  width: auto;
+  height: min(100%, var(--app-icon-size, 60px));
+  aspect-ratio: 1;
+  max-width: 100%;
+  border-radius: var(--icon-radius, calc(var(--app-icon-size, 60px) * 0.3));
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
   /* grid 双轴居中：加号在白块内水平垂直都精确居中（flex 行内基线可能带来偏移） */
   display: grid;
   place-items: center;
+  font-size: calc(var(--app-icon-size, 60px) * 0.36);
   color: #027aff;
   transition: transform 0.15s ease;
 }
 .desk-add__icon :deep(svg) { display: block; }
 .desk-add:hover .desk-add__icon { transform: scale(1.06); }
 .desk-add__text {
-  font-size: 11px;
-  line-height: 1.25;
-  color: #fff;
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 6px;
+  text-align: center; white-space: nowrap;
+  font-size: 12px; line-height: 1.25; color: #fff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none; z-index: 1;
 }
 
 .nav-empty {

@@ -32,13 +32,17 @@ import AIWidget from './widgets/AIWidget.vue'
 import QuoteWidget from './widgets/QuoteWidget.vue'
 import OffworkWidget from './widgets/OffworkWidget.vue'
 
-type MarketTab = 'online' | 'manual' | 'widgets'
+export type MarketTab = 'online' | 'manual' | 'widgets'
 
 const props = defineProps<{
   /** 画布 + Dock 已存在的 URL（判断「已添加」徽标） */
   existingUrls: string[]
   /** 标签候选：当前画布分类名（手动添加「选择标签」） */
   tags?: string[]
+  /** 添加目标：canvas=画布卡片（默认），dock=底部 Dock 常驻 */
+  target?: 'canvas' | 'dock'
+  /** 初始 Tab（设置里进入 Dock 添加时默认在线选站） */
+  initialTab?: MarketTab
 }>()
 
 const emit = defineEmits<{
@@ -47,6 +51,7 @@ const emit = defineEmits<{
   (e: 'add-link', payload: {
     url: string; title?: string; favicon?: string; group?: string
     desc?: string; textIcon?: string; iconBg?: string
+    target?: 'canvas' | 'dock'
   }): void
   (e: 'add-widget', kind: WidgetKind): void
 }>()
@@ -56,7 +61,19 @@ const TABS: Array<{ id: MarketTab; label: string }> = [
   { id: 'manual', label: '手动添加' },
   { id: 'widgets', label: '添加小组件' },
 ]
-const tab = ref<MarketTab>('online')
+/** Dock 只收网址，不提供小组件 Tab。 */
+const visibleTabs = computed(() =>
+  props.target === 'dock' ? TABS.filter((t) => t.id !== 'widgets') : TABS,
+)
+const tab = ref<MarketTab>(props.initialTab ?? 'online')
+
+/** 统一附带添加目标：父级据此分流到画布卡片或底部 Dock。 */
+function emitAddLink(payload: {
+  url: string; title?: string; favicon?: string; group?: string
+  desc?: string; textIcon?: string; iconBg?: string
+}): void {
+  emit('add-link', { ...payload, target: props.target ?? 'canvas' })
+}
 
 // mac 红绿灯：绿点 = 放大 / 还原
 const zoomed = ref(false)
@@ -107,7 +124,7 @@ const filtered = computed(() => {
 
 function addStoreLink(link: StoreLink): void {
   if (isAdded(link)) return
-  emit('add-link', { url: link.url, title: link.name, favicon: link.icon || undefined })
+  emitAddLink({ url: link.url, title: link.name, favicon: link.icon || undefined })
   justAdded.value.add(link.url)
 }
 
@@ -195,7 +212,7 @@ function saveManual(continueAdding: boolean): void {
   }
   const host = hostnameOf(normalized)
   const f = form.value
-  emit('add-link', {
+  emitAddLink({
     url: normalized,
     title: f.name.trim() || host,
     favicon: f.picIcon.trim() || undefined,
@@ -282,16 +299,19 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
   <div class="market-root">
     <div class="market-mask" @click="emit('close')" />
     <aside class="market-panel" :class="{ 'market-panel--zoom': zoomed }" aria-label="组件市场">
-      <div class="market-head">
+      <div class="market-head" :class="{ 'market-head--with-hint': props.target === 'dock' }">
         <!-- Tab：在线添加 / 手动添加 / 添加小组件 -->
         <div class="market-tabs">
           <button
-            v-for="t in TABS"
+            v-for="t in visibleTabs"
             :key="t.id"
             class="market-tab"
             :class="{ 'market-tab--active': tab === t.id }"
             @click="tab = t.id"
           >{{ t.label }}</button>
+        </div>
+        <div v-if="props.target === 'dock'" class="market-target-hint">
+          添加目标：底部 Dock · 选择网站或手工填写
         </div>
         <!-- mac 红绿灯（对齐截图右上角黄绿红） -->
         <MacTrafficLights
@@ -504,6 +524,7 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
 @keyframes market-in { from { transform: scale(0.95); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .market-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-right: 92px; }
+.market-head--with-hint { margin-bottom: 26px; }
 /* 红绿灯固定右上角（对齐设置弹窗） */
 .market-head :deep(.mac-lights) { position: absolute; top: 14px; right: 16px; }
 .market-tabs {
@@ -515,6 +536,11 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
   background: transparent; color: #35414d; font-size: 12.5px; font-weight: 600;
 }
 .market-tab--active { background: #027aff; color: #fff; box-shadow: 0 3px 10px rgba(2, 122, 255, 0.32); }
+.market-target-hint {
+  position: absolute; top: 52px; left: 22px; z-index: 2;
+  font-size: 11px; color: #027aff; font-weight: 600;
+}
+:global(.nav-page--dark) .market-target-hint { color: #7db9ff; }
 
 /* ---- 在线添加 ---- */
 .store-search {

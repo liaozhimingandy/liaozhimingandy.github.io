@@ -1,8 +1,8 @@
 /**
  * 出站链接的 utm 来源标记。
  *
- * 通过本系统跳转到外部应用时统一带 `?utm_source=alsoapp.com`，让目标站点
- * 能识别流量来自 AlsoApps 门户。纯函数，便于 Node 单测覆盖各种 URL 形态。
+ * 通过本系统跳转到外部应用时统一带 `?utm_source=<当前访问域名>`（如
+ * go.openaim.cn），让目标站点能识别流量来自哪个部署域名。纯函数，便于 Node 单测。
  *
  * 规则：
  *  - 只处理绝对 http(s) 链接；本站相对路径（/xxx）、mailto:、锚点等原样返回；
@@ -10,7 +10,10 @@
  *  - 保留原有 query / hash，utm 参数插在 hash 之前；
  *  - 非法 URL 原样返回，绝不因拼接失败阻断跳转。
  */
-export const UTM_SOURCE = 'alsoapp.com'
+import { currentUtmSource, DEFAULT_UTM_SOURCE } from '../../utils/utm.ts'
+
+/** 无 window 环境（Node 单测 / SSR）的兜底值，保留导出兼容既有调用方。 */
+export const UTM_SOURCE = DEFAULT_UTM_SOURCE
 
 export function withSourceTag(url: string): string {
   const raw = (url ?? '').trim()
@@ -31,6 +34,6 @@ export function withSourceTag(url: string): string {
     if (key.toLowerCase() === 'utm_source') return raw
   }
 
-  parsed.searchParams.set('utm_source', UTM_SOURCE)
+  parsed.searchParams.set('utm_source', currentUtmSource())
   return parsed.toString()
 }

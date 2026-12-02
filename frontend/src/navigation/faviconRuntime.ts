@@ -122,7 +122,10 @@ export function useFaviconFallback() {
    * 成功后异步固化到本地（IndexedDB，对齐 itab 图标固化）—— 下次渲染本地秒开。 */
   function onLoad(url: string, naturalWidth?: number): void {
     const src = armed.get(url)
-    if (naturalWidth === 0 && src) {
+    // 双重判定：无固有尺寸的图 + 历史数据里手填的 favicon.im 直链（该源对未知
+    // 域名返回「灰圈 f」占位 SVG，可能带 width/height 而绕过 naturalWidth 判定），
+    // 都视为失败，切下一候选，最终回退名称文字而不是难看的 f。
+    if (src && (naturalWidth === 0 || /^https:\/\/favicon\.im\//i.test(src))) {
       fail(url, src)
       return
     }

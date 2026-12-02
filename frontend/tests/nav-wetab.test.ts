@@ -23,7 +23,7 @@ test('默认设置包含 WeTab 风格搜索引擎与 Dock 配置', () => {
   assert.equal(DEFAULT_SETTINGS.searchEngine, 'baidu')
   assert.equal(DEFAULT_SETTINGS.leftDockEnabled, true)
   assert.equal(DEFAULT_SETTINGS.bottomDockEnabled, true)
-  assert.ok(DEFAULT_SETTINGS.dockLinks.length >= 3)
+  assert.ok(DEFAULT_SETTINGS.dockLinks.length >= 2)
   assert.ok(DEFAULT_SETTINGS.dockLinks.every((l) => l.url.startsWith('https://')))
 })
 
@@ -35,7 +35,7 @@ test('旧备份导入时自动补齐 Dock，非法 URL 被过滤', () => {
   })
   assert.equal(state.settings.mode, 'dark')
   assert.equal(state.settings.searchEngine, 'baidu')
-  assert.ok(state.settings.dockLinks.length >= 3)
+  assert.ok(state.settings.dockLinks.length >= 2)
 
   const dirty = normalizeState({
     boards: [{ id: 'b1', name: '画布', cards: [] }],

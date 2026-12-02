@@ -10,6 +10,7 @@
 import { computed, ref } from 'vue'
 import { useFaviconFallback } from '../../faviconRuntime.ts'
 import { withUtmSource } from '../../metadata.ts'
+import { nameInitial } from '../../iconText.ts'
 import type { FolderCardData, NavCard } from '../../types.ts'
 
 const props = defineProps<{ card: NavCard; editing?: boolean }>()
@@ -25,7 +26,7 @@ function phaseOf(url: string, custom?: string): 'loading' | 'ok' | 'text' {
   return favicon.view(url, custom).phase
 }
 function letterOf(link: { title: string; url: string }): string {
-  return (link.title || link.url).trim().charAt(0).toUpperCase() || 'L'
+  return nameInitial(link.title || link.url)
 }
 
 const compact = computed(() => props.card.w <= 1 && props.card.h <= 1)

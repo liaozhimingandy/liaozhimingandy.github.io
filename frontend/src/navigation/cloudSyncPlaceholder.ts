@@ -5,10 +5,12 @@
  *   GET  /v1/configs/nav_home/state -> { value, revision, ... }（404 = 云端无数据）
  *   PUT  /v1/configs/nav_home/state -> body { value, expected_revision, schema_version, updated_by_device }
  *
- * 同步策略（本地优先 LWW）：
- *  - localStorage 始终是主存储，云端是跨设备通道；
- *  - push 用 expected_revision 做 CAS，409 冲突时取响应里的 actual 重试一次（本地覆盖云端）；
- *  - pull 仅在「本地无数据」（新设备首次进入）时被调用，云端数据经 normalizeState 收敛后恢复；
+ * 同步策略（版本号优先 LWW）：
+ *  - localStorage 是即时主存储，云端 tool_configs 是跨设备通道；
+ *  - revision（后端递增整数）是唯一权威版本号；schema_version 只是 value 结构版本，
+ *    savedAt 只是本地落盘时间，二者都不能用来判断「谁更新」；
+ *  - push 用 lastRevision 做 CAS，409 冲突取响应里的 actual 重试（本地优先覆盖）；
+ *  - pull 返回 revision + payload，但不擅自改 lastRevision：由调用方比较版本后决定是否采用；
  *  - 未登录 / 网络失败一律静默降级为纯本地模式，绝不阻断页面。
  *
  * 身份：复用 Logto 登录态（services/auth/logto.ts）；请求带 X-User-Sub（passthrough 模式）
@@ -39,7 +41,12 @@ export interface NavCloudAdapter {
   /** 账号展示信息 */
   describe(): Promise<string>
   push(state: NavState): Promise<NavSyncResult>
+  /** 只读拉取：不修改本地 CAS 基线，交由调用方按 revision 决策 */
   pull(): Promise<NavSyncResult>
+  /** 当前已知云端版本（push 成功后更新；用于「以最新版本为准」比较） */
+  revision(): number
+  /** 确认采用某个远端版本后，把它设为后续 push 的 CAS 基线 */
+  acknowledge(revision: number): void
 }
 
 interface RecordResponse {
@@ -108,6 +115,12 @@ export function createNavCloudAdapter(): NavCloudAdapter {
       const a = await account()
       return a ? `已登录（${a.sub.slice(0, 8)}…）· 云端同步已开启` : '未登录 · 仅本地存储'
     },
+    revision() {
+      return lastRevision
+    },
+    acknowledge(revision: number) {
+      if (Number.isFinite(revision) && revision >= 0) lastRevision = revision
+    },
     async push(state: NavState): Promise<NavSyncResult> {
       const a = await account()
       if (!a) return { ok: false, message: '未登录，数据仅保存在本机' }
@@ -167,9 +180,10 @@ export function createNavCloudAdapter(): NavCloudAdapter {
         return { ok: false, message: err.message }
       }
       const rec = (await resp.json()) as RecordResponse
-      lastRevision = rec.revision
+      // 关键：pull 不更新 lastRevision。调用方要先比较「云端版本 > 本地已知版本」才采用，
+      // 否则每次定时拉取都会把基线顶到远端值，版本比较形同虚设。
       // 云端数据同样走 normalizeState 收敛：脏字段降级，绝不白屏
-      return { ok: true, message: '已从云端恢复', revision: rec.revision, payload: normalizeState(rec.value) }
+      return { ok: true, message: '已拉取云端配置', revision: rec.revision, payload: normalizeState(rec.value) }
     },
   }
 }

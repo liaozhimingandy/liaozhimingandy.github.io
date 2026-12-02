@@ -62,3 +62,22 @@ test('http 链接同样标记，首尾空格被清理', () => {
     `http://example.org/x?utm_source=${UTM_SOURCE}`,
   )
 })
+
+test('utm_source 取当前部署域名，而不是写死 alsoapp.com', () => {
+  Object.defineProperty(globalThis, 'window', {
+    value: { location: { hostname: 'go.openaim.cn' } },
+    configurable: true,
+  })
+  try {
+    assert.equal(
+      withSourceTag('https://example.com/go'),
+      'https://example.com/go?utm_source=go.openaim.cn',
+    )
+    assert.equal(
+      withSourceTag('https://example.com/go?a=1'),
+      'https://example.com/go?a=1&utm_source=go.openaim.cn',
+    )
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+  }
+})
