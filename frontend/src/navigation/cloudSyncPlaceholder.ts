@@ -19,7 +19,7 @@
 import { cloudConfig } from '@/config.ts'
 import { isAuthenticated, currentAccessToken, currentSub } from '@/services/auth/logto.ts'
 import { normalizeState } from './storage.ts'
-import { stateFingerprint } from './syncFingerprint.ts'
+import { stateFingerprint, stripDeviceState } from './syncFingerprint.ts'
 import type { NavState } from './types.ts'
 
 // tool_id 必须与 portal_apps.code（NAV_HOME）的小写形式一致（下划线，非连字符）：
@@ -136,14 +136,18 @@ export function createNavCloudAdapter(): NavCloudAdapter {
     async push(state: NavState): Promise<NavSyncResult> {
       const a = await account()
       if (!a) return { ok: false, message: '未登录，数据仅保存在本机' }
-      // 内容判重：与上次推送/恢复的内容指纹一致就跳过真实 PUT（savedAt 等易变
-      // 字段不参与指纹），页面刷新、维护任务回写不再虚增云端 revision。
-      const fingerprint = stateFingerprint(state)
+      // 分类选择（activeBoardId）是设备本地视图状态，不上云：推送前归一到第一个
+      // 分类，避免 A 设备选中的分类经云端同步把 B 设备从它正在看的分类上拽走。
+      const payload = stripDeviceState(state)
+      // 内容判重：与上次推送/恢复的内容指纹一致就跳过真实 PUT（savedAt、
+      // activeBoardId 等易变/本地字段不参与指纹），页面刷新、切分类、
+      // 维护任务回写不再虚增云端 revision。
+      const fingerprint = stateFingerprint(payload)
       if (fingerprint === lastPushedFingerprint) {
         return { ok: true, message: '内容无变化，跳过推送', revision: lastRevision, skipped: true }
       }
       const body = {
-        value: state,
+        value: payload,
         expected_revision: lastRevision,
         schema_version: Number(state.version) || 1,
         updated_by_device: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 128) : null,

@@ -283,9 +283,12 @@ async function syncFromCloud(notify = false): Promise<void> {
     }
     // 先标记时间戳，避免 restoreBackup 写回被 watch 误判成「用户新改动」而回推
     lastPushedAt = Date.now()
-    nav.restoreBackup(JSON.stringify(pulled.payload))
+    // 分类选择是设备本地视图状态，不跟随云端同步：应用云端布局时保留本设备
+    // 正在查看的分类（云端 payload 里的 activeBoardId 已归一为第一个分类）
+    const payload = { ...pulled.payload, activeBoardId: nav.state.value.activeBoardId }
+    nav.restoreBackup(JSON.stringify(payload))
     cloud.acknowledge(remote)
-    cloud.markSynced(pulled.payload) // 恢复内容登记为推送基线，避免写回被再推一次
+    cloud.markSynced(payload) // 恢复内容登记为推送基线，避免写回被再推一次
     cloudStatus.value = `已同步云端最新布局（v${remote}）`
     if (notify) MessagePlugin.info(`已同步云端最新布局（v${remote}）`)
   } catch (e) {
@@ -804,7 +807,7 @@ function onPageOverflow(dir: 1 | -1): void {
         @add-widget="onAddWidget"
       />
 
-      <!-- 左下角备案（公安备案 + ICP 备案齐全，复用 site 页脚 BeianInfo；竖排窄条不遮挡 Dock） -->
+      <!-- 底部居中备案（公安备案 + ICP 备案齐全，复用 site 页脚 BeianInfo；窄条不遮挡 Dock） -->
       <div class="nav-icp"><BeianInfo /></div>
     </template>
 
@@ -883,19 +886,18 @@ function onPageOverflow(dir: 1 | -1): void {
   display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
 .nav-canvas-area--no-rail { padding-left: var(--desk-margin, 72px); } /* 关闭左侧栏时两侧对称留白 */
-/* 侧栏位置（设置-主题标签）：右侧时主区让位到右缘 */
+/* 侧栏位置（设置-主题标签）：右侧时主区让位到右缘（备案始终水平居中，无需跟随调整） */
 .nav-page--rail-right .nav-canvas-area { padding-left: var(--desk-margin, 72px); padding-right: calc(80px + var(--desk-margin, 72px)); }
-.nav-page--rail-right .nav-icp { left: auto; right: 14px; }
 .nav-canvas-area :deep(.nav-canvas) { width: 100%; }
 /* 搜索栏提级：引擎下拉菜单要盖在网格卡片之上 —— .wt-search 的 backdrop-filter
    会创建独立层叠上下文，菜单 z-index 只在其内部生效，必须把整个搜索栏容器提级 */
 .nav-hero-search { flex: none; position: relative; z-index: 30; }
 .nav-hero-search :deep(.wt-search) { height: 46px; }
 
-/* 左下角备案（公安 + ICP 两号齐全）：单行贴最底缘 —— Dock 悬浮在 bottom:14px 之上，
-   备案占其下方 0~14px 窄条，无论 Dock 多宽都不会互相遮挡 */
+/* 底部备案（公安 + ICP 两号齐全）：单行水平居中贴最底缘 —— Dock 悬浮在
+   bottom:14px 之上，备案占其下方 0~14px 窄条，无论 Dock 多宽都不会互相遮挡 */
 .nav-icp {
-  position: fixed; left: 12px; bottom: 1px; z-index: 20;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 1px; z-index: 20;
   font-size: 10.5px; line-height: 1.2;
   color: rgba(255, 255, 255, 0.55);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
@@ -976,6 +978,6 @@ function onPageOverflow(dir: 1 | -1): void {
   .nav-canvas-area--no-rail { padding-left: 12px; }
   .nav-hero-search { width: 100%; }
   .nav-hero-search :deep(.wt-search) { height: 42px; }
-  .nav-icp { left: 12px; bottom: calc(1px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; max-width: 94vw; }
+  .nav-icp { bottom: calc(1px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; max-width: 94vw; }
 }
 </style>

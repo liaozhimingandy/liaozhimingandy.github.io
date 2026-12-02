@@ -32,6 +32,13 @@ services:
       ARTICLE_EXECUTION_MODE: "worker"
     networks:
       - proxy
+    # 健康检查（从 Dockerfile HEALTHCHECK 迁移到编排层）：/v1/health 存活探测
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/v1/health', timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=proxy"
@@ -67,6 +74,14 @@ services:
     # 无端口暴露：worker 不监听任何 socket，只连数据库
     networks:
       - proxy
+    # 健康检查（从 Dockerfile HEALTHCHECK 迁移到编排层）：worker 无 HTTP 探针，
+    # 退化为「依赖可导入 + 配置可加载」自检（不做真实 DB 连接，避免误杀网络抖动中的实例）
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.article.worker import ArticleWorker; from app.core.config import get_settings; get_settings()"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     # 停机宽限：给在跑的图段时间收尾；超时后的段由心跳超时被其他 worker 接管
     stop_grace_period: 60s
     # 日志轮转，防止长期常驻日志撑爆磁盘

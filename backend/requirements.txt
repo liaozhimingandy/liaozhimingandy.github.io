@@ -2,6 +2,8 @@
 # 新增依赖须遵循 ai-engineering-standards 规范并经授权。
 # Web 框架与服务器
 fastapi==0.165.0
+# FastAPI CLI（Dockerfile 用官方推荐的 `fastapi run` 启动，须显式安装）
+fastapi-cli==0.0.34
 uvicorn==0.54.0
 # 统一日志出口（app/core/logger.py）
 loguru==0.8.0

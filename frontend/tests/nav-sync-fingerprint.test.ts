@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { stableStringify, stateFingerprint } from '../src/navigation/syncFingerprint.ts'
+import { stableStringify, stateFingerprint, stripDeviceState } from '../src/navigation/syncFingerprint.ts'
 
 test('stableStringify：键序无关、语义等价对象输出一致', () => {
   assert.equal(
@@ -33,4 +33,36 @@ test('stateFingerprint：真实落盘往返后指纹稳定（模拟 saveState �
   const before = stateFingerprint(persisted(content, 1000))
   const after = stateFingerprint(persisted(content, 2000))
   assert.equal(before, after, '同内容多次落盘指纹必须一致')
+})
+
+test('stateFingerprint：分类选择（activeBoardId）不参与指纹 —— 切分类不触发推送', () => {
+  const base = {
+    version: 3,
+    boards: [
+      { id: 'b1', name: '首页', cards: [{ id: 'c1' }] },
+      { id: 'b2', name: '其它', cards: [] },
+    ],
+    settings: {},
+  }
+  const fpHome = stateFingerprint({ ...base, activeBoardId: 'b1' })
+  const fpOther = stateFingerprint({ ...base, activeBoardId: 'b2' })
+  assert.equal(fpHome, fpOther, '仅切换分类指纹不变（分类选择是设备本地视图状态）')
+})
+
+test('stripDeviceState：activeBoardId 归一为第一个分类，云端不存设备浏览位置', () => {
+  const state = {
+    version: 3,
+    boards: [
+      { id: 'b1', name: '首页', cards: [] },
+      { id: 'b2', name: '其它', cards: [{ id: 'c2' }] },
+    ],
+    activeBoardId: 'b2',
+    settings: {},
+    savedAt: 42,
+  }
+  const payload = stripDeviceState(state)
+  assert.equal(payload.activeBoardId, 'b1', '推送 payload 的分类归一到第一个')
+  assert.equal(state.activeBoardId, 'b2', '原状态不被修改（本设备仍停在原分类）')
+  assert.equal(payload.savedAt, 42, '其余字段原样保留')
+  assert.equal(stripDeviceState({ boards: [], activeBoardId: 'x' }).activeBoardId, '', '无画布时归一为空串')
 })

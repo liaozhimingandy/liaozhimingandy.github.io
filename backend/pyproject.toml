@@ -5,6 +5,7 @@ description = "AP backend: static SPA host + zero-knowledge config store + artic
 requires-python = ">=3.14"  # uuid.uuid7() 内置于 3.14；调度器 Event.wait 语义亦以 3.14 为准
 dependencies = [
     "fastapi>=0.165.0",
+    "fastapi-cli>=0.0.34",        # `fastapi run` 官方推荐启动命令（Dockerfile CMD）
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=2.0",  # LangGraph 检查点存 Postgres
