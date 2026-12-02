@@ -64,6 +64,12 @@ class Settings(BaseSettings):
 
     APP_VERSION: str = Field(APP_VERSION, description="应用版本号")
 
+    # ------------------------------------------------------------------ favicon 固化
+    AP_FAVICON_CACHE_DIR: str = Field(
+        "", description="favicon 固化缓存目录；空 = BACKEND_DIR/data/favicons")
+    AP_FAVICON_TTL_DAYS: int = Field(
+        7, description="固化图标重抓周期（天）；过期重抓失败回落旧文件")
+
     # ------------------------------------------------------------------ 存储后端
     AP_STORE: str = Field("memory", description="存储后端：memory | postgres")
     AP_DATABASE_URL: str = Field(

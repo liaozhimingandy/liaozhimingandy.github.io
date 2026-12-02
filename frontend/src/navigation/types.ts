@@ -22,6 +22,8 @@ export type WidgetKind =
   | 'ai'             // AI 工具快捷入口
   | 'quote'          // 每日一言
   | 'offwork'        // 下班倒计时
+  | 'bigclock'       // 全屏时钟（可全屏当屏保，F11 一键全屏）
+  | 'numcn'          // 数字大写转换（金额 → 人民币中文大写，一键复制）
 
 /** 热搜平台。 */
 export type HotPlatform = 'weibo' | 'zhihu' | 'bilibili' | 'baidu'
@@ -110,6 +112,17 @@ export interface OffworkCardData {
   monthlySalary?: number
 }
 
+/** 全屏时钟卡片数据（样式固定黑底大数字，暂无可配置项）。 */
+export interface BigClockCardData {
+  /** 预留：12 小时制开关 */
+  use12h?: boolean
+}
+
+/** 数字大写转换卡片数据：回显上次输入的金额。 */
+export interface NumCnCardData {
+  input?: string
+}
+
 /** 天气单日预报。 */
 export interface WeatherForecast {
   date: string
@@ -151,6 +164,8 @@ export type CardData =
   | NoteCardData
   | AnniversaryCardData
   | OffworkCardData
+  | BigClockCardData
+  | NumCnCardData
   | WeatherCardData
   | HotSearchCardData
   | TodoCardData
@@ -230,6 +245,8 @@ export interface NavSettings {
   deskColumns: number
   /** 格子间距 6~24 px（grid gap，默认 12） */
   deskGap: number
+  /** 画布内容区两侧留白 0~160 px（默认 72，让格子区域离侧栏/屏缘更远、视觉更紧凑） */
+  deskMargin: number
   /** 顶部大时钟整体下移量 0~200 px（默认 24，避免时钟贴顶显得头重） */
   clockOffset: number
   /** 1x1 应用图标大小 32~52 px（默认 48） */
@@ -319,7 +336,7 @@ export interface WidgetDescriptor {
   description: string
   defaultSize: CardSize
   group: WidgetGroup
-  /** 市场展示用热度（对齐 TabPlus 卡片插件大卡的 🔥N） */
+  /** 市场展示用热度（对齐 TabPlus 添加小组件大卡的 🔥N） */
   heat: number
 }
 
@@ -329,15 +346,23 @@ export const WIDGET_GROUPS: Array<{ id: WidgetGroup; label: string }> = [
   { id: 'inspiration', label: '灵感与生活' },
 ]
 
+/**
+ * 可添加的小组件清单（「添加小组件」市场展示用）。
+ * 只列「添加后即可直接使用」的组件。以下两类已从市场移除：
+ *  - anniversary 纪念日：添加后只显示默认今天 0 天，必须进编辑态设日期才有意义；
+ *  - folder 文件夹：添加后是空文件夹，须拖图标或进编辑态填网址才有内容
+ *    （侧栏「新建文件夹」入口仍可创建，工具本身未被删除）。
+ * 类型与组件实现保留，存量已添加的卡片继续正常渲染。
+ */
 export const WIDGET_DESCRIPTORS: WidgetDescriptor[] = [
   { kind: 'clock', label: '时钟日历', description: '实时时间、农历与月历', defaultSize: 'medium', group: 'info', heat: 56 },
-  { kind: 'weather', label: '天气预报', description: '城市天气、未来预报与 AQI', defaultSize: 'medium', group: 'info', heat: 89 },
+  { kind: 'bigclock', label: '时钟', description: '可以全屏当作屏保的时钟组件，F11 实现一键全屏', defaultSize: 'medium', group: 'info', heat: 168 },
+  { kind: 'numcn', label: '数字大写', description: '金额数字转人民币中文大写，一键复制', defaultSize: 'medium', group: 'info', heat: 97 },
+  { kind: 'weather', label: '天气预报', description: '城市天气、未来预报与 AQI（定位失败自动用北京）', defaultSize: 'medium', group: 'info', heat: 89 },
   { kind: 'hotsearch', label: '热搜榜', description: '微博/知乎/B站/百度多平台', defaultSize: 'large', group: 'info', heat: 121 },
   { kind: 'note', label: '备忘录', description: '多条笔记，本地保存', defaultSize: 'medium', group: 'productivity', heat: 76 },
   { kind: 'todo', label: '待办清单', description: '新增、勾选、删除任务', defaultSize: 'medium', group: 'productivity', heat: 45 },
   { kind: 'ai', label: 'AI 工具箱', description: '写作/PPT/思维导图/PDF 快捷入口', defaultSize: 'medium', group: 'productivity', heat: 67 },
-  { kind: 'folder', label: '分组文件夹', description: '把多个网址收进一卡', defaultSize: 'medium', group: 'productivity', heat: 33 },
-  { kind: 'anniversary', label: '纪念日', description: '重要日子倒计时', defaultSize: 'medium', group: 'inspiration', heat: 58 },
   { kind: 'offwork', label: '下班倒计时', description: '距下班 HH:MM:SS，附周末/冬至/年进度', defaultSize: 'large', group: 'info', heat: 73 },
   { kind: 'quote', label: '每日一言', description: '每天一句治愈文案', defaultSize: 'medium', group: 'inspiration', heat: 41 },
 ]

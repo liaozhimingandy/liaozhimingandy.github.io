@@ -38,9 +38,9 @@ test('右上角工具簇：编辑/壁纸/设置图标悬浮，不再有通栏搜
 
 test('左侧贴边图标栏：分类菜单 flyout、新建分类、设置与账号头像', () => {
   const sidebar = read('navigation/components/SideBar.vue')
-  // 贴边窄栏：无圆角浮动，56px 固定宽（图标下方带名称）
+  // 贴边窄栏：无圆角浮动，72px 固定宽（第三十七轮随 16px 字体加宽；图标下方带名称）
   assert.match(sidebar, /position: fixed; left: 0; top: 0; bottom: 0/)
-  assert.match(sidebar, /width: 56px/)
+  assert.match(sidebar, /width: 72px/)
   assert.match(sidebar, /rail-item/, '分类图标菜单')
   assert.match(sidebar, /rail-item__label/, '分类图标下方显示名称')
   assert.match(sidebar, /rail-board-panel/, '「+」弹出分类创建/编辑面板')

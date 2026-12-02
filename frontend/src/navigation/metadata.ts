@@ -8,6 +8,7 @@
  * 任何一步失败都不影响添加卡片，只是标题显示域名。
  */
 
+import { cloudConfig } from '../config.ts'
 import { isRecentFailure, markSuccess } from './faviconCache.ts'
 
 export interface SiteMeta {
@@ -38,6 +39,22 @@ export function hostnameOf(url: string): string {
   }
 }
 
+/**
+ * 跳转外链统一附带来源参数（utm_source=alsoapp.com），便于统计导航站引流效果。
+ * - 仅处理 http(s) 链接（javascript:/data: 等原样返回）；
+ * - 已带 utm_source 的不覆盖；已有查询参数的用 & 正确拼接（由 URL API 处理）。
+ */
+export function withUtmSource(url: string): string {
+  if (!/^https?:\/\//i.test(url)) return url
+  try {
+    const u = new URL(url)
+    if (!u.searchParams.has('utm_source')) u.searchParams.set('utm_source', 'alsoapp.com')
+    return u.toString()
+  } catch {
+    return url
+  }
+}
+
 /** favicon 直链（Google s2，64px）。img 标签可直接加载，无 CORS 问题；国内访问不稳定，仅作兜底。 */
 export function faviconUrl(url: string): string {
   const host = hostnameOf(url)
@@ -45,13 +62,18 @@ export function faviconUrl(url: string): string {
 }
 
 /**
- * favicon 多源候选链（按可靠性从高到低）：
+ * favicon 多源候选链（清晰度优先）：
  *  1. 用户自定义图标（含上传的 dataURL）
- *  2. cccyun 国内公共 favicon 服务（主源：国内网络下最快最稳，实测 ~0.4s）
- *  3. favicon.im 国际镜像
- *  4. 站点直连 /favicon.ico（img 标签加载不受 CORS 限制；对被墙/慢站点会挂起，
+ *  2. 服务端固化源 /v1/favicon?host=（方案 A，对齐 itab 图标固化 OSS）：后端首次
+ *     抓取转存自有磁盘 + 7 天长缓存 immutable，此后所有浏览器一次请求直出自家
+ *     域名秒开；未固化（404）无缝回退下一条候选
+ *  3. favicon.im ?larger=true（主源：实测各站返回 96~512px 高清 PNG——
+ *     腾讯视频 192 / B 站 512 / 知乎 152 / 京东 96；我们图标渲染位图 44~48px，
+ *     低清 32px 源放大必糊，清晰度是第一优先级）
+ *  4. cccyun 国内 favicon 服务（快 ~0.2s 但实测多数站只给 32px ICO，作为次选兜底）
+ *  5. 站点直连 /favicon.ico（img 标签加载不受 CORS 限制；对被墙/慢站点会挂起，
  *     依赖渲染层看门狗超时与失败缓存跳过）
- *  5. Google s2 兜底（国内访问不稳定）
+ *  6. Google s2 兜底（国内访问不稳定）
  * 渲染层按序尝试：onerror / 看门狗超时切下一个候选，全部失败回退首字母。
  * （原主源 api.iowen.cn 证书已过期下线：HTTPS 握手失败秒级 onerror，
  *   不但拖慢每个图标的第一步，还会把全部候选毒化进失败缓存 24 小时。）
@@ -63,12 +85,20 @@ export function faviconChain(url: string, custom?: string): string[] {
   } catch { /* 非法 URL：只保留自定义图标 */ }
   const candidates = [
     custom,
-    host ? `https://favicon.cccyun.cc/${host}` : '',
+    host ? serverFaviconUrl(host) : '',
     host ? `https://favicon.im/${host}?larger=true` : '',
+    host ? `https://favicon.cccyun.cc/${host}` : '',
     host ? `https://${host}/favicon.ico` : '',
     host ? faviconUrl(url) : '',
   ].filter((s): s is string => !!s)
   return [...new Set(candidates)]
+}
+
+/** 服务端固化源（方案 A）：后端 /v1/favicon 统一抓取转存，长缓存直出。
+ * apiBase 为空 = 同源模式（fetch 走相对路径，Vite dev proxy / 生产后端托管均可达）。 */
+function serverFaviconUrl(host: string): string {
+  const base = cloudConfig().apiBase
+  return `${base}/v1/favicon?host=${encodeURIComponent(host)}`
 }
 
 /** 无自定义图标时的首选候选（直连 favicon.ico 优先，国内网络下通常最快命中）。 */

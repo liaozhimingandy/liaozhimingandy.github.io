@@ -32,6 +32,7 @@ import { createNavCloudAdapter } from '../cloudSyncPlaceholder.ts'
 import { useViewport } from '../useViewport.ts'
 import { autoSignIn, displayUser, isAuthenticated, isConfigured, signIn, signOut } from '@/services/auth/logto.ts'
 import { buildSearchUrl } from '../search.ts'
+import { withUtmSource } from '../metadata.ts'
 import { wallpaperDataUrl } from '../defaults.ts'
 import { fetchBingWallpaper } from '../bing.ts'
 import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.ts'
@@ -424,9 +425,10 @@ function openCard(card: NavCard): void {
   if (card.kind !== 'link') return
   const url = (card.data as LinkCardData | undefined)?.url
   if (!url) return
-  // 标签新页面打开（设置-常规）：默认新标签，关闭后当前页跳转
-  if (nav.settings.value.openLinkNewTab) window.open(url, '_blank', 'noopener,noreferrer')
-  else window.location.href = url
+  // 标签新页面打开（设置-常规）：默认新标签，关闭后当前页跳转；跳转统一带来源参数
+  const target = withUtmSource(url)
+  if (nav.settings.value.openLinkNewTab) window.open(target, '_blank', 'noopener,noreferrer')
+  else window.location.href = target
 }
 
 function onUpdateData(id: string, data: CardData): void {
@@ -540,6 +542,8 @@ function onPageOverflow(dir: 1 | -1): void {
     }"
     :style="{
       '--app-icon-size': `${nav.settings.value.iconSize}px`,
+      '--desk-gap': `${nav.settings.value.deskGap}px`,
+      '--desk-margin': `${nav.settings.value.deskMargin}px`,
       '--icon-font-color': nav.settings.value.iconFontColor || undefined,
       '--icon-bg-color': nav.settings.value.iconBgEnabled ? (nav.settings.value.iconBgColor || undefined) : undefined,
       '--icon-radius': nav.settings.value.iconRadius ? `${nav.settings.value.iconRadius}px` : undefined,
@@ -672,9 +676,10 @@ function onPageOverflow(dir: 1 | -1): void {
       <NavDock
         :settings="nav.settings.value"
         :editing="nav.editing.value"
-        @open="openExternal"
+        @open="(url: string) => openExternal(withUtmSource(url))"
         @drop-card="onDropToDock"
         @remove-dock="(url: string) => nav.removeDockLink(url)"
+        @remove-card="onRemoveCard"
       />
 
       <!-- 区域5：组件市场（右侧滑出） -->
@@ -759,15 +764,15 @@ function onPageOverflow(dir: 1 | -1): void {
 .nav-canvas-area {
   position: relative; z-index: 2;
   margin: 0 auto; box-sizing: border-box;
-  /* 画布外层容器 12px 紧凑留白；左侧避开 52px 贴边栏 */
-  padding: 12px 12px 12px 64px;
+  /* 画布外层容器：两侧留白走设置项 --desk-margin（默认 72px）；左侧额外避开 72px 贴边栏 */
+  padding: 12px var(--desk-margin, 72px) 12px calc(80px + var(--desk-margin, 72px));
   transition: padding 0.2s ease;
   height: 100vh; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
-.nav-canvas-area--no-rail { padding-left: 12px; } /* 关闭左侧栏时内容居中 */
+.nav-canvas-area--no-rail { padding-left: var(--desk-margin, 72px); } /* 关闭左侧栏时两侧对称留白 */
 /* 侧栏位置（设置-主题标签）：右侧时主区让位到右缘 */
-.nav-page--rail-right .nav-canvas-area { padding-left: 12px; padding-right: 68px; }
+.nav-page--rail-right .nav-canvas-area { padding-left: var(--desk-margin, 72px); padding-right: calc(80px + var(--desk-margin, 72px)); }
 .nav-page--rail-right .nav-icp { left: auto; right: 14px; }
 .nav-canvas-area :deep(.nav-canvas) { width: 100%; }
 /* 搜索栏提级：引擎下拉菜单要盖在网格卡片之上 —— .wt-search 的 backdrop-filter

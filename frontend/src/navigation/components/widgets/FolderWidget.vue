@@ -9,6 +9,7 @@
  */
 import { computed, ref } from 'vue'
 import { useFaviconFallback } from '../../faviconRuntime.ts'
+import { withUtmSource } from '../../metadata.ts'
 import type { FolderCardData, NavCard } from '../../types.ts'
 
 const props = defineProps<{ card: NavCard; editing?: boolean }>()
@@ -63,7 +64,7 @@ function onCellDragStart(e: DragEvent, index: number): void {
 function onCellDragEnd(): void { dragOutIndex.value = null }
 
 function open(url: string): void {
-  window.open(url, '_blank', 'noopener,noreferrer')
+  window.open(withUtmSource(url), '_blank', 'noopener,noreferrer')
 }
 </script>
 
@@ -95,7 +96,7 @@ function open(url: string): void {
           class="folder-icon"
           loading="lazy"
           :class="{ 'folder-icon--hidden': phaseOf(link.url, link.favicon) === 'loading' }"
-          @load="favicon.onLoad(link.url)"
+          @load="favicon.onLoad(link.url, ($event.target as HTMLImageElement | undefined)?.naturalWidth)"
           @error="favicon.onError(link.url)"
         />
         <span

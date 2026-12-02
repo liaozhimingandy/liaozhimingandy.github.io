@@ -22,10 +22,14 @@ test('农历日期转换与浏览器原生格式化', () => {
   assert.match(lunarText(new Date('2026-11-30')), /^农历/)
 })
 
-test('组件市场覆盖全部新增组件且分组完整', () => {
+test('组件市场只列出添加后可直接使用的组件，且分组完整', () => {
   const kinds = WIDGET_DESCRIPTORS.map((w) => w.kind)
-  for (const kind of ['clock', 'weather', 'hotsearch', 'note', 'anniversary', 'folder', 'todo', 'ai', 'quote']) {
+  for (const kind of ['clock', 'bigclock', 'numcn', 'weather', 'hotsearch', 'note', 'todo', 'ai', 'offwork', 'quote']) {
     assert.ok(kinds.includes(kind as never), `缺少组件 ${kind}`)
+  }
+  // 空壳组件：纪念日需进编辑态设日期、文件夹需拖图标/编辑填网址才有内容，均不进市场
+  for (const kind of ['anniversary', 'folder']) {
+    assert.ok(!kinds.includes(kind as never), `${kind} 不应出现在可添加组件清单`)
   }
   const groups = new Set(WIDGET_GROUPS.map((g) => g.id))
   assert.ok(WIDGET_DESCRIPTORS.every((w) => groups.has(w.group)))

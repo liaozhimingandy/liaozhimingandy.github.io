@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * macOS 红绿灯窗口控制（对齐截图：黄/绿/红三圆点）：
- *  - 红 = 关闭，黄 = 最小化（父级收起并在角落显示还原胶囊），绿 = 放大 / 还原；
+ * 窗口控制三圆点（用户指定顺序：黄=最小化 / 绿=放大 / 红=关闭）：
+ *  - 黄 = 最小化（父级收起并在角落显示还原胶囊），绿 = 放大 / 还原，红 = 关闭；
  *  - 符号默认隐藏，hover 整组时显现（对齐 macOS 真实交互）。
  */
 defineProps<{ /** 绿点当前是否处于「已放大」态（用于提示） */ zoomed?: boolean }>()
@@ -14,11 +14,11 @@ const emit = defineEmits<{
 
 <template>
   <div class="mac-lights">
-    <button class="mac-light mac-light--close" title="关闭" @click="emit('close')"><span>✕</span></button>
     <button class="mac-light mac-light--min" title="最小化" @click="emit('minimize')"><span>—</span></button>
     <button class="mac-light mac-light--zoom" :title="zoomed ? '还原' : '放大'" @click="emit('zoom')">
       <span>{{ zoomed ? '−' : '⤢' }}</span>
     </button>
+    <button class="mac-light mac-light--close" title="关闭" @click="emit('close')"><span>✕</span></button>
   </div>
 </template>
 

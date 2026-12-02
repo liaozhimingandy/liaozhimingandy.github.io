@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { test } from 'node:test'
 import {
-  DESK_GAP, DESK_MAX_COLS, DESK_ROW_HEIGHT, clampSpan, colsForWidth, normalizeColumns, normalizeGap,
+  DESK_CELL_MAX, DESK_GAP, DESK_GAP_LEGACY_DEFAULTS, DESK_MAX_COLS, DESK_ROW_HEIGHT, clampSpan, colsForWidth, normalizeColumns, normalizeGap,
 } from '../src/navigation/layout.ts'
 import { createDefaultState } from '../src/navigation/defaults.ts'
 import { normalizeState } from '../src/navigation/storage.ts'
@@ -13,10 +14,16 @@ const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '
 function read(rel: string): string {
   return readFileSync(`${ROOT}/src/${rel}`, 'utf-8')
 }
+/** 读仓库级文件（如 backend/**.py）做跨端契约断言（ROOT = frontend/，仓库根在其上级）。 */
+function readSource(rel: string): string {
+  return readFileSync(resolve(ROOT, '..', rel), 'utf-8')
+}
 
-test('桌面网格常量：行高 80 / 间距 16（TabPlus 呼吸感）/ 响应式列数分档 / 列数与格距收敛', () => {
+test('桌面网格常量：行高 80 / 间距 30（对齐 itab 呼吸感）/ 响应式列数分档 / 列数与格距收敛', () => {
   assert.equal(DESK_ROW_HEIGHT, 80)
-  assert.equal(DESK_GAP, 16)
+  assert.equal(DESK_GAP, 30)
+  assert.equal(DESK_CELL_MAX, 88)
+  assert.deepEqual(DESK_GAP_LEGACY_DEFAULTS, [16, 8])
   assert.equal(colsForWidth(1920), DESK_MAX_COLS)
   assert.ok(colsForWidth(360) >= 4 && colsForWidth(360) <= DESK_MAX_COLS)
   // span 钳制：w 不超列数、h 至少 1
@@ -27,36 +34,44 @@ test('桌面网格常量：行高 80 / 间距 16（TabPlus 呼吸感）/ 响应�
   assert.equal(normalizeColumns(12), 12)
   assert.equal(normalizeColumns(2), 4)
   assert.equal(normalizeColumns(99), 14)
-  // 格距设置：钳制 6~24
+  // 格距设置：钳制 6~40
   assert.equal(normalizeGap(3), 6)
   assert.equal(normalizeGap(12), 12)
-  assert.equal(normalizeGap(40), 24)
+  assert.equal(normalizeGap(40), 40)
+  assert.equal(normalizeGap(50), 40)
 })
 
-test('设置默认值与迁移：deskColumns=0 自动 / deskGap=16；旧数据自动补默认', () => {
+test('设置默认值与迁移：deskColumns=0 自动 / deskGap=30；旧默认链 16/8 一次性迁移，旧数据自动补默认', () => {
   const defaults = createDefaultState().settings
   assert.equal(defaults.deskColumns, 0)
-  assert.equal(defaults.deskGap, 16)
+  assert.equal(defaults.deskGap, 30)
   const migrated = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { mode: 'dark' } })
   assert.equal(migrated.settings.deskColumns, 0)
-  assert.equal(migrated.settings.deskGap, 16)
+  assert.equal(migrated.settings.deskGap, 30)
+  // 存量存储里跟随旧默认链的 16px / 8px 一次性迁移到新默认 30px（对齐 itab）
+  const legacy16 = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { deskGap: 16 } })
+  assert.equal(legacy16.settings.deskGap, 30)
+  const legacy8 = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { deskGap: 8 } })
+  assert.equal(legacy8.settings.deskGap, 30)
   const fixed = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: { deskColumns: 12, deskGap: 20 } })
   assert.equal(fixed.settings.deskColumns, 12)
   assert.equal(fixed.settings.deskGap, 20)
 })
 
-test('favicon 多源候选链：自定义优先、国内服务主源、直连与 Google 兜底', () => {
+test('favicon 多源候选链：服务端固化源链首、自定义优先、高清源 favicon.im 次选、直连与 Google 兜底', () => {
   const chain = faviconChain('https://www.taobao.com/')
-  assert.equal(chain[0], 'https://favicon.cccyun.cc/www.taobao.com', '首选国内公共 favicon 服务（原主源 iowen 证书过期已下线）')
-  assert.ok(chain.some((s) => s.includes('favicon.im')), '含国际镜像')
-  assert.equal(chain[2], 'https://www.taobao.com/favicon.ico', '站点直连排镜像之后')
+  // 方案 A：服务端固化源 /v1/favicon 链首（apiBase 空 = 同源相对路径，node 下同）
+  assert.equal(chain[0], '/v1/favicon?host=www.taobao.com', '服务端固化源链首（后端抓取转存 + 7 天长缓存）')
+  assert.equal(chain[1], 'https://favicon.im/www.taobao.com?larger=true', '次选高清源 favicon.im（实测 96~512px；cccyun 多数站只给 32px ICO 放大必糊）')
+  assert.ok(chain.some((s) => s.includes('favicon.cccyun.cc')), 'cccyun 兜底')
+  assert.equal(chain[3], 'https://www.taobao.com/favicon.ico', '站点直连排其后')
   assert.ok(chain.some((s) => s.includes('google.com/s2/favicons')), 'Google s2 兜底')
   // 自定义图标（含 dataURL）排最前
   const withCustom = faviconChain('https://github.com/', 'data:image/png;base64,xxx')
   assert.equal(withCustom[0], 'data:image/png;base64,xxx')
   // 非法 URL 只剩自定义
   assert.deepEqual(faviconChain('not-a-url', 'a.png'), ['a.png'])
-  assert.equal(primaryFavicon('https://github.com/'), 'https://favicon.cccyun.cc/github.com')
+  assert.equal(primaryFavicon('https://github.com/'), '/v1/favicon?host=github.com')
 })
 
 test('布局列数/格距接线：NavCanvas 接收 columns+gap props，设置弹窗可调', () => {
@@ -71,6 +86,7 @@ test('布局列数/格距接线：NavCanvas 接收 columns+gap props，设置弹
   const dialog = read('navigation/components/SettingsDialog.vue')
   assert.match(dialog, /deskColumns/, '设置弹窗可调列数')
   assert.match(dialog, /deskGap/, '设置弹窗可调格距')
+  assert.match(dialog, /deskMargin/, '设置弹窗可调两侧留白')
 })
 
 test('单卡占格设置：编辑弹窗支持宽×高步进与快捷档位，保存写 w/h', () => {
@@ -85,7 +101,13 @@ test('单卡占格设置：编辑弹窗支持宽×高步进与快捷档位，保
 
 test('图标体验：1x1 图标大小可设置；NavCard/NavDock 接入 favicon 多源回退', () => {
   const card = read('navigation/components/NavCard.vue')
-  assert.match(card, /var\(--app-icon-size, 48px\)/, '1x1 应用图标大小走设置变量（默认 48px）')
+  assert.match(card, /var\(--app-icon-size, 60px\)/, '1x1 应用图标上限走设置变量（默认 60px = itab 同款大小）')
+  // 第四十轮：对齐 itab —— 格子即图标、文字悬浮到格距里
+  assert.match(card, /aspect-ratio: 1/, '图标填满格子的正方形（格子内间距 0）')
+  assert.match(card, /link-inner--app \.link-text \{[\s\S]*?position: absolute; top: 100%/, '文字悬浮在格子底部之外')
+  assert.match(card, /pointer-events: none/, '悬浮文字不拦截指针事件')
+  assert.match(card, /nav-card--app \{[\s\S]*?overflow: visible/, '悬浮文字不被卡片裁剪')
+  assert.match(card, /var\(--desk-gap, 30px\)/, '悬浮文字宽度延伸进左右格距')
   assert.match(card, /useFaviconFallback/, '卡片图标走共享多源回退（候选链 + 看门狗超时）')
   assert.match(card, /favicon\.onError/, 'onerror 切换下一候选')
   assert.doesNotMatch(card, /border:\s*1px solid var\(--nav-card-border\)/, '卡片外层描边已移除（用户要求）')
@@ -110,7 +132,7 @@ test('时钟下移可调：clockOffset 设置项接线到 PageClock', () => {
   // 旧数据迁移：无 clockOffset/iconSize 时自动补默认
   const migrated = normalizeState({ version: 3, boards: [{ id: 'b', name: 'x', cards: [] }], settings: {} })
   assert.equal(migrated.settings.clockOffset, 24)
-  assert.equal(migrated.settings.iconSize, 48)
+  assert.equal(migrated.settings.iconSize, 60)
 })
 
 test('尺寸档位映射 span 档位：小=1x1 中=2x1/1x2 大=2x2', () => {
@@ -236,24 +258,45 @@ test('页面长按弹菜单：画布卡片/空白接入长按，菜单含新建�
   assert.match(view, /wallpaperDataUrl/, '壁纸导出工具接线')
 })
 
-test('Bing 每日壁纸：60s.viki.moe 接口拉取 + 设置接线 + 壁纸渲染/下载支持', async () => {
+test('Bing 壁纸：后端 /v1/bing 代理（官方 HPImageArchive）主源 + 60s.viki.moe 兜底 + 设置接线', async () => {
   const bing = read('navigation/bing.ts')
-  assert.match(bing, /60s\.viki\.moe\/v2\/bing/, '接口地址')
-  assert.match(bing, /export async function fetchBingWallpaper/, '拉取函数')
-  // fetch 注入 mock：校验返回收敛
+  assert.match(bing, /\/v1\/bing/, '主源走后端代理（官方接口无 CORS，浏览器直连必失败）')
+  assert.match(bing, /60s\.viki\.moe\/v2\/bing/, '第三方接口作为兜底（后端未部署仍可用）')
+  assert.match(bing, /export async function fetchBingWallpapers/, '近 8 天列表拉取函数')
+  assert.match(bing, /export async function fetchBingWallpaper/, '当日单图兼容函数')
+  // fetch 注入 mock ①：代理成功（官方归一化格式）
   const mod = await import('../src/navigation/bing.ts')
-  const fake = (async () => new Response(JSON.stringify({
-    code: 200,
-    data: { title: '测试图', copyright: '© x', cover: 'https://bing.com/th?a.jpg', cover_4k: 'https://bing.com/th?b.jpg', update_date: '2026-12-01' },
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-  const wp = await mod.fetchBingWallpaper(fake as unknown as typeof fetch)
-  assert.equal(wp.title, '测试图')
-  assert.equal(wp.url, 'https://bing.com/th?a.jpg')
-  assert.equal(wp.url4k, 'https://bing.com/th?b.jpg')
-  // 接线：设置弹窗按钮 + settings 字段 + 渲染
+  const proxyOk = (async (input: RequestInfo | URL) => {
+    const u = String(input)
+    if (u.includes('/v1/bing')) {
+      return new Response(JSON.stringify({
+        images: [{ title: '测试图', copyright: '© x', url: 'https://www.bing.com/th?id=OHR.a_1920x1080.jpg', url4k: 'https://www.bing.com/th?id=OHR.a_UHD.jpg', thumb: 'https://www.bing.com/th?id=OHR.a_400x240.jpg', date: '2026-12-01' }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    throw new Error('不应触达兜底接口')
+  }) as unknown as typeof fetch
+  const list = await mod.fetchBingWallpapers(proxyOk)
+  assert.equal(list.length, 1)
+  assert.equal(list[0].title, '测试图')
+  assert.equal(list[0].url4k, 'https://www.bing.com/th?id=OHR.a_UHD.jpg')
+  assert.equal((await mod.fetchBingWallpaper(proxyOk)).url, 'https://www.bing.com/th?id=OHR.a_1920x1080.jpg', '当日 = 列表首项')
+  // fetch 注入 mock ②：代理 502 → 回落第三方 60s.viki.moe
+  const proxyFail = (async (input: RequestInfo | URL) => {
+    const u = String(input)
+    if (u.includes('/v1/bing')) return new Response('err', { status: 502 })
+    return new Response(JSON.stringify({
+      code: 200, data: { title: '兜底图', copyright: '© y', cover: 'https://bing.com/th?b.jpg', cover_4k: 'https://bing.com/th?c.jpg', update_date: '2026-12-01' },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as unknown as typeof fetch
+  const fallbackList = await mod.fetchBingWallpapers(proxyFail)
+  assert.equal(fallbackList.length, 1)
+  assert.equal(fallbackList[0].title, '兜底图')
+  assert.equal(fallbackList[0].url4k, 'https://bing.com/th?c.jpg')
+  // 接线：设置弹窗 8 天网格 + settings 字段 + 渲染
   const dialog = read('navigation/components/SettingsDialog.vue')
-  assert.match(dialog, /applyBingWallpaper/, '设置弹窗应用按钮')
-  assert.match(dialog, /fetchBingWallpaper/, '设置弹窗调用拉取')
+  assert.match(dialog, /applyBingWallpaper\(0\)/, '设置弹窗当日刷新按钮')
+  assert.match(dialog, /fetchBingWallpapers/, '设置弹窗拉取近 8 天列表')
+  assert.match(dialog, /wallpaper-grid--bing/, 'Bing 近 8 天缩略图选择网格')
   assert.match(dialog, /Bing 每日壁纸/, '按钮文案')
   const types = read('navigation/types.ts')
   assert.match(types, /bingWallpaper\?: string/, '设置字段')
@@ -344,12 +387,12 @@ test('在线标签仓库：TabPlus LinkStore 数据源 + 分类映射 + 缓存',
   assert.match(s, /'ai', label: '智能AI'/, '智能AI 分类')
 })
 
-test('组件市场：三 Tab 布局（在线添加/手动添加/卡片插件）+ 已添加徽标', () => {
+test('组件市场：三 Tab 布局（在线添加/手动添加/添加小组件）+ 已添加徽标', () => {
   const m = read('navigation/components/MarketPanel.vue')
   assert.match(m, /'online' \| 'manual' \| 'widgets'/, '三个 Tab')
   assert.match(m, /在线添加/, 'Tab：在线添加')
   assert.match(m, /手动添加/, 'Tab：手动添加')
-  assert.match(m, /卡片插件/, 'Tab：卡片插件')
+  assert.match(m, /添加小组件/, 'Tab：添加小组件')
   assert.match(m, /store-chips/, '分类 chips')
   assert.match(m, /store-grid/, '在线标签网格')
   assert.match(m, /store-card__added/, '「已添加」绿色徽标')
@@ -367,6 +410,7 @@ test('画布「添加标签」加号格子：常驻末尾、点击打开组件�
   assert.match(c, /添加标签/, '格子文字「添加标签」')
   assert.match(c, /key="__desk-add__"/, 'TransitionGroup 静态 key')
   assert.match(c, /@click="emit\('open-market'\)"/, '点击打开组件市场')
+  assert.match(c, /desk-add__icon \{[\s\S]*?display: grid;\s*place-items: center/, '加号在白块内 grid 双轴精确居中')
 })
 
 test('文件夹图标可拖出：迷你图标任意模式 draggable，画布放回新建链接卡片', () => {
@@ -440,7 +484,7 @@ test('手动添加表单：地址/名称/简介/文字图标/图片图标/标签
   assert.match(view, /:tags="boardTags"/, '标签候选接线')
 })
 
-test('卡片插件大卡：标题描述居中 + 预览区 + 热度 + 添加', () => {
+test('添加小组件大卡：标题描述居中 + 预览区 + 热度 + 添加', () => {
   const t = read('navigation/types.ts')
   assert.match(t, /heat: number/, '组件热度字段')
   const m = read('navigation/components/MarketPanel.vue')
@@ -865,4 +909,200 @@ test('第三十三轮：拖拽跨页视口级热区+驻留提示+翻页器悬停
   assert.match(home, /@page-overflow="onPageOverflow"/, '滚出分类事件接线')
   assert.match(home, /function onPageOverflow/, '相邻分类切换实现')
   assert.match(home, /boards\[idx \+ dir\]/, '按方向取相邻分类')
+})
+
+test('第三十五轮：图标格透明无毛玻璃 + 跳转带 utm_source（间距已在第四十轮对齐 itab）', () => {
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /nav-card--app \{[\s\S]*?background: transparent/, '图标格透明底')
+  assert.match(card, /backdrop-filter: none/, '图标格关闭毛玻璃')
+  assert.match(card, /nav-card--app \{[\s\S]*?box-shadow: none/, '图标格去投影')
+  const layout = read('navigation/layout.ts')
+  assert.match(layout, /export const DESK_GAP = 30/, '默认间距对齐 itab 30px（第四十轮）')
+  assert.match(layout, /DESK_GAP_LEGACY_DEFAULTS = \[16, 8\]/, '保留历史默认值链')
+  const storage = read('navigation/storage.ts')
+  assert.match(storage, /DESK_GAP_LEGACY_DEFAULTS\.includes\(raw\.deskGap as number\)/, '存量 16/8px 一次性迁移到 30px')
+  const meta = read('navigation/metadata.ts')
+  assert.match(meta, /export function withUtmSource/, 'UTM 工具函数')
+  assert.match(meta, /utm_source/, '来源参数 alsoapp.com')
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /withUtmSource\(url\)/, '卡片/Dock 跳转带来源')
+  const folder = read('navigation/components/widgets/FolderWidget.vue')
+  assert.match(folder, /withUtmSource\(url\)/, '文件夹链接跳转带来源')
+})
+
+test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高清源 favicon.im 主源', () => {
+  const lights = read('navigation/components/MacTrafficLights.vue')
+  const minIdx = lights.indexOf('mac-light--min')
+  const zoomIdx = lights.indexOf('mac-light--zoom')
+  const closeIdx = lights.indexOf('mac-light--close')
+  assert.ok(minIdx > 0 && minIdx < zoomIdx && zoomIdx < closeIdx, '模板顺序：最小化 → 放大 → 关闭')
+  const meta = read('navigation/metadata.ts')
+  assert.ok(
+    meta.indexOf('favicon.im') < meta.indexOf('favicon.cccyun.cc'),
+    '候选链 favicon.im（高清）先于 cccyun（32px ICO）',
+  )
+  assert.match(meta, /96~512px/, '高清实测数据入注释')
+})
+
+test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + favicon 高清源 favicon.im 主源', () => {
+  const lights = read('navigation/components/MacTrafficLights.vue')
+  const minIdx = lights.indexOf('mac-light--min')
+  const zoomIdx = lights.indexOf('mac-light--zoom')
+  const closeIdx = lights.indexOf('mac-light--close')
+  assert.ok(minIdx > 0 && minIdx < zoomIdx && zoomIdx < closeIdx, '模板顺序：最小化 → 放大 → 关闭')
+  const meta = read('navigation/metadata.ts')
+  assert.ok(
+    meta.indexOf('favicon.im') < meta.indexOf('favicon.cccyun.cc'),
+    '候选链 favicon.im（高清）先于 cccyun（32px ICO）',
+  )
+  assert.match(meta, /96~512px/, '高清实测数据入注释')
+})
+
+test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧菜单 16px 字体', () => {
+  const runtime = read('navigation/faviconRuntime.ts')
+  assert.match(runtime, /onLoad\(url: string, naturalWidth\?: number\)/, 'onLoad 支持固有宽度参数')
+  assert.match(runtime, /naturalWidth === 0/, '无固有尺寸视为占位假图')
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /naturalWidth/, '卡片 img 传入 naturalWidth')
+  const dock = read('navigation/components/NavDock.vue')
+  assert.match(dock, /naturalWidth/, 'Dock img 传入 naturalWidth')
+  const folder = read('navigation/components/widgets/FolderWidget.vue')
+  assert.match(folder, /naturalWidth/, '文件夹 img 传入 naturalWidth')
+  const sidebar = read('navigation/components/SideBar.vue')
+  assert.match(sidebar, /font-size: 16px/, '分类名称 16px 字体')
+  assert.match(sidebar, /width: 72px/, '侧栏随 16px 字体加宽')
+  assert.match(sidebar, /size="20px"/, '分类图标放大')
+  const settings = read('navigation/components/SettingsDialog.vue')
+  assert.match(settings, /font-size: 16px; color: #3d4854/, '设置弹窗左侧菜单 16px 字体')
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /padding: 12px var\(--desk-margin, 72px\) 12px calc\(80px \+ var\(--desk-margin, 72px\)\)/, '主区两侧留白走设置变量（左额外避开 72px 侧栏）')
+  assert.match(home, /'--desk-margin': `\$\{nav\.settings\.value\.deskMargin\}px`/, '两侧留白设置注入 CSS 变量')
+})
+
+test('第三十八轮：全屏时钟卡片（对标 itab：黑底大数字 + F11 屏保全屏）', () => {
+  const types = read('navigation/types.ts')
+  assert.match(types, /'bigclock'/, 'WidgetKind 新增 bigclock')
+  assert.match(types, /BigClockCardData/, '全屏时钟数据类型')
+  assert.match(types, /kind: 'bigclock', label: '时钟'/, '市场描述符注册')
+  const widget = read('navigation/components/widgets/BigClockWidget.vue')
+  assert.match(widget, /F11/, 'F11 一键全屏')
+  assert.match(widget, /requestFullscreen/, 'Fullscreen API 屏保全屏')
+  assert.match(widget, /fullscreenchange/, 'Esc 退出双向同步')
+  assert.match(widget, /from 'flipclock'/, '第三十九轮：接入 FlipClock.js 翻页钟')
+  assert.match(widget, /flipClock\(\{/, '创建翻页钟实例')
+  assert.match(widget, /clock\(\{ format: 'HH:mm:ss' \}\)/, '24 小时制翻页面')
+  assert.match(widget, /theme\(\{ dividers: ':' \}\)/, '冒号分隔符主题')
+  assert.match(widget, /flipclock\/themes\/flipclock/, '静态主题 CSS 引入')
+  assert.match(widget, /flip\?\.(stop|unmount)\(\)/, '卸载时销毁实例')
+  assert.match(widget, /fallbackTime/, '初始化失败回退纯文本时间')
+  assert.match(widget, /11cqw/, '字号用容器查询单位随卡片/全屏自适应')
+  assert.match(widget, /tabular-nums/, '日期行数字等宽防跳动')
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /bigclock: BigClockWidget/, '画布卡片映射注册')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /bigclock: BigClockWidget/, '市场预览映射注册')
+  const defaults = read('navigation/defaults.ts')
+  assert.match(defaults, /case 'bigclock': return \{\}/, '初始 data 接线')
+})
+
+test('第四十一轮：数字大写转换卡片（金额 → 人民币中文大写 + 一键复制）', () => {
+  const types = read('navigation/types.ts')
+  assert.match(types, /'numcn'/, 'WidgetKind 新增 numcn')
+  assert.match(types, /NumCnCardData/, '数字大写数据类型')
+  assert.match(types, /kind: 'numcn', label: '数字大写'/, '市场描述符注册')
+  const widget = read('navigation/components/widgets/NumCnWidget.vue')
+  assert.match(widget, /rmbUpper/, '接入大写转换函数')
+  assert.match(widget, /navigator\.clipboard\.writeText/, '一键复制结果')
+  assert.match(widget, /@input="persist"/, '输入内容持久化回显')
+  const upper = read('navigation/rmbUpper.ts')
+  assert.match(upper, /export function rmbUpper/, '转换函数独立模块可测')
+  const card = read('navigation/components/NavCard.vue')
+  assert.match(card, /numcn: NumCnWidget/, '画布卡片映射注册')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /numcn: NumCnWidget/, '市场预览映射注册')
+  const defaults = read('navigation/defaults.ts')
+  assert.match(defaults, /case 'numcn': return \{\} satisfies NumCnCardData/, '初始 data 接线')
+})
+
+test('第四十二轮：favicon 本地固化（对齐 itab 图标固化 OSS 思路）+ numcn 最大化弹窗', () => {
+  const store = read('navigation/faviconStore.ts')
+  assert.match(store, /indexedDB\.open/, 'IndexedDB 本地固化存储')
+  assert.match(store, /export function getCachedIcon/, '同步热缓存命中接口')
+  assert.match(store, /export function cacheIcon/, '成功后异步固化接口')
+  assert.match(store, /ICON_TTL/, '固化 7 天 TTL 防图标换版失效')
+  const runtime = read('navigation/faviconRuntime.ts')
+  assert.match(runtime, /getCachedIcon\(url\)/, '渲染优先命中本地固化（零网络秒开）')
+  assert.match(runtime, /cacheIcon\(url, src\)/, 'onLoad 成功后异步固化')
+  const widget = read('navigation/components/widgets/NumCnWidget.vue')
+  assert.match(widget, /numcn-zoom/, '右上角最大化按钮')
+  assert.match(widget, /t-dialog[\s\S]*NumCnLarge/, '最大化大弹窗（92vw 完整展示）')
+  assert.match(widget, /NumCnLarge v-model="input"/, '弹窗与卡片输入实时同步')
+  const large = read('navigation/components/widgets/NumCnLarge.vue')
+  assert.match(large, /nl-badge/, '弹窗大版界面（数字大写转换徽标 + 大字号输出）')
+})
+
+test('第四十三轮：画布图标拖到 Dock 垃圾桶即删除（修复拖入垃圾桶无反应）', () => {
+  const canvas = read('navigation/components/NavCanvas.vue')
+  assert.match(canvas, /setData\('application\/x-nav-trash', card\.id\)/, '画布拖拽写入垃圾桶专用键')
+  assert.match(canvas, /closest\?\.\('\.wt-dock'\)/, '窗口热区排除 Dock：拖去垃圾桶不触发翻页搬移')
+  const dock = read('navigation/components/NavDock.vue')
+  assert.match(dock, /getData\('application\/x-nav-trash'\)/, '垃圾桶识别画布卡片')
+  assert.match(dock, /emit\('remove-card', cardId\)/, '松手删除画布卡片')
+  assert.match(dock, /@drop\.stop\.prevent="onTrashDrop\(\$event\)"/, '垃圾桶 drop 阻断冒泡防误触发 Dock 添加')
+  const home = read('navigation/views/NavHomeView.vue')
+  assert.match(home, /@remove-card="onRemoveCard"/, 'Dock 垃圾桶删除接线到卡片删除处理器')
+})
+
+test('第四十四轮：favicon 服务端固化（方案 A）——后端 /v1/favicon 抓取转存 + 前端链首接线', () => {
+  const py = readSource('backend/src/app/favicon.py')
+  assert.match(py, /validate_host/, 'host 文本校验 fail-closed')
+  assert.match(py, /assert_public_host/, 'DNS 解析拒绝私网段（SSRF）')
+  assert.match(py, /follow_redirects=False/, '抓取不跟随重定向（SSRF）')
+  assert.match(py, /MAX_ICON_BYTES = 512 \* 1024/, '响应限 512KB')
+  assert.match(py, /IMMUTABLE_CACHE/, '7 天长缓存 immutable')
+  assert.match(py, /favicon\.im/, '服务端抓取链复用前端链序（favicon.im 首选）')
+  assert.match(py, /ignore_ttl/, '过期重抓失败回落旧缓存')
+  assert.match(py, /_per_host_locks/, '同 host 并发合并防穿透')
+  const settings = readSource('backend/src/app/core/config.py')
+  assert.match(settings, /AP_FAVICON_CACHE_DIR/, '缓存目录可配置')
+  assert.match(settings, /AP_FAVICON_TTL_DAYS/, '重抓周期可配置')
+  const mainPy = readSource('backend/main.py')
+  assert.match(mainPy, /include_router\(favicon_router\)/, '路由已注册')
+  const meta = read('navigation/metadata.ts')
+  assert.match(meta, /serverFaviconUrl/, '前端链首插入服务端固化源')
+  assert.match(meta, /\/v1\/favicon\?host=/, 'GET /v1/favicon?host= 同源相对路径')
+})
+
+test('默认链接审查清理（2026-12）：失效/冷门移除、改版旧链修正、存量状态一次性迁移', async () => {
+  const { createDefaultState: fresh, normalizeState } = await import('../src/navigation/defaults.ts').then(async (d) => ({
+    createDefaultState: d.createDefaultState,
+    normalizeState: (await import('../src/navigation/storage.ts')).normalizeState,
+  }))
+  const state = fresh()
+  const all = state.boards.flatMap((b) => b.cards)
+  const urls = all.map((c) => (c.data as { url?: string } | undefined)?.url ?? '')
+  for (const dead of ['chatgpt.com/', 'claude.ai/', 'gemini.google.com/', 'poe.com/', 'huggingface.co/', 'mubu.com/']) {
+    assert.ok(!urls.some((u) => u.includes(dead)), `默认库不含失效/冷门链接 ${dead}`)
+  }
+  assert.ok(urls.includes('https://www.qianwen.com/'), '通义千问修正到 qianwen.com（旧入口跳阿里云活动页）')
+  assert.ok(urls.includes('https://www.kimi.com/'), 'Kimi 规范域名')
+  assert.ok(urls.includes('https://ct.ctrip.com/'), '携程商旅修正到商旅子站（原误挂 ctrip.com 首页）')
+  assert.ok(state.boards.find((b) => b.name === 'AI')!.cards.length === 7, 'AI 分类保留 7 个国内可用入口')
+  // 存量状态：预置旧链被清理/改写，用户自定义的同域链接不受影响
+  const stub = (title: string, url: string) => ({ id: `c-${title}`, kind: 'link', title, w: 1, h: 1, data: { url } })
+  const migrated = normalizeState({
+    version: 3,
+    boards: [{ id: 'b', name: '旧板', cards: [
+      stub('ChatGPT', 'https://chatgpt.com/'),
+      stub('通义千问', 'https://tongyi.aliyun.com/'),
+      stub('Notion', 'https://www.notion.so/'),
+      stub('我的 GPT', 'https://chatgpt.com/my'), // 自定义：标题不同，保留
+    ] }],
+  })
+  const left = migrated.boards[0].cards.map((c) => (c.data as { url?: string } | undefined)?.url)
+  assert.deepEqual(left, [
+    'https://www.qianwen.com/',
+    'https://www.notion.com/',
+    'https://chatgpt.com/my',
+  ], '预置失效链接删除、旧链规范域名、自定义链接保留')
 })

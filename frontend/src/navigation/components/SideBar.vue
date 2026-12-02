@@ -255,7 +255,7 @@ async function onImportFile(e: Event): Promise<void> {
         @click.capture="boardLongPress.suppressClick($event)"
         @contextmenu.prevent="openBoardCtx($event, board)"
       >
-        <component :is="iconOf(board)" size="17px" />
+        <component :is="iconOf(board)" size="20px" />
         <span class="rail-item__label">{{ board.name }}</span>
       </button>
       <button
@@ -264,7 +264,7 @@ async function onImportFile(e: Event): Promise<void> {
         title="新建分类"
         @click="openCreatePanel"
       >
-        <component :is="panelOpen && panelMode === 'create' ? CloseIcon : AddIcon" size="17px" />
+        <component :is="panelOpen && panelMode === 'create' ? CloseIcon : AddIcon" size="20px" />
         <span class="rail-item__label">添加</span>
       </button>
     </nav>
@@ -272,7 +272,7 @@ async function onImportFile(e: Event): Promise<void> {
     <!-- 底部：设置（账号入口在顶部品牌位头像） -->
     <div class="rail-foot">
       <button class="rail-item" title="设置" @click="emit('open-settings')">
-        <SettingIcon size="17px" />
+        <SettingIcon size="20px" />
       </button>
     </div>
   </aside>
@@ -385,7 +385,7 @@ async function onImportFile(e: Event): Promise<void> {
 /* 贴边窄栏：无圆角、无浮层间距，深色毛玻璃 */
 .wt-rail {
   position: fixed; left: 0; top: 0; bottom: 0; z-index: 45;
-  width: 56px; box-sizing: border-box;
+  width: 72px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center;
   padding: 10px 0 12px; gap: 8px;
   background: var(--dock-side-bg, rgba(17, 21, 28, 0.58));
@@ -400,8 +400,8 @@ async function onImportFile(e: Event): Promise<void> {
   border-right: 0; border-left: 1px solid rgba(255, 255, 255, 0.1);
 }
 /* 侧栏自动隐藏：默认贴边收起，鼠标移到左缘/栏上滑出 */
-:global(.nav-page--rail-autohide) .wt-rail { left: -57px; }
-:global(.nav-page--rail-autohide.rail-right) .wt-rail { left: auto; right: -57px; }
+:global(.nav-page--rail-autohide) .wt-rail { left: -73px; }
+:global(.nav-page--rail-autohide.rail-right) .wt-rail { left: auto; right: -73px; }
 :global(.nav-page--rail-autohide) .wt-rail:hover { left: 0; }
 :global(.nav-page--rail-autohide.rail-right) .wt-rail:hover { left: auto; right: 0; }
 
@@ -419,9 +419,9 @@ async function onImportFile(e: Event): Promise<void> {
   padding: 6px 0; width: 100%;
 }
 .rail-menu::-webkit-scrollbar { display: none; }
-/* 图标 + 下方名称（对齐截图：首页/AI/娱乐…） */
+/* 图标 + 下方名称（对齐截图：首页/AI/娱乐…）；用户要求 16px 字体，栏宽随之加宽 */
 .rail-item {
-  width: 46px; min-height: 42px; flex: none; border: 0; border-radius: 11px; cursor: pointer;
+  width: 62px; min-height: 52px; flex: none; border: 0; border-radius: 11px; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   background: transparent; color: rgba(255, 255, 255, 0.72);
   padding: 4px 0;
@@ -434,7 +434,7 @@ async function onImportFile(e: Event): Promise<void> {
   box-shadow: 0 4px 10px rgba(2, 122, 255, 0.35);
 }
 .rail-item__label {
-  font-size: 9.5px; line-height: 1.15; max-width: 44px;
+  font-size: 16px; line-height: 1.15; max-width: 58px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: inherit; opacity: 0.9; pointer-events: none;
 }
@@ -444,7 +444,7 @@ async function onImportFile(e: Event): Promise<void> {
 
 /* 分类创建/编辑面板（对齐截图：毛玻璃面板，图标网格 + 名称输入 + 保存） */
 .rail-board-panel {
-  position: fixed; left: 62px; top: 40%; z-index: 200;
+  position: fixed; left: 78px; top: 40%; z-index: 200;
   width: 300px; box-sizing: border-box; padding: 14px;
   border-radius: 16px;
   background: rgba(24, 30, 40, 0.9);
@@ -486,7 +486,7 @@ async function onImportFile(e: Event): Promise<void> {
 
 /* 分类菜单 flyout */
 .wt-flyout {
-  position: fixed; left: 60px; top: 12px; z-index: 44;
+  position: fixed; left: 78px; top: 12px; z-index: 44;
   width: 236px; max-height: calc(100vh - 24px);
   box-sizing: border-box; display: flex; flex-direction: column;
   padding: 12px; gap: 10px;
@@ -498,7 +498,7 @@ async function onImportFile(e: Event): Promise<void> {
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.25);
 }
 :global(.nav-page--rail-right) .wt-flyout {
-  left: auto; right: 60px;
+  left: auto; right: 78px;
 }
 .fly-enter-active, .fly-leave-active { transition: opacity 0.16s ease, transform 0.16s ease; }
 .fly-enter-from, .fly-leave-to { opacity: 0; transform: translateX(-8px); }
@@ -576,9 +576,9 @@ async function onImportFile(e: Event): Promise<void> {
 :global(.nav-page--dark) .fly-action { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); color: #e5e7eb; }
 
 @media (max-width: 860px) {
-  .wt-rail { width: 50px; }
-  .rail-item { width: 42px; }
-  .rail-item__label { font-size: 9px; max-width: 40px; }
-  .wt-flyout { left: 54px; width: 200px; }
+  .wt-rail { width: 62px; }
+  .rail-item { width: 54px; }
+  .rail-item__label { font-size: 12px; max-width: 50px; }
+  .wt-flyout { left: 68px; width: 200px; }
 }
 </style>

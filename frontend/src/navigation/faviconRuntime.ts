@@ -12,6 +12,7 @@
 import { ref } from 'vue'
 import { faviconChain } from './metadata.ts'
 import { isRecentFailure, markFailure, markSuccess } from './faviconCache.ts'
+import { cacheIcon, getCachedIcon } from './faviconStore.ts'
 
 /** 单候选展示超时：超过仍未 onload 视为挂起，切下一个候选。 */
 const STEP_TIMEOUT = 4000
@@ -63,6 +64,15 @@ export function useFaviconFallback() {
    */
   function view(url: string, custom?: string): FaviconView {
     if (!url) return { src: '', phase: 'text' }
+    // 本地固化优先（对齐 itab 图标固化思路）：成功过一次的图标直接用本地
+    // dataURL 秒开 —— 零网络请求、离线可用，不再进入多源轮询。
+    const cached = getCachedIcon(url)
+    if (cached) {
+      clearTimer(url)
+      armed.delete(url)
+      setPhase(url, 'ok')
+      return { src: cached, phase: 'ok' }
+    }
     const chain = chainOf(url, custom)
     if (!chain.length) {
       clearTimer(url)
@@ -106,11 +116,21 @@ export function useFaviconFallback() {
     if (src) fail(url, src)
   }
 
-  /** img onload 成功：解除看门狗、清除持久失败记录并进入图片展示阶段。 */
-  function onLoad(url: string): void {
-    clearTimer(url)
+  /** img onload 成功：解除看门狗、清除持久失败记录并进入图片展示阶段。
+   * naturalWidth === 0（无固有尺寸）视为占位假图 —— favicon.im 对未知域名会返回
+   * 一张「灰圈 + 斜体 f」的 SVG 占位图（请求 200 正常 onload），必须识别并跳过。
+   * 成功后异步固化到本地（IndexedDB，对齐 itab 图标固化）—— 下次渲染本地秒开。 */
+  function onLoad(url: string, naturalWidth?: number): void {
     const src = armed.get(url)
-    if (src) markSuccess(src)
+    if (naturalWidth === 0 && src) {
+      fail(url, src)
+      return
+    }
+    clearTimer(url)
+    if (src) {
+      markSuccess(src)
+      cacheIcon(url, src)
+    }
     setPhase(url, 'ok')
   }
 

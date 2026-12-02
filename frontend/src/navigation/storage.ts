@@ -8,7 +8,58 @@
  *  - localStorage 有容量上限；保存失败（QuotaExceeded）向上抛可读错误，UI 层提示压缩壁纸。
  */
 import { createDefaultState, DEFAULT_DOCK_LINKS, DEFAULT_SETTINGS, STATE_VERSION, uid } from './defaults.ts'
-import { clampSpan, normalizeColumns, normalizeGap } from './layout.ts'
+import { clampSpan, normalizeColumns, normalizeGap, DESK_GAP_LEGACY_DEFAULTS } from './layout.ts'
+
+/** 历史默认图标尺寸链（48→56）：存量存储中「跟随旧默认」的值一次性迁移到当前默认。 */
+const APP_ICON_SIZE_LEGACY_DEFAULTS = [48, 56, 80]
+
+/**
+ * 默认链接清理（2026-12 实测审查）：
+ *  - 失效/国内不可达/使用人数极少：ChatGPT、Claude（明确地区不可用）、Gemini、
+ *    Poe、HuggingFace（本机全部连接超时）；幕布（日活约 1.6 万、CN 排名 1078，
+ *    默认库里最低且功能与腾讯文档/石墨重叠）。
+ *  - 旧链改版：通义千问 tongyi.aliyun.com 已跳阿里云活动页 → qianwen.com；
+ *    Kimi moonshot.cn → kimi.com；文心一言 yiyan.baidu.com → wenxin.baidu.com；
+ *    Notion notion.so → notion.com；携程商旅误挂 ctrip.com 首页 → ct.ctrip.com。
+ * 一律按「标题 + 旧 URL」精确匹配，用户自定义的同域链接不受影响。
+ */
+const DEAD_DEFAULT_LINKS: ReadonlyArray<readonly [title: string, url: string]> = [
+  ['ChatGPT', 'https://chatgpt.com/'],
+  ['Claude', 'https://claude.ai/'],
+  ['Gemini', 'https://gemini.google.com/'],
+  ['Poe', 'https://poe.com/'],
+  ['HuggingFace', 'https://huggingface.co/'],
+  ['幕布', 'https://mubu.com/'],
+]
+const RENAMED_DEFAULT_LINKS: ReadonlyArray<readonly [title: string, oldUrl: string, newUrl: string, oldFavicon: string, newFavicon: string]> = [
+  ['Kimi', 'https://kimi.moonshot.cn/', 'https://www.kimi.com/', 'kimi.moonshot.cn', 'kimi.com'],
+  ['通义千问', 'https://tongyi.aliyun.com/', 'https://www.qianwen.com/', 'tongyi.aliyun.com', 'qianwen.com'],
+  ['文心一言', 'https://yiyan.baidu.com/', 'https://wenxin.baidu.com/', 'yiyan.baidu.com', 'wenxin.baidu.com'],
+  ['Notion', 'https://www.notion.so/', 'https://www.notion.com/', 'notion.so', 'notion.com'],
+  ['携程商旅', 'https://www.ctrip.com/', 'https://ct.ctrip.com/', 'ctrip.com', 'ctrip.com'],
+]
+
+/** 存量状态清理：剔除已移除的默认链接、把改版旧链更新到规范域名（一次性、幂等）。 */
+function migrateDefaultLinks(boards: NavBoard[]): void {
+  type LinkData = { url?: string; favicon?: string }
+  for (const board of boards) {
+    board.cards = board.cards.filter((card) => {
+      const data = card.kind === 'link' ? (card.data as LinkData | undefined) : undefined
+      if (!data || typeof data.url !== 'string') return true
+      return !DEAD_DEFAULT_LINKS.some(([title, dead]) => card.title === title && data.url === dead)
+    })
+    for (const card of board.cards) {
+      const data = card.kind === 'link' ? (card.data as LinkData | undefined) : undefined
+      if (!data || typeof data.url !== 'string') continue
+      for (const [title, oldUrl, newUrl, oldFavicon, newFavicon] of RENAMED_DEFAULT_LINKS) {
+        if (card.title !== title || data.url !== oldUrl) continue
+        data.url = newUrl
+        if (data.favicon === oldFavicon || !data.favicon) data.favicon = newFavicon
+        break
+      }
+    }
+  }
+}
 import { SEARCH_ENGINES } from './search.ts'
 import type { DockLink, HotPlatform, NavBoard, NavCard, NavSettings, NavState, NoteItem, WidgetKind } from './types.ts'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, inferSize } from './types.ts'
@@ -193,9 +244,26 @@ function normalizeSettings(raw: unknown): NavSettings {
     cardOpacity: clamp(num(raw.cardOpacity, DEFAULT_SETTINGS.cardOpacity), 0.35, 1),
     cardRadius: Math.round(clamp(num(raw.cardRadius, DEFAULT_SETTINGS.cardRadius), 8, 32)),
     deskColumns: normalizeColumns(num(raw.deskColumns, DEFAULT_SETTINGS.deskColumns)),
-    deskGap: normalizeGap(num(raw.deskGap, DEFAULT_SETTINGS.deskGap)),
+    // 旧版默认间距 16px 偏松（图标格已改透明），存量存储里「跟随旧默认」的 16 一次性迁到新默认 8
+    // 旧默认间距链（16→8）里的值视为「跟随旧默认」，一次性迁移到当前默认（对齐 itab 30px）
+    deskGap: normalizeGap(
+      DESK_GAP_LEGACY_DEFAULTS.includes(raw.deskGap as number)
+        ? DEFAULT_SETTINGS.deskGap
+        : num(raw.deskGap, DEFAULT_SETTINGS.deskGap),
+    ),
+    // 画布内容区两侧留白（0~160px）；旧存储无此字段自动补默认 72
+    deskMargin: Math.round(clamp(num(raw.deskMargin, DEFAULT_SETTINGS.deskMargin), 0, 160)),
     clockOffset: clamp(num(raw.clockOffset, DEFAULT_SETTINGS.clockOffset), 0, 200),
-    iconSize: Math.round(clamp(num(raw.iconSize, DEFAULT_SETTINGS.iconSize), 32, 52)),
+    // 旧默认图标尺寸链（48→56）里的值视为「跟随旧默认」，一次性迁移到当前默认 80（图标填满格子，对齐 itab）
+    iconSize: Math.round(
+      clamp(
+        APP_ICON_SIZE_LEGACY_DEFAULTS.includes(raw.iconSize as number)
+          ? DEFAULT_SETTINGS.iconSize
+          : num(raw.iconSize, DEFAULT_SETTINGS.iconSize),
+        32,
+        80,
+      ),
+    ),
     clockShow: typeof raw.clockShow === 'boolean' ? raw.clockShow : DEFAULT_SETTINGS.clockShow,
     clockBold: typeof raw.clockBold === 'boolean' ? raw.clockBold : DEFAULT_SETTINGS.clockBold,
     clockDateColor: typeof raw.clockDateColor === 'string' ? raw.clockDateColor : '',
@@ -250,6 +318,8 @@ export function normalizeState(raw: unknown): NavState {
         .map((b) => normalizeBoard(b, usedBoardIds, usedCardIds, version))
         .filter((b): b is NavBoard => !!b)
     : []
+  // 默认链接审查清理（失效/冷门移除 + 改版旧链规范域名），只影响精确命中的预置链接
+  migrateDefaultLinks(boards)
 
   // 允许空画布（用户删光卡片），但至少要有一个面板，否则 UI 无处落脚
   if (boards.length === 0) {

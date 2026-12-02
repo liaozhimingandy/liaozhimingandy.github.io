@@ -14,7 +14,7 @@ import {
 import MacTrafficLights from './MacTrafficLights.vue'
 import PageClock from './PageClock.vue'
 import { BUILTIN_WALLPAPERS } from '../defaults.ts'
-import { fetchBingWallpaper } from '../bing.ts'
+import { fetchBingWallpapers, type BingWallpaper } from '../bing.ts'
 import { SEARCH_ENGINES } from '../search.ts'
 import { hostnameOf, primaryFavicon } from '../metadata.ts'
 import type { DockLink, NavSettings, SearchEngineId } from '../types.ts'
@@ -149,20 +149,29 @@ const previewStyle = computed(() => {
 })
 /** 在线壁纸展开区（内置渐变库 + Bing 每日 + 上传）。 */
 const onlineOpen = ref(false)
-/** Bing 每日壁纸：拉取 60s.viki.moe 接口并应用（已设置过可直接刷新换今日新图）。 */
+/** Bing 近 8 天壁纸：走后端 /v1/bing 代理（官方 HPImageArchive），失败回落第三方接口。
+ * 在线壁纸区首次展开时懒加载，缩略图网格点选应用对应日期壁纸。 */
 const bingLoading = ref(false)
-async function applyBingWallpaper(): Promise<void> {
-  if (bingLoading.value) return
+const bingList = ref<BingWallpaper[]>([])
+async function loadBingList(): Promise<void> {
+  if (bingLoading.value || bingList.value.length) return
   bingLoading.value = true
   try {
-    const bing = await fetchBingWallpaper()
-    emit('update-settings', { wallpaperId: 'bing', bingWallpaper: bing.url })
-    feedback.value = `Bing 每日壁纸已应用：${bing.title}`
+    bingList.value = await fetchBingWallpapers()
   } catch (e) {
     feedback.value = e instanceof Error ? e.message : 'Bing 壁纸获取失败'
   } finally {
     bingLoading.value = false
   }
+}
+watch(onlineOpen, (open) => { if (open) void loadBingList() })
+
+/** 应用指定日期的 Bing 壁纸（缺省 = 当日 / 列表首项，刷新按钮走这里）。 */
+function applyBingWallpaper(index = 0): void {
+  const bing = bingList.value[index]
+  if (!bing) { void loadBingList().then(() => applyBingWallpaper(index)); return }
+  emit('update-settings', { wallpaperId: 'bing', bingWallpaper: bing.url })
+  feedback.value = index === 0 ? `Bing 每日壁纸已应用：${bing.title}` : `已应用 ${bing.date} 壁纸：${bing.title}`
 }
 /** 恢复默认壁纸与蒙层参数。 */
 function resetWallpaper(): void {
@@ -206,7 +215,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 :class="{ 'set-menu__item--active': activeTab === m.id }"
                 @click="activeTab = m.id"
               >
-                <component :is="m.icon" size="15px" />
+                <component :is="m.icon" size="16px" />
                 <span>{{ m.label }}</span>
               </button>
             </aside>
@@ -451,7 +460,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="slider-row">
                     <span>图标大小</span>
-                    <input type="range" min="32" max="52" step="1" :value="settings.iconSize"
+                    <input type="range" min="32" max="80" step="1" :value="settings.iconSize"
                       @input="emit('update-settings', { iconSize: Number(($event.target as HTMLInputElement).value) })" />
                     <em>{{ settings.iconSize }}px</em>
                   </div>
@@ -463,9 +472,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="slider-row">
                     <span>图标列距</span>
-                    <input type="range" min="6" max="24" step="1" :value="settings.deskGap"
+                    <input type="range" min="6" max="40" step="1" :value="settings.deskGap"
                       @input="emit('update-settings', { deskGap: Number(($event.target as HTMLInputElement).value) })" />
                     <em>{{ settings.deskGap }}px</em>
+                  </div>
+                  <div class="slider-row">
+                    <span>两侧留白</span>
+                    <input type="range" min="0" max="160" step="2" :value="settings.deskMargin"
+                      @input="emit('update-settings', { deskMargin: Number(($event.target as HTMLInputElement).value) })" />
+                    <em>{{ settings.deskMargin }}px</em>
                   </div>
                   <div class="slider-row">
                     <span>图标最大列数</span>
@@ -519,11 +534,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         class="ghost-btn"
                         :class="{ 'ghost-btn--active': settings.wallpaperId === 'bing' }"
                         :disabled="bingLoading"
-                        title="Bing 每日一图（60s.viki.moe 接口）"
-                        @click="applyBingWallpaper"
+                        title="Bing 每日一图（官方 HPImageArchive 接口，后端代理）"
+                        @click="applyBingWallpaper(0)"
                       ><ImageIcon size="14px" /> {{ bingLoading ? '获取中…' : settings.wallpaperId === 'bing' ? '刷新 Bing 每日壁纸' : 'Bing 每日壁纸' }}</button>
                       <button class="ghost-btn" @click="fileInput?.click()"><UploadIcon size="14px" /> 上传自定义壁纸</button>
                       <input ref="fileInput" type="file" accept="image/*" hidden @change="onWallpaperFile" />
+                    </div>
+                    <!-- Bing 近 8 天壁纸网格：点选应用对应日期（官方接口 n=8，后端代理归一化） -->
+                    <div v-if="bingList.length" class="wallpaper-grid wallpaper-grid--bing">
+                      <button
+                        v-for="(w, i) in bingList"
+                        :key="w.date || w.url"
+                        class="wallpaper-item wallpaper-item--photo"
+                        :class="{ 'wallpaper-item--active': settings.wallpaperId === 'bing' && settings.bingWallpaper === w.url }"
+                        :style="{ backgroundImage: `url('${w.thumb}')` }"
+                        :title="`${w.date} ${w.title}（${w.copyright}）`"
+                        @click="applyBingWallpaper(i)"
+                      >
+                        <span>{{ i === 0 ? '今天' : w.date.slice(5) }}</span>
+                      </button>
                     </div>
                   </template>
 
@@ -683,7 +712,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .set-menu__item {
   display: flex; align-items: center; gap: 9px; width: 100%;
   border: 0; background: transparent; border-radius: 10px; cursor: pointer;
-  padding: 10px 12px; font-size: 13px; color: #3d4854; text-align: left;
+  padding: 10px 12px; font-size: 16px; color: #3d4854; text-align: left;
 }
 .set-menu__item:hover { background: rgba(2, 122, 255, 0.08); }
 .set-menu__item--active { background: #fff; color: #1f2329; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
@@ -705,6 +734,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px;
 }
 .wallpaper-item--active { border-color: #027aff; }
+/* Bing 近 8 天照片网格：400x240 缩略图铺满、右下角日期角标 */
+.wallpaper-grid--bing { margin-top: 8px; }
+.wallpaper-item--photo {
+  background-size: cover; background-position: center; background-color: #2a2b31;
+  justify-content: flex-end; align-items: flex-end; padding: 0 0 4px 6px;
+}
+.wallpaper-item--photo span { font-size: 10px; opacity: 0.92; }
 .set-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .set-row--switch {
   align-items: center; justify-content: space-between;

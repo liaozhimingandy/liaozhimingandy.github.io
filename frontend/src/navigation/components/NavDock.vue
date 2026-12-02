@@ -20,6 +20,7 @@ const emit = defineEmits<{
   (e: 'open', url: string): void
   (e: 'drop-card', id: string): void
   (e: 'remove-dock', url: string): void
+  (e: 'remove-card', id: string): void
 }>()
 
 const dragOver = ref(false)
@@ -45,9 +46,12 @@ function onDragEnd(): void {
   trashHot.value = false
 }
 
-/** 拖到垃圾桶：移除该常驻图标。 */
-function onTrashDrop(): void {
-  if (draggingUrl.value) emit('remove-dock', draggingUrl.value)
+/** 拖到垃圾桶：Dock 图标移除常驻；画布卡片（application/x-nav-trash）删除整卡。
+ * stop 防止冒泡到 Dock 根部 drop（避免误触发「常驻 Dock」链路）。 */
+function onTrashDrop(e: DragEvent): void {
+  const cardId = e.dataTransfer?.getData('application/x-nav-trash')
+  if (cardId) emit('remove-card', cardId)
+  else if (draggingUrl.value) emit('remove-dock', draggingUrl.value)
   draggingUrl.value = null
   trashHot.value = false
 }
@@ -63,8 +67,8 @@ function phaseOf(link: DockLink): 'loading' | 'ok' | 'text' {
 function onIconError(link: DockLink): void {
   favicon.onError(link.url)
 }
-function onIconLoad(link: DockLink): void {
-  favicon.onLoad(link.url)
+function onIconLoad(link: DockLink, naturalWidth?: number): void {
+  favicon.onLoad(link.url, naturalWidth)
 }
 </script>
 
@@ -98,7 +102,7 @@ function onIconLoad(link: DockLink): void {
             :alt="link.title"
             loading="lazy"
             :class="{ 'wt-dock__img--hidden': phaseOf(link) === 'loading' }"
-            @load="onIconLoad(link)"
+            @load="onIconLoad(link, ($event.target as HTMLImageElement | undefined)?.naturalWidth)"
             @error="onIconError(link)"
           />
           <span v-if="phaseOf(link) === 'loading'" class="wt-dock__skeleton" />
@@ -111,15 +115,15 @@ function onIconLoad(link: DockLink): void {
         {{ editing ? '把网址卡片拖到这里常驻（Alt + 拖拽）' : 'Dock 还是空的，进入编辑后拖入卡片' }}
       </span>
 
-      <!-- 分隔线 + 垃圾桶：Dock 图标拖上来即移除 -->
+      <!-- 分隔线 + 垃圾桶：Dock 图标或画布卡片拖上来即移除（stop 防冒泡触发 Dock 添加） -->
       <span class="wt-dock__divider" />
       <button
         class="wt-dock__trash"
         :class="{ 'wt-dock__trash--hot': trashHot }"
         title="把图标拖到这里移除"
-        @dragover.prevent="trashHot = true"
-        @dragleave.prevent="trashHot = false"
-        @drop.prevent="onTrashDrop"
+        @dragover.stop.prevent="trashHot = true"
+        @dragleave.stop.prevent="trashHot = false"
+        @drop.stop.prevent="onTrashDrop($event)"
       >
         <DeleteIcon size="17px" />
       </button>

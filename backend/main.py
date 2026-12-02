@@ -33,7 +33,9 @@ from app import config, runtime
 from app.article import scheduler as article_scheduler
 from app.article.router import router as article_router
 from app.article.graph_router import router as article_graph_router
+from app.bing import router as bing_router
 from app.core.logger import logger
+from app.favicon import router as favicon_router
 from app.portal import router as portal_router
 from app.portal import admin_router as portal_admin_router
 from app.portal import configs_router as configs_router
@@ -177,6 +179,12 @@ def version() -> VersionResponse:
 
 # 公共配置表 API（/v1/auth/mode 与 /v1/configs/*）
 app.include_router(configs_router)
+
+# favicon 服务端固化（GET /v1/favicon?host=，抓取转存磁盘 + 长缓存，SSRF fail-closed）
+app.include_router(favicon_router)
+
+# Bing 每日壁纸代理（GET /v1/bing，官方 HPImageArchive 服务端转发 + 内存缓存）
+app.include_router(bing_router)
 
 # Also Apps 门户 API（公开目录 / 用户功能 / 管理后台）
 app.include_router(portal_router)

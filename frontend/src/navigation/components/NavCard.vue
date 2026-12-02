@@ -6,6 +6,8 @@
 import { computed, type Component } from 'vue'
 import { EditIcon, DeleteIcon } from 'tdesign-icons-vue-next'
 import ClockWidget from './widgets/ClockWidget.vue'
+import BigClockWidget from './widgets/BigClockWidget.vue'
+import NumCnWidget from './widgets/NumCnWidget.vue'
 import WeatherWidget from './widgets/WeatherWidget.vue'
 import HotSearchWidget from './widgets/HotSearchWidget.vue'
 import NoteWidget from './widgets/NoteWidget.vue'
@@ -39,6 +41,8 @@ const emit = defineEmits<{
 
 const widgetMap: Record<WidgetKind, Component> = {
   clock: ClockWidget,
+  bigclock: BigClockWidget,
+  numcn: NumCnWidget,
   weather: WeatherWidget,
   hotsearch: HotSearchWidget,
   note: NoteWidget,
@@ -102,7 +106,7 @@ function open(): void {
               :alt="card.title"
               loading="lazy"
               :class="{ 'link-icon__img--hidden': faviconView().phase === 'loading' }"
-              @load="favicon.onLoad(link.url)"
+              @load="favicon.onLoad(link.url, ($event.target as HTMLImageElement | undefined)?.naturalWidth)"
               @error="favicon.onError(link.url)"
             />
             <span v-if="faviconView().phase === 'loading'" class="link-icon__skeleton" />
@@ -157,25 +161,30 @@ function open(): void {
    避免壳层 padding 形成外围空白圈、组件自绘底色又叠加成「卡中卡」 */
 .nav-card--widget { padding: 0; }
 .nav-card--widget:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
-/* 小尺寸网址卡片（1x1）：WeTab 同款毛玻璃图标格，密度优先 ——
+/* 小尺寸网址卡片（1x1）：图标格透明无毛玻璃 —— 不给图标外圈加任何底色/模糊/投影，
+   视觉上只剩图标本身（用户要求去掉图标旁边的毛玻璃效果）；密度优先，
    margin（格距）由 Gridstack 统一 6px，这里 padding 只给 4px，两者不同时放大 */
 .nav-card--app {
-  padding: 4px;
+  padding: 0;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
-  overflow: hidden;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  /* 文字悬浮在格子外的格距里（对齐 itab .app-item-title top:100%），不能裁剪 */
+  overflow: visible;
 }
-.nav-card--app:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15, 23, 42, 0.2); }
+/* 编辑态给一层极淡的底，保证透明图标格在画布上仍可辨认边界 */
+.nav-card--app.nav-card--editing { background: rgba(255, 255, 255, 0.07); }
+.nav-card--app:hover { transform: translateY(-2px); }
 .nav-card--app .card-tools { background: rgba(255, 255, 255, 0.9); }
 .nav-card--editing { cursor: grab; }
 .nav-card--selected { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
 
 .link-inner { display: flex; align-items: center; gap: 11px; height: 100%; }
-/* 1x1 图标格：图标 44px / 圆角 12px，图标与文字垂直间距 3px，文字 12px 单行省略 */
-.link-inner--app { flex-direction: column; justify-content: center; gap: 3px; }
+/* 1x1 图标格（对齐 itab）：格子即图标 —— 图标填满整格（格子内间距 0），
+   文字绝对定位悬挂在格子底部之外的格距空间里，不占格子高度 */
+.link-inner--app { flex-direction: column; justify-content: center; gap: 0; position: relative; }
 .link-icon {
   width: 42px; height: 42px; flex: none;
   /* 图标圆角/背景色/字体颜色可在设置里自定义（对齐 TabPlus「图标和字体」） */
@@ -185,10 +194,11 @@ function open(): void {
   color: var(--icon-font-color, var(--td-brand-color));
   font-weight: 700; font-size: 18px; overflow: hidden;
 }
-/* 1x1 应用图标：大小可在设置里调（--app-icon-size，默认 48px） */
+/* 1x1 应用图标：填满格子（高 = 格高，宽 = 高的正方形），上限走设置变量（默认 80px = 格高即填满） */
 .link-inner--app .link-icon {
-  width: var(--app-icon-size, 48px); height: var(--app-icon-size, 48px);
-  border-radius: var(--icon-radius, calc(var(--app-icon-size, 48px) * 0.27));
+  width: auto; height: min(100%, var(--app-icon-size, 60px));
+  aspect-ratio: 1; max-width: 100%;
+  border-radius: var(--icon-radius, calc(var(--app-icon-size, 60px) * 0.3));
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
 }
 .link-icon img { width: 100%; height: 100%; object-fit: contain; }
@@ -210,7 +220,12 @@ function open(): void {
 /* 文字图标（手动添加「文字图标」字段） */
 .link-icon__text { font-size: 15px; font-weight: 700; color: inherit; line-height: 1; }
 .link-text { min-width: 0; flex: 1; }
-.link-inner--app .link-text { width: 100%; flex: none; text-align: center; }
+/* itab 同款文字悬浮：挂在格子正下方、延伸进左右格距，不占格子高度、不响应指针事件 */
+.link-inner--app .link-text {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 6px;
+  flex: none; text-align: center; pointer-events: none; z-index: 1;
+}
 .link-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-inner--app .link-title {
   font-size: 12px; line-height: 1.25; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);

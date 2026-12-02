@@ -7,7 +7,7 @@
  *  - 手动添加：对齐截图表单 —— 网络地址(计数/1000+获取图标)、链接名称(/100)、
  *    网址简介(/200)、文字图标(1~5字)、图片图标(输入+手动上传)、选择标签、
  *    背景颜色色板、更多设置折叠、保存 + 保存并继续；
- *  - 卡片插件：对齐截图大卡 —— 标题/描述居中 + 大预览区 + 🔥热度 + 右下添加。
+ *  - 添加小组件：对齐截图大卡 —— 标题/描述居中 + 大预览区 + 🔥热度 + 右下添加。
  * mac 红绿灯：红=关闭 黄=最小化(父级接管) 绿=放大/还原。
  */
 import { computed, onMounted, ref, type Component } from 'vue'
@@ -18,8 +18,10 @@ import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'
 import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
 import { initialWidgetData } from '../defaults.ts'
 import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from '../layout.ts'
-// 实时预览：卡片插件直接渲染真实组件（所见即所得），不再用 emoji 占位图
+// 实时预览：添加小组件直接渲染真实组件（所见即所得），不再用 emoji 占位图
 import ClockWidget from './widgets/ClockWidget.vue'
+import BigClockWidget from './widgets/BigClockWidget.vue'
+import NumCnWidget from './widgets/NumCnWidget.vue'
 import WeatherWidget from './widgets/WeatherWidget.vue'
 import HotSearchWidget from './widgets/HotSearchWidget.vue'
 import NoteWidget from './widgets/NoteWidget.vue'
@@ -52,7 +54,7 @@ const emit = defineEmits<{
 const TABS: Array<{ id: MarketTab; label: string }> = [
   { id: 'online', label: '在线添加' },
   { id: 'manual', label: '手动添加' },
-  { id: 'widgets', label: '卡片插件' },
+  { id: 'widgets', label: '添加小组件' },
 ]
 const tab = ref<MarketTab>('online')
 
@@ -215,7 +217,7 @@ function saveManual(continueAdding: boolean): void {
   }
 }
 
-// ---- 卡片插件大卡（对齐截图：标题/描述居中 + 预览区 + 🔥热度 + 添加） ----
+// ---- 添加小组件大卡：本地静态配置（组件真正渲染依赖前端代码，不做后端拉取） ----
 const grouped = computed(() =>
   WIDGET_GROUPS.map((g) => ({ ...g, items: WIDGET_DESCRIPTORS.filter((w) => w.group === g.id) })),
 )
@@ -223,6 +225,8 @@ const grouped = computed(() =>
 /** 每个组件的预览区渐变（组件自身有底色，这里只作加载瞬间/异常时的兜底背景）。 */
 const PREVIEWS: Record<WidgetKind, { bg: string }> = {
   clock: { bg: 'linear-gradient(135deg, #1e293b, #0f172a)' },
+  bigclock: { bg: 'linear-gradient(135deg, #26272c, #17181c)' },
+  numcn: { bg: 'linear-gradient(135deg, #23242a, #1b1c21)' },
   weather: { bg: 'linear-gradient(135deg, #dbeafe, #ede9fe)' },
   hotsearch: { bg: 'linear-gradient(135deg, #0f172a, #1e3a8a)' },
   note: { bg: 'linear-gradient(135deg, #fef9c3, #fde68a)' },
@@ -237,6 +241,8 @@ const PREVIEWS: Record<WidgetKind, { bg: string }> = {
 /** 预览用真实组件映射（与 NavCard 壳内一致）。 */
 const WIDGET_MAP: Record<WidgetKind, Component> = {
   clock: ClockWidget,
+  bigclock: BigClockWidget,
+  numcn: NumCnWidget,
   weather: WeatherWidget,
   hotsearch: HotSearchWidget,
   note: NoteWidget,
@@ -277,7 +283,7 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
     <div class="market-mask" @click="emit('close')" />
     <aside class="market-panel" :class="{ 'market-panel--zoom': zoomed }" aria-label="组件市场">
       <div class="market-head">
-        <!-- Tab：在线添加 / 手动添加 / 卡片插件 -->
+        <!-- Tab：在线添加 / 手动添加 / 添加小组件 -->
         <div class="market-tabs">
           <button
             v-for="t in TABS"
@@ -438,7 +444,7 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
         </div>
       </template>
 
-      <!-- ============ Tab3 卡片插件（对齐截图大卡） ============ -->
+      <!-- ============ Tab3 添加小组件（对齐截图大卡） ============ -->
       <template v-else>
         <div class="market-scroll">
           <div v-for="group in grouped" :key="group.id" class="widget-section">
@@ -619,7 +625,7 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
 .manual-save--ghost:hover { background: #d7e7ff; }
 .manual-hint { font-size: 11px; color: #0a8756; }
 
-/* ---- 卡片插件大卡（对齐截图） ---- */
+/* ---- 添加小组件大卡（对齐截图） ---- */
 .widget-section { margin-bottom: 18px; }
 .widget-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
 .widget-card {

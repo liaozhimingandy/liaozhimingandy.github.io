@@ -11,15 +11,20 @@
 
 /** 行高基准（px），对标 WeTab auto-rows 80px 的节奏。 */
 export const DESK_ROW_HEIGHT = 80
-/** 默认格子间距（px）——对齐 TabPlus 桌面 gap-x-4（1rem=16px）的呼吸感；可在设置里调。 */
-export const DESK_GAP = 16
+/** 默认格子间距（px）——对齐 itab：格距即呼吸空间（它默认 30px），图标格内间距为 0 由文字悬浮到格距里。 */
+export const DESK_GAP = 30
+/**
+ * 历史默认间距链：16px（初版默认）→ 8px（图标格透明后收紧）→ 30px（对齐 itab）。
+ * 存量用户存储里「跟随旧默认」的值一次性迁移到当前默认。
+ */
+export const DESK_GAP_LEGACY_DEFAULTS = [16, 8]
 /** 格距可调范围（px）。 */
 export const DESK_GAP_MIN = 6
-export const DESK_GAP_MAX = 24
+export const DESK_GAP_MAX = 40
 /** 单列最小宽度（px），用于自动模式下按容器宽度推算列数（TabPlus --iconWidth=70 + gap 16 ≈ 96）。 */
 export const DESK_MIN_CELL = 100
 /** 单列最大宽度（px）：画布按列数锁定内容宽度居中，宽屏两侧自然留白（TabPlus 固定列宽思路）。 */
-export const DESK_CELL_MAX = 112
+export const DESK_CELL_MAX = 88
 /** 列数上下限（固定列数模式的可选范围）。 */
 export const DESK_MIN_COLS = 4
 export const DESK_MAX_COLS = 14

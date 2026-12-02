@@ -278,6 +278,9 @@ function onItemDragStart(e: DragEvent, card: NavCardType, index: number): void {
   dragSource.value = card
   dragGridRect.value = containerRef.value?.getBoundingClientRect() ?? null
   e.dataTransfer?.setData('text/plain', card.id)
+  // 专用键：Dock 垃圾桶据此识别「画布卡片拖入」，松手即删除（与 Dock 图标同一交互）。
+  // 不用 application/x-nav-card（Dock 根部 drop 会把它当「常驻 Dock」添加，与删除冲突）。
+  e.dataTransfer?.setData('application/x-nav-trash', card.id)
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
 }
 
@@ -346,6 +349,9 @@ function clearDragEdge(): void {
  * 换方向或离开热区重新计时。方向已无更多页时不启动计时。 */
 function onWindowDragOver(e: DragEvent): void {
   if (dragId.value === null || isMobile.value || !packing.value) return
+  // 拖拽悬停在 Dock（含垃圾桶）上：不参与翻页热区判定，取消进行中的驻留计时 ——
+  // 否则拖画布图标去垃圾桶的路径必经视口下缘热区，400ms 驻留会把图标先搬到下一页。
+  if ((e.target as Element | null)?.closest?.('.wt-dock')) { clearDragEdge(); return }
   const rect = dragGridRect.value
   const vh = window.innerHeight
   const zone: 'prev' | 'next' | null =
@@ -712,17 +718,18 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   user-select: none;
 }
 .desk-add__icon {
-  width: var(--app-icon-size, 48px);
-  height: var(--app-icon-size, 48px);
-  border-radius: calc(var(--app-icon-size, 48px) * 0.27);
+  width: var(--app-icon-size, 60px);
+  height: var(--app-icon-size, 60px);
+  border-radius: calc(var(--app-icon-size, 60px) * 0.27);
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  /* grid 双轴居中：加号在白块内水平垂直都精确居中（flex 行内基线可能带来偏移） */
+  display: grid;
+  place-items: center;
   color: #027aff;
   transition: transform 0.15s ease;
 }
+.desk-add__icon :deep(svg) { display: block; }
 .desk-add:hover .desk-add__icon { transform: scale(1.06); }
 .desk-add__text {
   font-size: 11px;

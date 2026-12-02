@@ -24,6 +24,8 @@ class FakeImage {
     this.#raw = v
     if (!v) return
     if (FakeImage.mode === 'all-hang') return // 挂起：模拟被墙站点连接超时，不触发 onload/onerror
+    // 服务端固化源失败：模拟「host 未固化，后端 404」→ 回退聚合源链（方案 A 链首语义）
+    if (v.includes('/v1/favicon')) { setTimeout(() => this.onerror?.(), 5); return }
     if (v.includes('favicon.cccyun.cc')) { setTimeout(() => this.onerror?.(), 5); return }
     setTimeout(() => this.onload?.(), 5)
   }
@@ -56,7 +58,7 @@ test('favicon 失败缓存：标记即视为近期失败，成功后清除', () 
 test('resolveFavicon 并行竞速：按链序取第一个成功者，不被挂起候选拖死', async () => {
   resetFailures()
   await withFakeImage('head-fails', async () => {
-    // 链首 cccyun 返回失败图，favicon.im 成功 → 结果应是 favicon.im
+    // 链首服务端固化源（桩模拟 404）失败 → favicon.im 成功即返回；cccyun 失败不影响
     const found = await resolveFavicon('https://race.example.com/', undefined, 100)
     assert.ok(found?.includes('favicon.im'), `应落到 favicon.im，实际 ${found}`)
     assert.equal(isRecentFailure(found!), false, '成功候选不应留下失败记录')
@@ -91,11 +93,11 @@ test('渲染层回退：onerror 逐级切换，全失败回退文字阶段，失
   const favicon = useFaviconFallback()
   const url = 'https://render.example.com/'
   const first = favicon.view(url)
-  assert.ok(first.src.includes('favicon.cccyun.cc'), '首渲染取链首候选')
+  assert.ok(first.src.includes('/v1/favicon'), '首渲染取链首候选（服务端固化源）')
   assert.equal(first.phase, 'loading', '首渲染为骨架图阶段')
   favicon.onError(url)
   const second = favicon.view(url)
-  assert.ok(second.src && !second.src.includes('favicon.cccyun.cc'), '失败后切下一个候选')
+  assert.ok(second.src && second.src.includes('favicon.im'), '服务端未固化回退 favicon.im（高清源）')
   assert.equal(second.phase, 'loading', '切换候选后仍在加载阶段')
   assert.equal(isRecentFailure(first.src), true, '失败候选写入持久缓存')
   // 连续失败直到链耗尽（每次 onError 后触发一次重渲染取新 src，对齐真实组件行为）
@@ -159,4 +161,21 @@ test('壁纸明暗检测：亮渐变判 light、暗渐变判 dark，蒙层压暗
   assert.equal(await detectWallpaperTone('linear-gradient(135deg,#ff9a9e 0%,#f6d365 100%)', 0.4), 'dark')
   // 未知格式回退 dark（白字历史观感）
   assert.equal(await detectWallpaperTone('not-a-wallpaper', 0), 'dark')
+})
+
+test('onLoad naturalWidth=0：favicon.im 占位假图（灰圈 f SVG）视为失败切下一候选', () => {
+  resetFailures()
+  const favicon = useFaviconFallback()
+  const url = 'https://fake.example.com/'
+  const first = favicon.view(url)
+  assert.ok(first.src.includes('/v1/favicon'), '首候选服务端固化源')
+  favicon.onError(url) // 服务端未固化（桩模拟 404）→ 回退 favicon.im
+  const imView = favicon.view(url)
+  assert.ok(imView.src.includes('favicon.im'), '回退候选 favicon.im')
+  favicon.onLoad(url, 0) // 占位 SVG 无固有尺寸（请求 200 onload 成功但 naturalWidth=0）
+  const second = favicon.view(url)
+  assert.ok(second.src.includes('favicon.cccyun.cc'), '占位假图自动切到下一候选')
+  assert.equal(isRecentFailure(imView.src), true, '占位候选写入失败缓存不再重试')
+  favicon.onLoad(url, 32) // 真实图标有固有尺寸
+  assert.equal(favicon.view(url).phase, 'ok', '真实图标正常进入展示阶段')
 })
