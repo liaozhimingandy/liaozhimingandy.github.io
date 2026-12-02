@@ -1,0 +1,87 @@
+name: Deploy to Cloudflare Pages
+
+# =============================================================================
+# 用 GitHub Actions 构建前端，再以 Direct Upload 方式部署到 Cloudflare Pages。
+#
+# 为什么不在 Cloudflare 里连 Git 构建：
+#   1. Cloudflare 侧构建会强套框架预设，Vite 版本判断容易和仓库实际版本不一致；
+#      这里由 GitHub 按 frontend/package-lock.json 锁定依赖并构建。
+#   2. 不使用 Cloudflare 的「部署命令」字段（Authentication error [code: 10000]），
+#      改用官方 cloudflare/wrangler-action，Token 权限边界清楚。
+#
+# 前置（一次性）：
+#   - Cloudflare Pages 项目 alsoapp 用 Direct Upload 方式创建（不要 Connect to Git）。
+#   - 仓库 Settings → Secrets and variables → Actions → Repository secrets 增加：
+#       CLOUDFLARE_API_TOKEN   （Account 级 "Cloudflare Pages: Edit" 权限的 API Token）
+#       CLOUDFLARE_ACCOUNT_ID  （你的 Cloudflare 账户 ID）
+#     未配置这两个 Secret 时，本工作流会在部署步骤失败；补上后可用 workflow_dispatch
+#     手动重跑，无需等待新的 push。
+#
+# 配置来源：
+#   生产配置唯一来源是 frontend/.env.production（vite build 自动加载）。
+#   本工作流不注入任何 VITE_*，避免同一份值散落在文件、Workflow 和代码默认三处。
+#   敏感值不进前端产物。
+# =============================================================================
+
+on:
+  # push main 且前端代码或本工作流变化时触发
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/deploy-cloudflare-pages.yml'
+  # 支持手动触发（用于验证工作流改动、补配 Secret 后重跑）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # 使用 gitHubToken 让 Cloudflare 回写 GitHub Deployment 状态，需要此权限
+  deployments: write
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 拉取源码
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 22 与 frontend/package.json 的 engines（>=22.12.0）一致，启用 npm 缓存
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # 严格按 lockfile 安装依赖
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # 构建产物：frontend/dist；配置读 frontend/.env.production
+      - name: Build（配置读 frontend/.env.production）
+        working-directory: frontend
+        run: npm run build
+
+      # history 路由深路径兜底：Pages 找不到路径时返回 404.html，
+      # 内容与 index.html 相同，由 vue-router 按当前 URL 渲染。
+      - name: 生成 404.html（cp index.html）
+        working-directory: frontend/dist
+        run: cp index.html 404.html
+
+      # 用官方 wrangler-action 把产物上传到 Cloudflare Pages 项目 alsoapp
+      # （wrangler-action 通过 command 传 wrangler 子命令；workingDirectory 决定相对路径）
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: frontend
+          command: pages deploy dist --project-name=alsoapp --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
