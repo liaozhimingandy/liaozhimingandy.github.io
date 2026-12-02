@@ -194,8 +194,9 @@ function open(): void {
 
 .link-inner { display: flex; align-items: center; gap: 11px; height: 100%; }
 /* 1x1 图标格（对齐 itab）：格子即图标 —— 图标填满整格（格子内间距 0），
-   文字绝对定位悬挂在格子底部之外的格距空间里，不占格子高度 */
-.link-inner--app { flex-direction: column; justify-content: center; gap: 0; position: relative; }
+   图标底部对齐（图标小于格子时也贴住底边），文字绝对定位悬挂在格子底部
+   之外的格距空间里并紧贴图标（padding-top 只留 2px），不占格子高度 */
+.link-inner--app { flex-direction: column; justify-content: flex-end; gap: 0; position: relative; }
 .link-icon {
   width: 42px; height: 42px; flex: none;
   /* 图标圆角/背景色/字体颜色可在设置里自定义（对齐 TabPlus「图标和字体」） */
@@ -234,7 +235,7 @@ function open(): void {
 /* itab 同款文字悬浮：挂在格子正下方、延伸进左右格距，不占格子高度、不响应指针事件 */
 .link-inner--app .link-text {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-  width: calc(100% + var(--desk-gap, 30px)); padding-top: 6px;
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 2px;
   flex: none; text-align: center; pointer-events: none; z-index: 1;
 }
 .link-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

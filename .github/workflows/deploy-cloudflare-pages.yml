@@ -23,6 +23,11 @@ name: Deploy to Cloudflare Pages
 #   敏感值不进前端产物。
 # =============================================================================
 
+# 触发：push main 且 frontend/** 或本工作流变化；workflow_dispatch 手动。
+# 二次判定：即便被触发（如只改了工作流自身），changes 作业仍用 git diff 复核
+#   frontend/** 是否真的变化；未变化则跳过构建与部署（与 GitHub Pages /
+#   build-images 工作流同款逻辑）。需要验证工作流改动时，手动触发即可。
+
 on:
   # push main 且前端代码或本工作流变化时触发
   push:
@@ -43,7 +48,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 先用真实 diff 复核前端是否变化；路径过滤只决定「是否触发工作流」，
+  # 这里决定「是否真的构建」。只改工作流自身时不会白白跑一次 npm build。
+  changes:
+    name: 检测前端变更
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      frontend: ${{ steps.check.outputs.frontend }}
+    steps:
+      - name: 检出代码（含历史，用于 git diff）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 判断 frontend/** 是否有变更
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "手动触发：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # push 事件：比对本次推送的起止 commit；新分支/强推导致 before 不可用时
+          # 退化为只看当前 commit，避免 git diff 失败拖垮工作流。
+          if [ -n "${BEFORE:-}" ] \
+            && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            FILES="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          else
+            FILES="$(git show --pretty=format: --name-only "$GITHUB_SHA")"
+          fi
+
+          if grep -q '^frontend/' <<< "$FILES"; then
+            COUNT="$(grep -c '^frontend/' <<< "$FILES" || true)"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "检测到 ${COUNT} 个 frontend/** 文件变更：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=跳过前端部署::本次提交未修改 frontend/**"
+            echo "未检测到 frontend/** 变更：跳过构建与部署" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build-and-deploy:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

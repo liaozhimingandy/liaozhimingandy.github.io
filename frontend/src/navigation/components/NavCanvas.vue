@@ -697,13 +697,14 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   from { opacity: 0; transform: translate(-50%, -4px); }
 }
 
-/* 「添加标签」格子：图标块与前面 1x1 卡片图标完全同尺寸/同圆角/同居中方式，
-   文字也像 NavCard 一样绝对定位到格子外，避免加号被文字挤得偏上。 */
+/* 「添加标签」格子：图标块与前面 1x1 卡片图标完全同尺寸/同圆角/同底部对齐方式，
+   文字也像 NavCard 一样绝对定位到格子外、紧贴图标（2px），
+   避免加号被文字挤得偏上、图标与文字间距随格子变大。 */
 .desk-add {
   cursor: pointer;
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   user-select: none;
 }
@@ -726,7 +727,7 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 .desk-add:hover .desk-add__icon { transform: scale(1.06); }
 .desk-add__text {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-  width: calc(100% + var(--desk-gap, 30px)); padding-top: 6px;
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 2px;
   text-align: center; white-space: nowrap;
   font-size: 12px; line-height: 1.25; color: #fff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
