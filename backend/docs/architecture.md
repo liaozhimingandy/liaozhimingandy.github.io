@@ -34,7 +34,12 @@ backend/
 │           ├── collector/cluster # 新闻采集与聚类（阻塞调用走线程）
 │           ├── dal/article.py # Repository（全 async def，只 flush 不 commit）
 │           ├── models.py      # SQLModel 表模型
-│           └── graph/         # LangGraph 工作流（只放图相关）
+│           ├── graph_cli.py   # CLI 业务适配器（python -m app.article.graph_cli）
+│           └── graph/         # 自包含 LangGraph 图包（可整目录复制进 Aegra）
+│               ├── settings.py # 图运行配置（LLM / Checkpointer，.env 自动加载）
+│               ├── logger.py  # 独立日志出口（loguru 单例）
+│               ├── prompts.py # 提示词加载器（带进程内缓存）
+│               ├── prompts/   # 5 组提示词正文 outline/draft/multi_platform/check…
 │               ├── state.py   # ArticleState + 审核常量
 │               ├── nodes.py   # 7 个节点（同步实现，在线程池中执行）
 │               ├── edges.py   # 边注册 + 审核条件路由
@@ -42,7 +47,6 @@ backend/
 │               ├── config.py  # LLM 连接（httpx2.Client，verify=False + 分段超时）
 │               ├── saver.py   # Checkpointer（Postgres 池/SQLite/Memory）+ 关闭
 │               ├── runtime.py # 执行原语（run_step/探测/resume/initial_state）
-│               ├── runner.py  # CLI 入口适配器（python -m app.article.graph.runner）
 │               └── service.py # GraphService 门面（无状态单例）
 ├── standalone/run_workflow.py # 独立运行入口（--event-id / --task-id / --input）
 └── tests/                     # pytest（含架构守卫 test_decoupling.py）
@@ -182,7 +186,7 @@ graph 包无 DB Session｜线程池仅两处创建｜连接不导入建｜池参
 ## 12. 测试与运行
 
 - 后端：`uv run --directory backend --with pytest python -m pytest tests/ -q`
-  → **193 passed**（含 4 subtests）。
+  → **241 passed, 1 skipped**（含 4 subtests）。
 - 三种运行方式：
   - FastAPI：`uv run --directory backend python main.py`
   - Standalone：`python -m standalone.run_workflow --event-id 2 [--task-id] [--input]`

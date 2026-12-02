@@ -5,7 +5,7 @@
 | 方式 | 入口 | 用途 |
 | --- | --- | --- |
 | FastAPI + 自建 worker 容器 | `python -m app.article.worker` / `Dockerfile.worker` | 生产业务链路：`/v1/*` API、DB 任务队列、采集/聚合调度 |
-| 官方 `langgraph dev` | `langgraph dev --config langgraph/langgraph.json` | 本地快速调试图、Studio 可视化审核（进程内运行时） |
+| 官方 `langgraph dev`（可选） | `langgraph dev --config langgraph/langgraph.json` | 本地快速调试图、Studio 可视化审核（需保留该配置文件） |
 | **Aegra 私有部署（本文重点）** | `docker compose up -d --build` | 自有 Postgres + Redis 上跑标准 Agent Protocol API，**不需要许可证 key** |
 
 Aegra（<https://github.com/aegra/aegra>，文档 <https://docs.aegra.dev/guides/deployment>）
@@ -34,22 +34,31 @@ backend/langgraph/
 
 ```json
 {
-  "dependencies": ["../src"],
+  "dependencies": ["../graph"],
   "graphs": {
-    "article": "./article_graph.py:server_graph"
+    "article": "../graph/article/article_graph.py:server_graph"
   }
 }
 ```
 
-- `dependencies: ["../src"]`：Aegra 按**配置文件目录**解析该路径并插入 `sys.path`，
-  让 `article_graph.py` 能 `import app.article.graph.builder`；镜像里另设 `PYTHONPATH=/app/src`。
-- `article_graph.py`：Aegra 0.9.x 只接受 `./xxx.py:变量` 形式的文件路径（不接受
-  `app.article.graph.builder:server_graph` 包路径），且按文件方式加载会让节点里的相对导入失效。
-  这个薄入口只重新导出工厂函数，**不复制图定义**。
+容器内目录约定：
+
+```
+/app/graph/article/                  # article 图包（builder/nodes/settings/prompts…）
+/app/graph/article/article_graph.py  # 薄入口：from article.builder import server_graph
+/app/langgraph/aegra.json            # 配置
+```
+
+- `dependencies: ["../graph"]`：Aegra 按**配置文件目录**解析并插入 `sys.path`，
+  即把 `/app/graph` 加进路径，使 `article` 成为可导入包；镜像同时设
+  `PYTHONPATH=/app/graph` 兜底。
+- `graphs` 路径相对配置文件目录：`../graph/article/article_graph.py`。
+- 图入口在 `article` 包内，但被 Aegra 以**文件方式**加载，因此入口必须用
+  绝对包导入 `from article.builder import server_graph`（包内模块之间仍可用相对导入）。
 - `server_graph()` 返回**未编译**的 `StateGraph`，由 Aegra 注入自己的 checkpointer 并编译。
   不要改成 `get_graph()`——后者会调用业务侧 `get_checkpointer()`，在部署环境连错数据库并建表。
   **已被守卫测试锁定**。
-- `langgraph.json` 仍供 `langgraph dev` 使用，两者指向同一个工厂函数。
+- `langgraph.json`（如保留）仅供本地 `langgraph dev` 使用；当前部署链路只依赖 `aegra.json`。
 
 Aegra 配置解析顺序：`AEGRA_CONFIG` 环境变量 → `aegra.json` → `langgraph.json`。
 镜像 CMD 显式传 `--config aegra.json`，不会误读调试配置。
@@ -90,20 +99,18 @@ loguru>=0.7
 pydantic-settings>=2.7
 httpx2>=2.16
 langchain-openai>=1.8.5
-sqlmodel>=0.0.24
-sqlalchemy[asyncio]>=2.1.9
-aiosqlite>=0.21
 ```
 
-其中 `sqlmodel` / `sqlalchemy` / `aiosqlite` 是因为 `app.core.__init__` 会连带导入
-`database.py`（图本身不使用业务库，但 Python 包初始化绕不开）。
+图包 `app.article.graph` 已自包含（`settings.py` 读环境变量、`logger.py` 走 loguru、
+`prompts/` 内置提示词），不再 import `app.core` / `app.article` 其他模块，因此
+无需 `sqlmodel` / `sqlalchemy` / `aiosqlite` 等业务库依赖。
 
 > 版本说明：国内 PyPI 镜像目前同步到 `aegra-cli 0.9.9` / `aegra-api 0.9.25`，
 > 官方最新为 0.13.x。升级时两个版本必须一起改，并把 `PIP_INDEX_URL` 指向官方源
 > （或等镜像同步），否则 CLI/API 版本错配会导致启动失败。
 
-镜像只 `COPY src/`（图代码）、`aegra.json` 与 `article_graph.py`，不复制 `.env`、
-采集图片和业务 API 层。
+镜像只复制图包源码与提示词到 `/app/graph/article/`，并把薄入口复制为
+`/app/graph/article/article_graph.py`；不复制 `.env`、采集图片和业务 API 层。
 
 ## 4. 构建镜像
 

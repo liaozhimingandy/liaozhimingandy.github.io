@@ -20,7 +20,7 @@ CLI 用法见 runner.py；异步任务队列扩展位见本文件尾部注释。
 
 import json
 
-from ...core.logger import logger
+from .logger import logger
 from .builder import get_graph
 from .state import REVIEW_PASS, ArticleState
 

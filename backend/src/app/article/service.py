@@ -137,14 +137,15 @@ def execution_mode() -> str:
 def generator_available() -> dict:
     """生成能力可用性：langgraph 依赖是否装好、LLM_API_KEY 是否配置。
 
-    密钥判定必须与生成配置（graph/config.py）同源走 Settings 单例——pydantic-settings 从
-    backend/.env 读取后不会写回 os.environ，用 os.getenv 会把已配置的密钥
-    误判为「未配置」，导致生成接口一直返回 503 GENERATOR_UNAVAILABLE。
+    密钥判定必须与生成配置（graph/settings.py 的 GraphSettings）读取同一份
+    backend/.env / 环境变量——pydantic-settings 读取后不会写回 os.environ，
+    用 os.getenv 会把已配置的密钥误判为「未配置」，导致生成接口一直返回 503
+    GENERATOR_UNAVAILABLE。
     """
     deps_ok = True
     deps_error = ""
     try:
-        from .graph import runner as graph_runner  # noqa: F401  懒加载探测
+        from . import graph_cli as graph_runner  # noqa: F401  懒加载探测
     except Exception as exc:
         deps_ok = False
         deps_error = f"{type(exc).__name__}: {exc}"
@@ -1077,3 +1078,4 @@ async def migrate_task_columns() -> None:
             except Exception as exc:
                 _log(f"任务表列迁移跳过 {name}：{type(exc).__name__}: {exc}")
     _log("任务表 worker 队列化列就绪（need_review/review_*/claimed_by/heartbeat_at）")
+

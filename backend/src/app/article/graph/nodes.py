@@ -13,7 +13,7 @@
     auto_check               自动质检（幻觉/风险）
     human_final_review       人工终审（第二个 HITL interrupt 断点）
 
-提示词外置在 article/prompt/<func>/{system,user}.md，经 prompt_manager 加载；
+提示词内置在图包 graph/prompts/<func>/{system,user}.md，经 prompts.py 加载；
 LLM 调用统一走 _invoke（失败自动重试）。生成稿件的行为与重构前完全一致。
 """
 
@@ -22,8 +22,8 @@ import json
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import interrupt  # HITL 审核断点（节点函数内直接调用）
 
-from ...core.logger import logger
-from .. import prompt_manager as prompts
+from .logger import logger
+from . import prompts
 from .config import (
     LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LLM_RETRIES, unsafe_http_client,
 )
@@ -39,7 +39,7 @@ _PROMPT_FUNCS = {
 
 
 def _get_prompt(func: str) -> tuple[str, str]:
-    """按功能取 (system, user) 提示词，来源 prompt/<func>/{system,user}.md。"""
+    """按功能取 (system, user) 提示词，来源 graph/prompts/<func>/{system,user}.md。"""
     return prompts.get_prompt(func, "system"), prompts.get_prompt(func, "user")
 
 

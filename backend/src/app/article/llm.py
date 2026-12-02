@@ -18,7 +18,7 @@ service/tests/CLI 的既有 import 路径不破坏）。迁移映射：
         -> graph/builder.py
     分段执行（run_graph_step / has_checkpoint / pending_interrupt /
         resume_command / initial_state_from_material / run_one / CLI）
-        -> graph/runner.py
+        -> graph_cli.py（CLI 适配器；图执行原语仍在 graph/runtime.py）
     graph 调试/编排接口（SSE stream、state、update-state、checkpoints、
         graph-schema）
         -> graph_router.py（article 层，main.py 挂载）
@@ -55,11 +55,12 @@ from .graph.runtime import (  # noqa: F401
 
 
 def main(argv=None) -> int:
-    """CLI 入口：python -m app.article.llm --event-id 2 --auto-approve（委托 runner）。"""
-    from .graph.runner import cli  # noqa: F401  CLI 入口
+    """CLI 入口：python -m app.article.llm --event-id 2 --auto-approve（委托 graph_cli）。"""
+    from .graph_cli import cli  # noqa: F401  CLI 入口
 
     return cli(argv)
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

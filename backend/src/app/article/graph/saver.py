@@ -14,9 +14,8 @@
 业务代码只依赖 get_checkpointer() 的返回接口，不感知具体实现。
 """
 
-from ...core.logger import logger
-
-from ...core.config import get_settings
+from .logger import logger
+from .settings import get_graph_settings
 
 _CHECKPOINTER = None
 
@@ -33,7 +32,7 @@ def get_checkpointer():
     if _CHECKPOINTER is not None:
         return _CHECKPOINTER
 
-    settings = get_settings()
+    settings = get_graph_settings()
 
     dsn = settings.database_dsn
     if dsn:

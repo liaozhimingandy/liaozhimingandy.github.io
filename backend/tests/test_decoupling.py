@@ -24,6 +24,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 WORKFLOW_CORE_FILES = [
     "src/app/article/__init__.py",
     "src/app/article/graph/__init__.py",
+    "src/app/article/graph/settings.py",
+    "src/app/article/graph/logger.py",
+    "src/app/article/graph/prompts.py",
     "src/app/article/graph/config.py",
     "src/app/article/graph/state.py",
     "src/app/article/graph/nodes.py",
@@ -31,7 +34,6 @@ WORKFLOW_CORE_FILES = [
     "src/app/article/graph/builder.py",
     "src/app/article/graph/edges.py",
     "src/app/article/graph/runtime.py",
-    "src/app/article/graph/runner.py",
     "src/app/article/graph/service.py",
     "src/app/article/worker.py",
     "standalone/run_workflow.py",
@@ -65,7 +67,7 @@ class TestNoFastAPIInWorkflowCore(unittest.TestCase):
             "sys.modules['fastapi.testclient'] = None\n"
             "import app.article.graph.service as gs\n"
             "import app.article.graph.builder as gb\n"
-            "import app.article.graph.runner as gr\n"
+            "import app.article.graph_cli as gr\n"
             "assert callable(gb.get_graph) and callable(gs.get_graph_service)\n"
             "print('STANDALONE_IMPORT_OK')\n"
         )
@@ -74,6 +76,20 @@ class TestNoFastAPIInWorkflowCore(unittest.TestCase):
         self.assertEqual(proc.returncode, 0,
                          f"无 FastAPI 环境导入工作流失败：\n{proc.stderr[-2000:]}")
         self.assertIn("STANDALONE_IMPORT_OK", proc.stdout)
+
+    def test_graph_package_has_no_appcore_imports(self) -> None:
+        """图包自包含：目录内不得出现 app.core / 业务模块的相对导入。"""
+        graph_dir = BACKEND_DIR / "src/app/article/graph"
+        forbidden = ("from ...core", "from ... import", "from .. import",
+                     "from ..service", "from ..models", "import app.core",
+                     "from app.core", "import app.article")
+        offenders = []
+        for py in sorted(graph_dir.glob("*.py")):
+            for line in py.read_text(encoding="utf-8").splitlines():
+                stripped = line.strip()
+                if stripped.startswith(forbidden):
+                    offenders.append(f"{py.name}: {stripped}")
+        self.assertEqual(offenders, [], f"图包仍依赖业务层：{offenders}")
 
     def test_import_portal_models_and_worker_without_fastapi(self) -> None:
         """无 FastAPI 环境：portal.models（建表路径）+ worker 入口必须可导入。
@@ -175,23 +191,17 @@ class TestInfrastructureGuards(unittest.TestCase):
     def test_graph_package_has_no_db_session(self) -> None:
         """Graph 层不拥有业务数据库 Session（官方规范第九节）。
 
-        runner.py 豁免：它是 CLI 独立运行入口（与 worker/standalone 同级的
-        入口适配器），session_scope 在函数体内惰性导入，只为 CLI 落库最终
-        结果；节点/构建器/运行时原语均不触碰数据库。
+        图包已自包含：节点/装配/运行时/配置/提示词均不触碰业务库；
+        业务 CLI（读写任务表）已移到 ../graph_cli.py，不属于图包。
         """
         forbidden = ("AsyncSession", "session_scope", "get_session", "get_engine")
         graph_dir = BACKEND_DIR / "src/app/article/graph"
         offenders: list[str] = []
         for py in sorted(graph_dir.glob("*.py")):
-            if py.name == "runner.py":   # CLI 入口适配器（惰性导入，见 docstring）
-                continue
             src = py.read_text(encoding="utf-8")
             for kw in forbidden:
                 if kw in src:
                     offenders.append(f"{py.name}:{kw}")
-        # runner.py 本身只允许在函数体内惰性引用（不模块级建连接）
-        runner_src = (graph_dir / "runner.py").read_text(encoding="utf-8")
-        self.assertIn("    from ...core import database, session_scope", runner_src)
         self.assertEqual(offenders, [],
                          f"graph 包出现数据库 Session 依赖：{offenders}")
 
@@ -293,17 +303,14 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIsNone(compiled.checkpointer)
 
     def test_langgraph_json_points_to_safe_factory(self) -> None:
-        """langgraph/ 目录内配置必须用 server_graph，且相对路径指回 backend。"""
+        """Agent Server 配置必须用 server_graph，且指向容器内 article 包。"""
         import json
 
-        cfg_path = BACKEND_DIR / "langgraph" / "langgraph.json"
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        # 配置独立成目录后，基准目录从 backend/ 变为 backend/langgraph/，
-        # 这两项必须回指上级，否则 dev 找不到 app 包 / .env。
-        self.assertEqual(cfg["dependencies"], [".."])
-        self.assertEqual(cfg["env"], "../.env")
-        self.assertIn("server_graph", cfg["graphs"]["article"])
-        self.assertNotIn("get_graph", cfg["graphs"]["article"])
+        cli_cfg_path = BACKEND_DIR / "langgraph" / "langgraph.json"
+        if cli_cfg_path.exists():  # 本地 CLI 调试配置（可选，Aegra 部署不依赖）
+            cfg = json.loads(cli_cfg_path.read_text(encoding="utf-8"))
+            self.assertIn("server_graph", cfg["graphs"]["article"])
+            self.assertNotIn("get_graph", cfg["graphs"]["article"])
         # 文档随配置同目录，避免两处维护
         langgraph_dir = BACKEND_DIR / "langgraph"
         self.assertTrue((langgraph_dir / "README.md").is_file())
@@ -321,12 +328,15 @@ class TestSingleGraphAssembly(unittest.TestCase):
         for legacy in ("Dockerfile.langhost", "requirements.langhost.txt"):
             self.assertFalse((langgraph_dir / legacy).exists(), f"残留旧文件 {legacy}")
 
-        # Aegra 只接受文件路径；薄入口必须复用 server_graph，不能指向 get_graph。
+        # Aegra 只接受文件路径；图包目标目录 /app/graph/article，配置基准是 langgraph/。
         aegra_cfg = json.loads((langgraph_dir / "aegra.json").read_text(encoding="utf-8"))
-        self.assertEqual(aegra_cfg["dependencies"], ["../src"])
-        self.assertIn("article_graph.py:server_graph", aegra_cfg["graphs"]["article"])
+        self.assertEqual(aegra_cfg["dependencies"], ["../graph"])
+        self.assertEqual(
+            aegra_cfg["graphs"]["article"],
+            "../graph/article/article_graph.py:server_graph",
+        )
         entry = (langgraph_dir / "article_graph.py").read_text(encoding="utf-8")
-        self.assertIn("from app.article.graph.builder import server_graph", entry)
+        self.assertIn("from article.builder import server_graph", entry)
         self.assertNotIn("get_graph", entry)
 
         # 镜像依赖必须与 FastAPI 侧隔离：CLI 与 API 同版本锁定。
@@ -349,6 +359,23 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIn("aegra", dockerfile)
         self.assertIn("serve", dockerfile)
         self.assertNotIn("--allow-blocking", dockerfile)
+        # 只复制自包含图包到 /app/graph/article，不再整包 COPY src/。
+        self.assertIn(
+            "COPY src/app/article/graph/*.py /app/graph/article/", dockerfile,
+            "Aegra 镜像应把图包复制到 /app/graph/article",
+        )
+        self.assertIn(
+            "COPY src/app/article/graph/prompts/ /app/graph/article/prompts/",
+            dockerfile,
+            "提示词必须随图包进镜像",
+        )
+        self.assertIn(
+            "COPY langgraph/article_graph.py /app/graph/article/article_graph.py",
+            dockerfile,
+            "薄入口必须位于 article 包内",
+        )
+        self.assertNotIn("COPY src/ /app/src/", dockerfile)
+        self.assertNotIn("/app/src/app/article/graph", dockerfile)
 
         # compose 只跑 api，且不再要求许可证 key。
         compose = (langgraph_dir / "docker-compose.yml").read_text(encoding="utf-8")

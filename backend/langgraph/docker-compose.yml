@@ -14,9 +14,9 @@ services:
   aegra-api:
     image: ${AEGRA_IMAGE:-aegra-article:latest}
     restart: unless-stopped
-    container_name: aegra-article-api
+    container_name: prod-oa-langgraph-article-01
     ports:
-      - "${AEGRA_PORT:-8123}:2026"
+      - "${AEGRA_PORT:-8000}:80"
     environment:
       AEGRA_CONFIG: aegra.json
     # .env 同时用于 compose 变量替换和容器环境注入；
@@ -25,7 +25,7 @@ services:
       - path: .env
         required: false
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:2026/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -1,7 +1,7 @@
 """工作流状态定义：ArticleState TypedDict + 审核决定常量。
 
 从原 app/article/llm.py 原样迁移（字段与语义零改动）。
-提示词外置在 article/prompt/ 目录，节点函数见 nodes.py。
+提示词随图内置在 graph/prompts/，节点函数见 nodes.py。
 """
 
 from typing import List, TypedDict

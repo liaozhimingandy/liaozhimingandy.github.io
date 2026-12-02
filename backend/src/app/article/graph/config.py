@@ -1,15 +1,14 @@
 """文章生成工作流配置区：LLM 连接参数与 HTTP 客户端。
 
-从原 app/article/llm.py「配置区」原样迁移（逻辑零改动）：
-LLM 连接参数统一来自 core.config.Settings（.env 自动加载 / 环境变量优先，
-密钥不入码）；模块级常量名保留，供 service 等既有调用点使用。
+配置来自图包内置的 GraphSettings（.env / 环境变量，密钥不入码），
+不依赖 app.core.config —— 图可整体复制进 Aegra 运行时单独运行。
 """
 
-from ...core.config import get_settings
-from ...core.logger import logger
+from .logger import logger
+from .settings import get_graph_settings
 
 # LLM 连接参数（环境变量：LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_RETRIES）
-_settings = get_settings()
+_settings = get_graph_settings()
 LLM_BASE_URL = _settings.LLM_BASE_URL
 LLM_API_KEY = _settings.LLM_API_KEY
 LLM_MODEL = _settings.LLM_MODEL

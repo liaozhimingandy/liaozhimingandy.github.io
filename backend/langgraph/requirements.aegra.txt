@@ -1,7 +1,8 @@
-# Aegra 私有部署镜像专用依赖：只覆盖「加载图 + 图节点运行」所需包。
+# Aegra 私有部署镜像专用依赖：只覆盖「加载自包含图包 + 节点运行」所需包。
 #
 # 关键：不要把 backend/pyproject.toml 整包 pip install 进来。
-# Agent Server 镜像不提供 /v1/* 业务 API，不需要 FastAPI 业务层依赖。
+# Agent Server 镜像不提供 /v1/* 业务 API，也不需要业务库 / SQLModel / FastAPI
+# 业务层依赖；图包（app/article/graph）已不再 import app.core。
 #
 # 国内 PyPI 镜像当前同步到 aegra-cli 0.9.9 / aegra-api 0.9.25；
 # 官方最新为 0.13.x，升级时需同时提升这两个版本（并把 PIP_INDEX_URL
@@ -9,12 +10,8 @@
 aegra-cli==0.9.9
 aegra-api==0.9.25
 
-# 图节点 / core.config / core.logger 运行时依赖
-loguru>=0.7
-pydantic-settings>=2.7
-httpx2>=2.16
+# 图包运行时直接依赖（langgraph 由 aegra-api 提供，不额外钉版本）
+loguru>=0.7            # graph/logger.py
+pydantic-settings>=2.7 # graph/settings.py
+httpx2>=2.16           # graph/config.py 的 LLM HTTP 客户端
 langchain-openai>=1.8.5
-# app.core.__init__ 会连带导入 database.py（即使图不用业务库），必须提供：
-sqlmodel>=0.0.24
-sqlalchemy[asyncio]>=2.1.9
-aiosqlite>=0.21
