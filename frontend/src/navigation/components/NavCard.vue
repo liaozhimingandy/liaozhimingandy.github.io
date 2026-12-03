@@ -5,10 +5,9 @@
  */
 import { computed, type Component } from 'vue'
 import { EditIcon, DeleteIcon } from 'tdesign-icons-vue-next'
-import ClockWidget from './widgets/ClockWidget.vue'
+import LitWidgetCell from './LitWidgetCell.vue'
 import BigClockWidget from './widgets/BigClockWidget.vue'
 import NumCnWidget from './widgets/NumCnWidget.vue'
-import WeatherWidget from './widgets/WeatherWidget.vue'
 import HotSearchWidget from './widgets/HotSearchWidget.vue'
 import NoteWidget from './widgets/NoteWidget.vue'
 import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
@@ -41,10 +40,10 @@ const emit = defineEmits<{
 }>()
 
 const widgetMap: Record<WidgetKind, Component> = {
-  clock: ClockWidget,
+  clock: LitWidgetCell,
   bigclock: BigClockWidget,
   numcn: NumCnWidget,
-  weather: WeatherWidget,
+  weather: LitWidgetCell,
   hotsearch: HotSearchWidget,
   note: NoteWidget,
   anniversary: AnniversaryWidget,

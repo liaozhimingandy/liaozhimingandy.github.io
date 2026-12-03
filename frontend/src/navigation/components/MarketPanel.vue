@@ -19,10 +19,9 @@ import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, type CardSize, type Na
 import { initialWidgetData } from '../defaults.ts'
 import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from '../layout.ts'
 // 实时预览：添加小组件直接渲染真实组件（所见即所得），不再用 emoji 占位图
-import ClockWidget from './widgets/ClockWidget.vue'
+import LitWidgetCell from './LitWidgetCell.vue'
 import BigClockWidget from './widgets/BigClockWidget.vue'
 import NumCnWidget from './widgets/NumCnWidget.vue'
-import WeatherWidget from './widgets/WeatherWidget.vue'
 import HotSearchWidget from './widgets/HotSearchWidget.vue'
 import NoteWidget from './widgets/NoteWidget.vue'
 import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
@@ -257,10 +256,10 @@ const PREVIEWS: Record<WidgetKind, { bg: string }> = {
 
 /** 预览用真实组件映射（与 NavCard 壳内一致）。 */
 const WIDGET_MAP: Record<WidgetKind, Component> = {
-  clock: ClockWidget,
+  clock: LitWidgetCell,
   bigclock: BigClockWidget,
   numcn: NumCnWidget,
-  weather: WeatherWidget,
+  weather: LitWidgetCell,
   hotsearch: HotSearchWidget,
   note: NoteWidget,
   anniversary: AnniversaryWidget,

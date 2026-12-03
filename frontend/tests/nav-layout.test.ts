@@ -789,8 +789,6 @@ test('组件卡片铺满格子：壳层对 widget 归零内边距，组件自管
   assert.match(card, /\.nav-card--widget \{ padding: 0;?\s*\}/, '壳层对组件卡片 padding: 0')
   // 各组件根元素自带内边距（不再依赖壳层 padding 呼吸）
   for (const [file, cls] of [
-    ['navigation/components/widgets/ClockWidget.vue', 'w-clock'],
-    ['navigation/components/widgets/WeatherWidget.vue', 'w-weather'],
     ['navigation/components/widgets/HotSearchWidget.vue', 'w-hot'],
     ['navigation/components/widgets/NoteWidget.vue', 'w-note'],
     ['navigation/components/widgets/AnniversaryWidget.vue', 'w-anniv'],
@@ -801,6 +799,15 @@ test('组件卡片铺满格子：壳层对 widget 归零内边距，组件自管
   ] as const) {
     assert.match(read(file), new RegExp(`\\.${cls} \\{[^}]*padding:`), `${cls} 自管内边距`)
   }
+  // 时钟/天气已迁到 Lit：根节点必须 100% 撑满，呼吸空间由 Shadow DOM 内部 .widget 管理
+  for (const file of ['widgets/also-clock.ts', 'widgets/also-weather.ts']) {
+    const lit = read(file)
+    assert.match(lit, /:host \{[\s\S]*?width: 100%;[\s\S]*?height: 100%;/, `${file} 根节点铺满`)
+    assert.match(lit, /\.widget \{[\s\S]*?padding:/, `${file} 自管内边距`)
+  }
+  const navCard = read('navigation/components/NavCard.vue')
+  assert.match(navCard, /clock: LitWidgetCell/, '时钟接 Lit 容器')
+  assert.match(navCard, /weather: LitWidgetCell/, '天气接 Lit 容器')
   const offwork = read('navigation/components/widgets/OffworkWidget.vue')
   assert.match(offwork, /border-radius: inherit/, '自绘背景圆角继承壳层')
 })
@@ -1187,14 +1194,31 @@ test('破坏性「恢复默认布局」必须先二次确认且提示不可恢�
   assert.match(home, /theme: 'danger'/, '危险操作使用红色确认按钮')
 })
 
-test('天气组件按用户所在地区定位，失败才回退北京', () => {
-  const weather = read('navigation/weather.ts')
-  assert.match(weather, /navigator\.geolocation/, '已授权时用浏览器精确定位')
-  assert.match(weather, /ipwho\.is/, '国内可达的 IP 定位主服务')
-  assert.match(weather, /reverse-geocode-client/, '经纬度反查中文城市名')
-  assert.match(weather, /lat: 39\.9042, lon: 116\.4074, city: '北京'/, '仅最终兜底仍为北京')
-  const widget = read('navigation/components/widgets/WeatherWidget.vue')
-  assert.match(widget, /fetchWeather\(data\.value\.city\)/, '用户指定城市仍优先')
+test('天气组件按用户所在地区定位，能力统一走 WidgetContext', () => {
+  const context = read('widgets/widget-context.ts')
+  assert.match(context, /navigator\.geolocation/, 'Web 适配器：已授权时用浏览器精确定位')
+  assert.match(context, /ipwho\.is/, 'Web 适配器：国内可达的 IP 定位主服务')
+  assert.match(context, /reverse-geocode-client/, 'Web 适配器：经纬度反查中文城市名')
+  assert.match(context, /latitude: 39\.9042, longitude: 116\.4074/, 'Web 适配器最终兜底仍为北京')
+
+  const widget = read('widgets/also-weather.ts')
+  assert.match(widget, /context\.device\.getLocation/, '定位走 Context 设备能力')
+  assert.match(widget, /context\.http\.get/, '网络走 Context HTTP 能力')
+  assert.doesNotMatch(widget, /localStorage\.(getItem|setItem|removeItem)/, '组件不直接碰 localStorage')
+  assert.doesNotMatch(widget, /navigator\.geolocation\.getCurrentPosition/, '组件不直接碰浏览器定位')
+  assert.doesNotMatch(widget, /await fetch\(|=\s*fetch\(/, '组件不直接调用 fetch')
+
+  const host = read('navigation/components/LitWidgetCell.vue')
+  assert.match(host, /:context\.prop="context"/, 'Vue 用 .prop 注入 Context，避免对象被序列化')
+  assert.match(host, /:config\.prop="weatherConfig"/, '配置同样走 property')
+})
+
+test('小组件注册表对云端更高版本做降级，绝不白屏', async () => {
+  const { resolveWidget } = await import('../src/widgets/registry.ts')
+  assert.equal(resolveWidget('weather', 2)?.version, 1, '云端 v2、本地只有 v1：降级到 v1')
+  assert.equal(resolveWidget('weather', 2)?.degraded, true, '标记降级以便宿主记录')
+  assert.equal(resolveWidget('weather')?.version, 1, '未声明版本时使用本地最新')
+  assert.equal(resolveWidget('weather', 0)?.version, 1, '非法版本号按未声明处理，仍给最新版')
 })
 
 test('添加标签加号块与普通图标格同尺寸/同圆角，文字移出格子', () => {

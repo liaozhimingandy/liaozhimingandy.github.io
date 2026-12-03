@@ -159,7 +159,7 @@ export interface WeatherForecast {
 export interface WeatherCardData {
   /** 城市名；为空时用 IP 定位 */
   city?: string
-  /** 抓取到的温度等，仅作缓存，来源见 weather.ts */
+  /** 抓取到的温度等，仅作缓存；抓取逻辑在 widgets/also-weather.ts（通过 WidgetContext） */
   cached?: {
     temperature: number
     code: number
@@ -209,6 +209,11 @@ export interface NavCard {
   widget?: WidgetKind
   /** 指定视觉尺寸档位；缺省时按 w/h 推断 */
   size?: CardSize
+  /**
+   * 云端期望的小组件版本（可选）。只存版本号，不存脚本 URL；
+   * 本地注册表会选精确版本或降级到 <= 该版本的最高版本，见 widgets/registry.ts。
+   */
+  widgetVersion?: number
   /** 横向跨列数：小图标=1，横条组件=2，大卡=2 */
   w: number
   /** 纵向跨行数：小图标=1，竖条组件=2，大卡=2 */

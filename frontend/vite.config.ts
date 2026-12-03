@@ -19,7 +19,18 @@ export default defineConfig({
   // 所有静态资源 JS/CSS 会内联此前缀，保证对应部署形态下能正确加载。
   base: process.env.VITE_PUBLIC_PATH || '/',
   // tailwindcss() 走 Vite 原生插件（Tailwind v4，无需 postcss.config / tailwind.config）
-  plugins: [vue(), tailwindcss()],
+  // isCustomElement 告诉 Vue 编译器：also-* 是 Web Component，不要当成 Vue 组件去解析。
+  // 仅限本项目的 also- 前缀，避免误伤未来引入的第三方自定义元素。
+  plugins: [
+    vue({
+      template: {
+        compilerOptions: {
+          isCustomElement: (tag) => tag.startsWith('also-'),
+        },
+      },
+    }),
+    tailwindcss(),
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __COMMIT_HASH__: JSON.stringify(commitHash),
