@@ -33,6 +33,26 @@ test('save 后 load 能完整恢复，且写入 timestamp', () => {
   assert.equal(adapter.getItem(STORAGE_KEY) !== null, true)
 })
 
+test('同步版本号：默认从 0 开始，归一化/落盘均可保留', () => {
+  assert.equal(createDefaultState().syncVersion, 0)
+  const out = normalizeState({
+    version: 3,
+    syncVersion: 12,
+    savedAt: 1700000000123,
+    boards: [{ id: 'b1', name: '首页', cards: [] }],
+    settings: {},
+    activeBoardId: 'b1',
+  })
+  assert.equal(out.syncVersion, 12)
+  assert.equal(out.savedAt, 1700000000123)
+
+  // 应用云端状态时显式传时间戳：不能被普通落盘刷新
+  const adapter = memory()
+  const saved = saveState(out, adapter, STORAGE_KEY, 1700000000999)
+  assert.equal(saved.syncVersion, 12)
+  assert.equal(saved.savedAt, 1700000000999, '调用方给定的最后修改时间必须保留')
+})
+
 test('导出 JSON 再导入可等价恢复', () => {
   const state = createDefaultState()
   const restored = importJson(exportJson(state))

@@ -343,10 +343,15 @@ export interface NavSettings {
 export interface NavState {
   /** 结构版本，导入时用于兼容判断 */
   version: number
+  /**
+   * 配置同步版本（自增数字）：用户每产生一次真实内容变更就 +1。
+   * 与结构版本 version 正交，仅用于跨设备判断「谁的配置更新」，不能拿 hash 代替。
+   */
+  syncVersion?: number
   boards: NavBoard[]
   activeBoardId: string
   settings: NavSettings
-  /** 最近一次保存时间（毫秒） */
+  /** 最近一次真实内容修改时间（毫秒）；仅内容变化时刷新，普通落盘不更新 */
   savedAt?: number
 }
 

@@ -238,6 +238,7 @@ export function createEmptyState(): NavState {
   const boards: NavBoard[] = [{ id: uid('board'), name: '主页', cards: [] }]
   return {
     version: STATE_VERSION,
+    syncVersion: 0,
     boards,
     activeBoardId: boards[0].id,
     settings: { ...DEFAULT_SETTINGS, dockLinks: [] },
@@ -279,6 +280,7 @@ export function createDefaultState(): NavState {
   ]
   return {
     version: STATE_VERSION,
+    syncVersion: 0,
     boards,
     activeBoardId: boards[0].id,
     settings: { ...DEFAULT_SETTINGS },

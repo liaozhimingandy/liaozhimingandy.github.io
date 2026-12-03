@@ -334,6 +334,9 @@ export function normalizeState(raw: unknown): NavState {
 
   const state: NavState = {
     version: STATE_VERSION, // 迁移/归一化后一律输出当前版本
+    syncVersion: typeof raw.syncVersion === 'number' && Number.isFinite(raw.syncVersion) && raw.syncVersion >= 0
+      ? Math.floor(raw.syncVersion)
+      : 0,
     boards,
     activeBoardId,
     settings: normalizeSettings(raw.settings),
@@ -362,9 +365,22 @@ export function loadState(adapter: StorageAdapter = browserStorage(), key = STOR
   }
 }
 
-/** 保存状态，返回保存后的状态（带 savedAt）。key 可传 scopedKey(sub) 实现按用户隔离。 */
-export function saveState(state: NavState, adapter: StorageAdapter = browserStorage(), key = STORAGE_KEY): NavState {
-  const next: NavState = { ...state, savedAt: Date.now(), version: STATE_VERSION }
+/**
+ * 保存状态，返回保存后的状态。
+ * savedAt 由调用方决定：只有真实内容变更才传新时间戳；普通回写传旧值，避免
+ * 「最后修改时间」被无意义的落盘刷新。不传时兼容旧行为，使用当前时间。
+ */
+export function saveState(
+  state: NavState,
+  adapter: StorageAdapter = browserStorage(),
+  key = STORAGE_KEY,
+  savedAt?: number,
+): NavState {
+  const next: NavState = {
+    ...state,
+    savedAt: savedAt ?? Date.now(),
+    version: STATE_VERSION,
+  }
   try {
     adapter.setItem(key, JSON.stringify(next))
   } catch (e) {

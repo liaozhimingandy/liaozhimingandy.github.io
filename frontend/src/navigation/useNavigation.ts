@@ -14,6 +14,7 @@ import type {
 } from './types.ts'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, type CardSize } from './types.ts'
 import { resolveFavicon } from './metadata.ts'
+import { stateFingerprint } from './syncFingerprint.ts'
 
 /** 数据变动记录的一条快照（最多保留 20 个时间节点）。 */
 export interface HistoryEntry {
@@ -32,6 +33,12 @@ export function useNavigation() {
     loaded.activeBoardId = loaded.boards[0].id
   }
   const state: Ref<NavState> = ref(loaded)
+  /**
+   * 上次落盘的内容指纹（排除 savedAt/syncVersion/activeBoardId）。
+   * 只有真实内容变化才递增 syncVersion、刷新 savedAt——普通回写（页面刷新、
+   * 切分类、维护任务）不得把「最后修改时间/版本号」虚增。
+   */
+  let persistedFingerprint = stateFingerprint(state.value)
   const editing = ref(false)
   const selectedCardId = ref<string | null>(null)
   const saveError = ref('')
@@ -65,10 +72,30 @@ export function useNavigation() {
     transform: settings.value.wallpaperBlur ? 'scale(1.04)' : 'none',
   }))
 
-  /** 立即保存；失败信息留在 saveError 供 UI 提示。 */
-  function persist(): boolean {
+  /**
+   * 立即保存；失败信息留在 saveError 供 UI 提示。
+   * bumpVersion=true（默认）：内容指纹变化时 syncVersion+1、savedAt=当前时间，
+   * 作为跨设备冲突比较的权威依据。bumpVersion=false：应用云端/历史恢复结果，
+   * 原样保留远端版本与修改时间，不把自己伪装成「更新的一次修改」。
+   */
+  function persist(bumpVersion = true): boolean {
     try {
-      state.value = saveState(state.value, browserStorage(), scopeKey)
+      const nextFingerprint = stateFingerprint(state.value)
+      const changed = nextFingerprint !== persistedFingerprint
+      let next = state.value
+      let savedAt = state.value.savedAt
+      if (bumpVersion && changed) {
+        next = {
+          ...next,
+          syncVersion: (next.syncVersion ?? 0) + 1,
+          savedAt: Date.now(),
+        }
+        savedAt = next.savedAt
+      } else if (!bumpVersion) {
+        savedAt = next.savedAt
+      }
+      state.value = saveState(next, browserStorage(), scopeKey, savedAt)
+      persistedFingerprint = stateFingerprint(state.value)
       lastSavedAt.value = state.value.savedAt ?? Date.now()
       saveError.value = ''
       pushHistory()
@@ -443,6 +470,17 @@ export function useNavigation() {
     return text
   }
 
+  /**
+   * 应用远端配置（云端拉取 / 合并结果）：保留远端 syncVersion 与 savedAt，
+   * 不触发本地版本自增，否则设备会立刻把自己当成「比云端更新」。
+   * 仅写入当前账号作用域，不改动登录态。
+   */
+  function applyRemoteState(remote: NavState): void {
+    state.value = normalizeState(remote)
+    selectedCardId.value = null
+    persist(false)
+  }
+
   function restoreBackup(text: string): boolean {
     try {
       const next = importJson(text)
@@ -499,6 +537,7 @@ export function useNavigation() {
       state.value = loadState(adapter, key)
     }
     selectedCardId.value = null
+    persistedFingerprint = stateFingerprint(state.value)
     lastSavedAt.value = state.value.savedAt ?? 0
   }
 
@@ -517,7 +556,7 @@ export function useNavigation() {
     reorderCards, resizeCardSpan, arrangeAppleStyle, moveCardIntoFolder, moveLinkOutOfFolder,
     changeHistory, restoreHistory,
     updateSettings, addDockLink, removeDockLink, dispose,
-    downloadBackup, restoreBackup, resetAll, initLayout, persist,
+    downloadBackup, restoreBackup, applyRemoteState, resetAll, initLayout, persist,
     setUserScope, currentScopeKey,
   }
 }

@@ -6,8 +6,9 @@
  * 因此指纹必须排除易变/设备本地字段，只对真实内容做稳定序列化（键递归排序），
  * 保证语义等价的两个对象输出完全一致的字符串。
  *
- * 被排除的设备本地视图状态：
- *   - savedAt：每次落盘必变的时间戳；
+ * 被排除的设备本地/同步簿记字段：
+ *   - savedAt：最后修改时间，不参与内容判等；
+ *   - syncVersion：配置同步版本号，只用于冲突比较，不参与内容判等；
  *   - activeBoardId：当前选中的分类 —— 这是设备自己的浏览位置，不是用户配置。
  *     否则 A 设备切到「其它」分类会被推上云端，30 秒内同步到 B 设备，
  *     B 正在看「首页」却被拽走（跨设备分类跳变 bug）。
@@ -28,14 +29,18 @@ export function stableStringify(value: unknown): string {
 }
 
 /**
- * 布局内容指纹：排除 savedAt（每次落盘都变）与 activeBoardId（设备本地分类选择）
- * 后做稳定序列化。两个内容相同的 state 无论键序/落盘时间/正在看哪个分类，
- * 指纹一定相同；指纹不同 = 用户配置确实变了，才需要推送云端。
+ * 布局内容指纹：排除 savedAt、syncVersion（同步簿记）与 activeBoardId（设备本地
+ * 分类选择）后做稳定序列化。两个内容相同的 state 无论键序/版本号/落盘时间/
+ * 正在看哪个分类，指纹一定相同；指纹不同 = 用户配置确实变了。
  */
 export function stateFingerprint(state: unknown): string {
   if (typeof state !== 'object' || state === null) return stableStringify(state)
-  const { savedAt: _omitVolatile, activeBoardId: _omitDeviceView, ...rest } =
-    state as Record<string, unknown>
+  const {
+    savedAt: _omitVolatile,
+    syncVersion: _omitVersion,
+    activeBoardId: _omitDeviceView,
+    ...rest
+  } = state as Record<string, unknown>
   return stableStringify(rest)
 }
 

@@ -23,6 +23,7 @@ const MarketPanel = defineAsyncComponent(() => import('../components/MarketPanel
 const CardEditorDialog = defineAsyncComponent(() => import('../components/CardEditorDialog.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('../components/SettingsDialog.vue'))
 const FirstRunDialog = defineAsyncComponent(() => import('../components/FirstRunDialog.vue'))
+const SyncConflictDialog = defineAsyncComponent(() => import('../components/SyncConflictDialog.vue'))
 import type { SettingsTab } from '../components/SettingsDialog.vue'
 import type { MarketTab } from '../components/MarketPanel.vue'
 import { useNavigation } from '../useNavigation.ts'
@@ -30,6 +31,9 @@ import { hasStoredState, scopedKey } from '../storage.ts'
 import { detectWallpaperTone, type WallpaperTone } from '../wallpaperTone.ts'
 import { createLongPress } from '../useLongPress.ts'
 import { createNavCloudAdapter } from '../cloudSyncPlaceholder.ts'
+import type { NavSyncConflict } from '../cloudSyncPlaceholder.ts'
+import { mergeNavStates } from '../syncMerge.ts'
+import { stateFingerprint } from '../syncFingerprint.ts'
 import { useViewport } from '../useViewport.ts'
 import { autoSignIn, displayUser, isAuthenticated, isConfigured, signIn, signOut } from '@/services/auth/logto.ts'
 import { buildSearchUrl } from '../search.ts'
@@ -40,6 +44,10 @@ import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.t
 
 const nav = useNavigation()
 const cloud = createNavCloudAdapter()
+/** 云端与本机均有改动时的冲突现场：必须用户选择合并/取舍后才继续上传。 */
+const syncConflict = ref<NavSyncConflict | null>(null)
+const syncConflictOpen = ref(false)
+const syncResolving = ref(false)
 /** 移动端（≤768px）：侧栏隐藏改分类条、画布转栅格滚动布局（NavCanvas 内部同步感知）。 */
 const { isMobile, isTouch } = useViewport()
 /** 一键整理（苹果风格）：大件前置排序，密集流自动装箱成 mac 桌面布局。 */
@@ -185,8 +193,8 @@ async function syncOnBoot(): Promise<void> {
       if (pulled.ok && pulled.payload) {
         lastPushedAt = Date.now() // 抑制恢复写回触发的推送
         cloud.acknowledge(pulled.revision ?? 0)
-        nav.restoreBackup(JSON.stringify(pulled.payload))
-        cloud.markSynced(pulled.payload) // 恢复内容登记为推送基线，避免写回被再推一次
+        nav.applyRemoteState(pulled.payload) // 保留云端 syncVersion/savedAt，不自增
+        await cloud.markSynced(pulled.payload, pulled.revision ?? 0) // 恢复内容登记为同步基线
         cloudStatus.value = `已从云端恢复布局（v${pulled.revision ?? 0}）`
         return
       }
@@ -220,77 +228,99 @@ function scheduleCloudPush(): void {
   pushTimer = setTimeout(() => { void pushToCloud() }, 5000)
 }
 
-async function pushToCloud(): Promise<boolean> {
+function showSyncConflict(conflict: NavSyncConflict): void {
+  syncConflict.value = conflict
+  syncConflictOpen.value = true
+  cloudStatus.value = `检测到云端配置更新（本机 v${conflict.localVersion} / 云端 v${conflict.remoteVersion}），请选择合并或取舍`
+}
+
+type PushGate = 'ok' | 'remote-only' | 'conflict' | 'fail'
+
+async function pushToCloud(): Promise<PushGate> {
   if (pushTimer) { clearTimeout(pushTimer); pushTimer = null }
-  if (pushing) return false
+  if (pushing) return 'fail'
   if (!(await cloud.available())) {
     cloudStatus.value = '未登录 · 仅本地存储'
-    return false
+    return 'fail'
   }
   pushing = true
   try {
     const result = await cloud.push(nav.state.value)
     if (result.ok) {
       lastPushedAt = Date.now()
+      if (result.remoteOnly) {
+        // 本机无改动、云端更新：交给 syncFromCloud 拉取应用
+        cloudStatus.value = '云端有新版本，准备同步到本机'
+        return 'remote-only'
+      }
       if (result.skipped) {
-        // 内容指纹与上次推送一致：不发真实 PUT，云端 revision 不变
+        // 内容与云端一致：不发真实 PUT，云端 revision 不变
         cloudStatus.value = '已登录 · 云端内容已是最新'
-        return true
+        return 'ok'
       }
       cloudStatus.value = `已登录 · 云端已同步${result.revision ? `（v${result.revision}）` : ''}`
-      return true
+      return 'ok'
+    }
+    if (result.conflict) {
+      // 关键：不再用 409 的 actual 自动重试覆盖，必须由用户决定
+      lastPushedAt = Date.now()
+      showSyncConflict(result.conflict)
+      return 'conflict'
     }
     // 推送失败可见化：不再静默吞错（此前跨域被拦/后端异常时用户毫无感知）
     cloudStatus.value = `云端同步失败：${result.message}`
     console.warn('[nav-sync] push failed:', result.message)
-    return false
+    return 'fail'
   } catch (e) {
     cloudStatus.value = '云端同步失败（网络/跨域被拦截），布局仅保存在本地'
     console.warn('[nav-sync] push error:', e)
-    return false
+    return 'fail'
   } finally {
     pushing = false
   }
 }
 
 /**
- * 定时拉取：先冲刷本地未推送变更（保证本地新数据不被云端旧版覆盖），
- * 再比较后端 revision —— 仅当云端版本更高才以云端为准恢复本地。
+ * 定时/启动同步：先走 push 的「拉云端 + 基线比较」闸门——
+ *  - 本机有改动、云端也变了 → push 返回冲突并弹合并提示，直接停止；
+ *  - 本机有改动、云端没变 → 上传完成；
+ *  - 本机没改动、云端更新 → 拉取并应用远端；
+ *  - 双方都没变 → 跳过。
+ * 只有确认本机没有未同步改动后，才会应用远端，绝不静默覆盖本地编辑。
  */
 async function syncFromCloud(notify = false): Promise<void> {
   if (syncing) return
   if (!(await cloud.available())) return
   syncing = true
   try {
-    if (pushTimer) {
-      const pushed = await pushToCloud()
-      if (!pushed) {
-        cloudStatus.value = '本地有新变更且推送失败，暂不拉取云端'
-        return
-      }
-    }
-    const known = cloud.revision()
+    const gate = await pushToCloud()
+    if (gate === 'conflict' || gate === 'fail') return
+
     const pulled = await cloud.pull()
     if (!pulled.ok) {
       cloudStatus.value = `云端同步失败：${pulled.message}`
       return
     }
     if (!pulled.payload) return // 云端暂无数据，保持本地
-    const remote = pulled.revision ?? 0
-    if (remote <= known) {
-      if (notify) cloudStatus.value = `云端已是最新（v${known}）`
+    const remote = pulled.payload
+    const remoteRevision = pulled.revision ?? 0
+    const local = nav.state.value
+
+    if (stateFingerprint(local) === stateFingerprint(remote)) {
+      cloud.acknowledge(remoteRevision)
+      await cloud.markSynced(remote, remoteRevision)
+      if (notify) cloudStatus.value = `云端已是最新（v${remoteRevision}）`
       return
     }
-    // 先标记时间戳，避免 restoreBackup 写回被 watch 误判成「用户新改动」而回推
+
+    // 闸门已放行：本机没有未同步改动，可安全采用云端；保留本设备分类
     lastPushedAt = Date.now()
-    // 分类选择是设备本地视图状态，不跟随云端同步：应用云端布局时保留本设备
-    // 正在查看的分类（云端 payload 里的 activeBoardId 已归一为第一个分类）
-    const payload = { ...pulled.payload, activeBoardId: nav.state.value.activeBoardId }
-    nav.restoreBackup(JSON.stringify(payload))
-    cloud.acknowledge(remote)
-    cloud.markSynced(payload) // 恢复内容登记为推送基线，避免写回被再推一次
-    cloudStatus.value = `已同步云端最新布局（v${remote}）`
-    if (notify) MessagePlugin.info(`已同步云端最新布局（v${remote}）`)
+    const payload = { ...remote, activeBoardId: local.activeBoardId }
+    nav.applyRemoteState(payload)
+    cloud.acknowledge(remoteRevision)
+    await cloud.markSynced(payload, remoteRevision)
+    cloudStatus.value = `已同步云端最新布局（v${cloud.revision()}）`
+    if (notify) MessagePlugin.info('已同步云端最新布局')
   } catch (e) {
     cloudStatus.value = '云端同步失败（网络/跨域被拦截），布局仅保存在本地'
     console.warn('[nav-sync] poll failed:', e)
@@ -298,7 +328,72 @@ async function syncFromCloud(notify = false): Promise<void> {
     syncing = false
   }
 }
-// 布局/设置任何变更 → 防抖推送云端（本地 localStorage 落盘已在 useNavigation 内完成）
+/**
+ * 冲突处理：合并 / 用云端 / 保留本机。只有「用云端」不需要再上传；
+ * 其余两种先把最终状态写入本地，再用刚拉到的云端 revision 做 CAS 提交。
+ */
+async function onSyncResolve(action: 'merge' | 'local' | 'remote'): Promise<void> {
+  const conflict = syncConflict.value
+  if (!conflict || syncResolving.value) return
+  syncResolving.value = true
+  lastPushedAt = Date.now()
+  const currentBoardId = nav.state.value.activeBoardId
+  try {
+    if (action === 'remote') {
+      const applied = { ...conflict.remote, activeBoardId: currentBoardId }
+      nav.applyRemoteState(applied)
+      cloud.acknowledge(conflict.remoteRevision)
+      await cloud.markSynced(applied, conflict.remoteRevision)
+      syncConflictOpen.value = false
+      syncConflict.value = null
+      cloudStatus.value = `已使用云端配置（v${conflict.remoteRevision}）`
+      MessagePlugin.success('已使用云端配置')
+      return
+    }
+
+    const next = action === 'merge'
+      ? mergeNavStates(conflict.local, conflict.remote)
+      : {
+          ...conflict.local,
+          syncVersion: Math.max(conflict.localVersion, conflict.remoteVersion) + 1,
+          savedAt: Date.now(),
+        }
+    next.activeBoardId = currentBoardId
+    nav.applyRemoteState(next)
+    const committed = await cloud.commit(next, conflict.remoteRevision)
+    if (!committed.ok) {
+      if (committed.conflict) {
+        syncConflict.value = committed.conflict
+        cloudStatus.value = '云端又发生变化，请重新确认合并方案'
+      } else {
+        syncConflictOpen.value = false
+        syncConflict.value = null
+        cloudStatus.value = `合并结果上传失败：${committed.message}`
+        MessagePlugin.error(committed.message)
+      }
+      return
+    }
+    lastPushedAt = Date.now()
+    cloud.acknowledge(committed.revision ?? conflict.remoteRevision)
+    await cloud.markSynced(next, committed.revision ?? conflict.remoteRevision)
+    syncConflictOpen.value = false
+    syncConflict.value = null
+    cloudStatus.value = `已${action === 'merge' ? '合并并' : ''}上传到云端（v${committed.revision ?? conflict.remoteRevision}）`
+    MessagePlugin.success(action === 'merge' ? '已合并双方配置并上传' : '已保留本机配置并覆盖云端')
+  } catch (e) {
+    cloudStatus.value = '处理配置冲突失败，请稍后重试'
+    console.warn('[nav-sync] resolve conflict failed:', e)
+    MessagePlugin.error('处理配置冲突失败，请稍后重试')
+  } finally {
+    syncResolving.value = false
+  }
+}
+
+function onSyncConflictCancel(): void {
+  syncConflictOpen.value = false
+  cloudStatus.value = '存在未合并的云端更新，已保留本机；修改配置时会再次提示'
+}
+
 watch(nav.state, () => {
   if (Date.now() - lastPushedAt < 800) return // 刚恢复/刚推送完的回写不重复推
   scheduleCloudPush()
@@ -860,6 +955,15 @@ function onPageOverflow(dir: 1 | -1): void {
       :title="`恢复 ${MINIMIZED_LABEL[minimized]}`"
       @click="restoreMinimized"
     >{{ MINIMIZED_LABEL[minimized] }}（已最小化）</button>
+
+    <!-- 云端与本机都有改动：合并/取舍提示，确认后才继续上传 -->
+    <SyncConflictDialog
+      v-model:visible="syncConflictOpen"
+      :conflict="syncConflict"
+      :busy="syncResolving"
+      @resolve="onSyncResolve"
+      @cancel="onSyncConflictCancel"
+    />
 
     <!-- 首次使用引导：选择极简单模式 / 默认模式 -->
     <FirstRunDialog v-if="setupOpen" @choose="onChooseSetup" />
