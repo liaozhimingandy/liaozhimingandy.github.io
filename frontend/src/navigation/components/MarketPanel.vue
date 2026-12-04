@@ -15,7 +15,7 @@ import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIc
 import MacTrafficLights from './MacTrafficLights.vue'
 import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from '../linkStore.ts'
 import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'
-import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, BUILTIN_WIDGET_KINDS, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
+import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, BUILTIN_WIDGET_KINDS, ALL_WIDGET_KINDS, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
 import { initialWidgetData } from '../defaults.ts'
 import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from '../layout.ts'
 import { listPublishedWidgets, listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
@@ -238,6 +238,8 @@ const publishedError = ref('')
 const systemWidgets = ref<WidgetPackage[]>([])
 const systemLoading = ref(false)
 const systemError = ref('')
+/** 社区源码不自动执行：用户点「预览」后才挂载，避免打开市场就运行未审核脚本。 */
+const communityPreviewIds = ref<Record<string, boolean>>({})
 
 async function loadPublishedWidgets(): Promise<void> {
   if (publishedLoading.value) return
@@ -363,8 +365,8 @@ function previewCard(kind: WidgetKind, label: string): NavCard {
 
 /** 预览盒尺寸：按画布真实格子像素（单格宽 = DESK_CELL_MAX、行高 = DESK_ROW_HEIGHT、
  * 间距 = DESK_GAP）渲染，再等比缩小装进预览区 —— 比例与画布完全相同。 */
-function previewBoxStyle(kind: WidgetKind): Record<string, string> {
-  const grid = SIZE_TO_GRID[WIDGET_DESCRIPTORS.find((d) => d.kind === kind)?.defaultSize ?? 'medium']
+function previewBoxStyleForSize(size: CardSize): Record<string, string> {
+  const grid = SIZE_TO_GRID[size]
   const boxW = grid.w * DESK_CELL_MAX + (grid.w - 1) * DESK_GAP
   const boxH = grid.h * DESK_ROW_HEIGHT + (grid.h - 1) * DESK_GAP
   const scale = Math.min(0.92, 122 / boxH, 380 / boxW)
@@ -373,6 +375,66 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
     height: `${boxH}px`,
     transform: `scale(${scale})`,
   }
+}
+
+function previewBoxStyle(kind: WidgetKind): Record<string, string> {
+  return previewBoxStyleForSize(WIDGET_DESCRIPTORS.find((d) => d.kind === kind)?.defaultSize ?? 'medium')
+}
+
+/** 系统组件 slug 形如 system-note，可反推内置 kind 以复用真实默认数据。 */
+function packageKind(pkg: WidgetPackage): WidgetKind | null {
+  if (!pkg.slug.startsWith('system-')) return null
+  const kind = pkg.slug.slice('system-'.length) as WidgetKind
+  return ALL_WIDGET_KINDS.includes(kind) ? kind : null
+}
+
+function packageSize(pkg: WidgetPackage): CardSize {
+  const size = pkg.manifest?.defaultSize
+  return size === 'small' || size === 'large' ? size : 'medium'
+}
+
+/** 动态组件预览卡：只带 packageId/version，源码由 LitWidgetCell 按需从后台加载。 */
+function packagePreviewCard(pkg: WidgetPackage, origin: 'system' | 'community'): NavCard {
+  const size = packageSize(pkg)
+  const grid = SIZE_TO_GRID[size]
+  const kind = packageKind(pkg)
+  return {
+    id: `__preview__${origin}_${pkg.id}`,
+    kind: 'widget',
+    title: pkg.name,
+    w: grid.w,
+    h: grid.h,
+    size,
+    data: kind ? initialWidgetData(kind) : undefined,
+    community: {
+      packageId: pkg.id,
+      version: pkg.latest_version,
+      slug: pkg.slug,
+      name: pkg.name,
+      tag: pkg.manifest?.tag || `also-${pkg.slug}`,
+      ...(pkg.description ? { description: pkg.description } : {}),
+      ...(pkg.author_name ? { author: pkg.author_name } : {}),
+      ...(pkg.manifest?.permissions?.length ? { permissions: pkg.manifest.permissions } : {}),
+    },
+  }
+}
+
+function packagePreviewStyle(pkg: WidgetPackage): Record<string, string> {
+  return previewBoxStyleForSize(packageSize(pkg))
+}
+
+function packagePreviewBg(pkg: WidgetPackage): string {
+  const kind = packageKind(pkg)
+  return kind ? PREVIEWS[kind].bg : 'linear-gradient(135deg, #e8f1ff, #f4f7fb)'
+}
+
+function canPreview(pkg: WidgetPackage, origin: 'system' | 'community'): boolean {
+  if (origin === 'system') return true
+  return Boolean(communityPreviewIds.value[pkg.id])
+}
+
+function openCommunityPreview(pkg: WidgetPackage): void {
+  communityPreviewIds.value = { ...communityPreviewIds.value, [pkg.id]: true }
 }
 </script>
 
@@ -587,8 +649,10 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
               </div>
               <div class="widget-grid">
                 <div v-for="pkg in filteredSystem" :key="pkg.id" class="widget-card widget-card--published">
-                  <div class="pub-hero">
-                    <span class="pub-icon">{{ initials(pkg.name) }}</span>
+                  <div class="widget-card__preview widget-card__preview--remote" :style="{ background: packagePreviewBg(pkg) }">
+                    <div class="widget-live" :style="packagePreviewStyle(pkg)">
+                      <LitWidgetCell :card="packagePreviewCard(pkg, 'system')" />
+                    </div>
                     <span class="pub-status">系统</span>
                   </div>
                   <div class="widget-card__title">{{ pkg.name }}</div>
@@ -617,9 +681,15 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
               </div>
               <div class="widget-grid">
                 <div v-for="pkg in filteredPublished" :key="pkg.id" class="widget-card widget-card--published">
-                  <div class="pub-hero">
-                    <span class="pub-icon">{{ initials(pkg.name) }}</span>
-                    <span class="pub-status">已发布</span>
+                  <div class="widget-card__preview widget-card__preview--remote" :style="{ background: packagePreviewBg(pkg) }">
+                    <div v-if="canPreview(pkg, 'community')" class="widget-live" :style="packagePreviewStyle(pkg)">
+                      <LitWidgetCell :card="packagePreviewCard(pkg, 'community')" />
+                    </div>
+                    <div v-else class="community-prompt">
+                      <span class="pub-icon">{{ initials(pkg.name) }}</span>
+                      <button class="pub-preview-btn" @click="openCommunityPreview(pkg)">预览效果</button>
+                    </div>
+                    <span class="pub-status">社区</span>
                   </div>
                   <div class="widget-card__title">{{ pkg.name }}</div>
                   <div class="widget-card__desc pub-desc">{{ pkg.description || '作者暂未填写组件简介' }}</div>
@@ -838,6 +908,17 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
 .market-label--row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .market-label__count { font-size: 10.5px; font-weight: 400; color: #9099a8; }
 .widget-card--published { gap: 5px; }
+.widget-card__preview--remote { position: relative; }
+.widget-card__preview--remote .pub-status { z-index: 3; }
+.community-prompt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+}
+.pub-preview-btn {
+  border: 1px solid rgba(2, 122, 255, 0.35); border-radius: 999px;
+  padding: 3px 12px; background: rgba(255, 255, 255, 0.86);
+  color: #027aff; font-size: 10.5px; font-weight: 600; cursor: pointer;
+}
+.pub-preview-btn:hover { background: #e8f1ff; }
 .pub-hero {
   height: 86px; border-radius: 12px; margin-top: 4px;
   display: flex; align-items: center; justify-content: center; position: relative;
