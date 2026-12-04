@@ -61,8 +61,10 @@ function migrateDefaultLinks(boards: NavBoard[]): void {
   }
 }
 import { SEARCH_ENGINES } from './search.ts'
-import type { DockLink, HotPlatform, NavBoard, NavCard, NavSettings, NavState, NoteItem, WidgetKind } from './types.ts'
-import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, inferSize } from './types.ts'
+import type { CommunityWidgetRef, DockLink, HotPlatform, NavBoard, NavCard, NavSettings, NavState, NoteItem, WidgetKind } from './types.ts'
+import { ALL_WIDGET_KINDS, SIZE_TO_GRID, inferSize } from './types.ts'
+import { normalizeWidgetVersionRef, type WidgetVersionRef } from '../widgets/widget-contract.ts'
+import { officialWidgetByKey } from '../widgets/official-widgets.ts'
 
 export const STORAGE_KEY = 'ap-nav-home:v1'
 
@@ -104,7 +106,7 @@ export function browserStorage(): StorageAdapter {
   return memoryFallback()
 }
 
-const VALID_WIDGETS = new Set<string>(WIDGET_DESCRIPTORS.map((w) => w.kind))
+const VALID_WIDGETS = new Set<string>(ALL_WIDGET_KINDS)
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -118,6 +120,32 @@ function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
 }
 
+function normalizeCommunity(raw: unknown): CommunityWidgetRef | null {
+  if (!isObject(raw)) return null
+  const packageId = str(raw.packageId).trim()
+  const slug = str(raw.slug).trim()
+  const name = str(raw.name).trim()
+  const tag = str(raw.tag).trim()
+  const version = num(raw.version, 0)
+  if (!packageId || !slug || !name || !tag || version <= 0) return null
+  const permissions = Array.isArray(raw.permissions)
+    ? raw.permissions.filter((value): value is string => typeof value === 'string').slice(0, 8)
+    : undefined
+  // 只保留组件身份与展示配置。源码由运行时按 packageId + version 从后端拉取；
+  // 旧卡片即使带有 source 也在归一化时剥离，避免把源码继续写进 localStorage / 云端。
+  return {
+    packageId,
+    version: Math.floor(version),
+    slug,
+    name,
+    tag,
+    ...(str(raw.description) ? { description: str(raw.description) } : {}),
+    ...(str(raw.author) ? { author: str(raw.author) } : {}),
+    ...(str(raw.sha256) ? { sha256: str(raw.sha256) } : {}),
+    ...(permissions?.length ? { permissions } : {}),
+  }
+}
+
 function normalizeCard(raw: unknown, usedIds: Set<string>, version: number): NavCard | null {
   if (!isObject(raw)) return null
   const kind = raw.kind === 'widget' ? 'widget' : raw.kind === 'link' ? 'link' : null
@@ -128,10 +156,20 @@ function normalizeCard(raw: unknown, usedIds: Set<string>, version: number): Nav
   usedIds.add(id)
 
   let widget: WidgetKind | undefined
+  let widgetId: string | undefined
+  let widgetVersion: WidgetVersionRef | undefined
+  let community: CommunityWidgetRef | undefined
   if (kind === 'widget') {
-    const candidate = str(raw.widget) as WidgetKind
-    if (!VALID_WIDGETS.has(candidate)) return null // 未知组件类型直接丢弃，避免渲染崩溃
-    widget = candidate
+    community = normalizeCommunity(raw.community) ?? undefined
+    if (!community) {
+      const candidate = str(raw.widget) as WidgetKind
+      if (!VALID_WIDGETS.has(candidate)) return null // 未知组件类型直接丢弃，避免渲染崩溃
+      widget = candidate
+      const definition = officialWidgetByKey(candidate)
+      // 官方组件的定义身份由 kind 决定；不接受旧数据里与 kind 不一致的 widgetId。
+      widgetId = definition?.id
+      widgetVersion = normalizeWidgetVersionRef(raw.widgetVersion) ?? definition?.version
+    }
   }
 
   // v1 是 12 列大坐标（small=2x2、large=4x4）：按档位映射 + 坐标减半收敛到 span 单位；
@@ -175,13 +213,33 @@ function normalizeCard(raw: unknown, usedIds: Set<string>, version: number): Nav
   const card: NavCard = {
     id,
     kind,
-    title: str(raw.title, widget ?? '未命名'),
+    title: str(raw.title, widget ?? community?.name ?? '未命名'),
     w: span.w,
     h: span.h,
     data: data as NavCard['data'],
   }
+  if (community) card.community = community
   if (widget) card.widget = widget
+  if (widgetId) card.widgetId = widgetId
+  if (widgetVersion !== undefined) card.widgetVersion = widgetVersion
+  if ((widget || community) && isObject(raw.config)) card.config = { ...raw.config }
   if (raw.size === 'small' || raw.size === 'medium' || raw.size === 'large') card.size = raw.size
+  // 兼容上一版错误迁移：天气/下班卡片曾被缩成 2×1，这里一次性恢复 2×2。
+  // 高度交给网格行列决定，卡片不再额外外扩；多少行就与多少行图标+文字对齐。
+  if (widget === 'weather' && data?.weatherHeightMigrated) {
+    card.h = 2
+    card.size = 'large'
+    const next = { ...(data ?? {}) }
+    delete next.weatherHeightMigrated
+    card.data = next as NavCard['data']
+  }
+  if (widget === 'offwork' && data?.offworkHeightMigrated) {
+    card.h = 2
+    card.size = 'large'
+    const next = { ...(data ?? {}) }
+    delete next.offworkHeightMigrated
+    card.data = next as NavCard['data']
+  }
   return card
 }
 
@@ -354,12 +412,32 @@ export function hasStoredState(adapter: StorageAdapter = browserStorage(), key =
   }
 }
 
+/** 检测旧数据里是否仍内嵌社区组件源码（旧版卡片把整个 `.widget` 存在 source 字段）。 */
+function hasLegacyCommunitySource(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasLegacyCommunitySource)
+  if (!isObject(value)) return false
+  if (isObject(value.community) && typeof value.community.source === 'string') return true
+  return Object.values(value).some(hasLegacyCommunitySource)
+}
+
 /** 读取本地状态；没有记录或解析失败时返回默认状态。key 可传 scopedKey(sub) 实现按用户隔离。 */
 export function loadState(adapter: StorageAdapter = browserStorage(), key = STORAGE_KEY): NavState {
   try {
     const text = adapter.getItem(key)
     if (!text) return createDefaultState()
-    return normalizeState(JSON.parse(text) as unknown)
+    const parsed = JSON.parse(text) as unknown
+    const state = normalizeState(parsed)
+    // 旧版社区卡片曾把源码写进 localStorage；归一化已剥离，这里顺手把清理结果落盘。
+    if (hasLegacyCommunitySource(parsed)) {
+      try {
+        adapter.setItem(key, JSON.stringify({
+          ...state,
+          version: STATE_VERSION,
+          savedAt: state.savedAt ?? Date.now(),
+        }))
+      } catch { /* 清理失败不阻断页面；下次真实保存仍会写回无源码版本 */ }
+    }
+    return state
   } catch {
     return createDefaultState()
   }

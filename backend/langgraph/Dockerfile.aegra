@@ -37,12 +37,12 @@ RUN pip install --index-url "$PIP_INDEX_URL" -r /app/requirements.aegra.txt
 #   /app/langgraph/aegra.json            依赖 ../graph，图路径 ../graph/article/…
 # 只复制图包源码与提示词，不把业务 API / portal / collector / 数据库模型带进镜像；
 # 显式按 *.py + prompts/ 复制，避免带入 __pycache__（可能含已删除模块的旧 pyc）。
-COPY src/app/article/graph/*.py /app/graph/article/
-COPY src/app/article/graph/prompts/ /app/graph/article/prompts/
-COPY langgraph/article_graph.py /app/graph/article/article_graph.py
-COPY langgraph/aegra.json /app/langgraph/
+COPY src/app/article/graph/*.py /app/agent/article/
+COPY src/app/article/graph/prompts/ /app/agent/article/prompts/
+COPY langgraph/article_graph.py /app/agent/article/article_graph.py
+COPY langgraph/aegra.json /app/
 
-WORKDIR /app/langgraph
+WORKDIR /app
 EXPOSE 80
 
 # Aegra 不拦截同步节点；同步节点由 LangGraph 自身调度。

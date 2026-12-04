@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
+    "build:test": "vue-tsc --noEmit -p tsconfig.app.json && vite build --mode test",
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
+    "build:widgets": "node scripts/build-widget-sfc.mjs",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -24,6 +26,10 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "22.15.3",
     "@vitejs/plugin-vue": "6.0.10",
+    "@vue/compiler-core": "3.5.45",
+    "@vue/compiler-dom": "^3.5.45",
+    "@vue/compiler-sfc": "3.5.45",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8",

@@ -1,6 +1,6 @@
 {
-  "dependencies": ["../graph"],
+  "dependencies": ["./agent"],
   "graphs": {
-    "article": "../graph/article/article_graph.py:server_graph"
+    "article": "./agent/article/article_graph.py:server_graph"
   }
 }

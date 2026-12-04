@@ -13,6 +13,9 @@
  */
 import { LitElement, css, html, nothing } from 'lit'
 import type { WidgetContext, WidgetGeoPoint } from './widget-context.ts'
+import type { WidgetCardConfig } from './sdk.ts'
+import { defineWidget, emitWidgetUpdate } from './sdk.ts'
+import { officialWidgetManifest } from './official-widgets.ts'
 
 export interface WeatherForecast {
   date: string
@@ -32,21 +35,11 @@ export interface CachedWeather {
 }
 
 /** 宿主通过 `.config` 注入的配置；用 property 而不是 attribute，避免对象被序列化。 */
-export interface WeatherWidgetConfig {
+export interface WeatherWidgetConfig extends WidgetCardConfig<Record<string, unknown>> {
   /** 用户指定的城市；为空时使用 Context.device.getLocation() */
   city?: string
   /** 云同步/上次抓取的缓存，先渲染缓存再后台刷新，避免每次开页空白 */
   cached?: CachedWeather
-  /** 小尺寸卡片隐藏预报与 AQI */
-  compact?: boolean
-}
-
-export interface WeatherWidgetUpdate {
-  widget: 'weather'
-  data: {
-    city: string
-    cached: CachedWeather
-  }
 }
 
 const WMO: Record<number, { text: string; emoji: string }> = {
@@ -299,6 +292,11 @@ export class AlsoWeather extends LitElement {
       margin-top: 2px;
       overflow: hidden;
     }
+    /* 非紧凑卡：main 上方与 extra 下方各留自动空间，让「温度 + 预报」整组垂直居中，
+       避免 2x2 卡片上半部分空一大块 */
+    .widget[data-compact='false'] .extra {
+      margin-bottom: auto;
+    }
 
     .aqi {
       font-size: 10.5px;
@@ -391,7 +389,7 @@ export class AlsoWeather extends LitElement {
     if (!force && signature === this.signature && this.state !== 'idle') return
     this.signature = signature
 
-    const config = this.config ?? {}
+    const config: WeatherWidgetConfig = this.config ?? ({} as WeatherWidgetConfig)
     const cachedFromCard = config.cached
     const cachedFromStorage = cachedFromCard
       ? null
@@ -428,19 +426,8 @@ export class AlsoWeather extends LitElement {
       this.state = 'ready'
       await context.storage.set('cache', result)
 
-      // 把最新数据交回宿主写进卡片配置，随云同步一起保存
-      const detail: WeatherWidgetUpdate = {
-        widget: 'weather',
-        data: {
-          city: result.city,
-          cached: result,
-        },
-      }
-      this.dispatchEvent(new CustomEvent<WeatherWidgetUpdate>('widget-update', {
-        detail,
-        bubbles: true,
-        composed: true,
-      }))
+      // 只回传缓存；data.city 是用户配置，不由天气接口覆盖。
+      emitWidgetUpdate(this, this.config, { cached: result }, { operation: 'merge' })
     } catch (error) {
       if (token !== this.loadToken) return
       this.errorText = error instanceof Error ? error.message : '获取失败'
@@ -521,10 +508,7 @@ export class AlsoWeather extends LitElement {
   }
 }
 
-// 同一 tag 重复 define 会抛 NotSupportedError；动态加载/热更新时先查再注册。
-if (!customElements.get('also-weather')) {
-  customElements.define('also-weather', AlsoWeather)
-}
+defineWidget('also-weather', AlsoWeather, officialWidgetManifest('weather'))
 
 declare global {
   interface HTMLElementTagNameMap {

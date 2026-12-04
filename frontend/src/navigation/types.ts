@@ -11,6 +11,8 @@
 export type CardSize = 'small' | 'medium' | 'large'
 
 /** 功能小组件类型。 */
+import type { WidgetVersionRef } from '../widgets/widget-contract.ts'
+
 export type WidgetKind =
   | 'clock'          // 时钟 + 日历（含农历）
   | 'weather'        // 天气 + 预报 + AQI
@@ -22,8 +24,21 @@ export type WidgetKind =
   | 'ai'             // AI 工具快捷入口
   | 'quote'          // 每日一言
   | 'offwork'        // 下班倒计时
-  | 'bigclock'       // 全屏时钟（可全屏当屏保，F11 一键全屏）
+  | 'bigclock'       // 全屏时钟（点击进入整个浏览器全屏，退出按钮/Esc 恢复）
   | 'numcn'          // 数字大写转换（金额 → 人民币中文大写，一键复制）
+
+/** 全部官方组件（包含不在「添加小组件」市场展示、但存量卡片仍可渲染的组件）。 */
+export const ALL_WIDGET_KINDS: WidgetKind[] = [
+  'clock', 'weather', 'hotsearch', 'note', 'anniversary', 'folder',
+  'todo', 'ai', 'quote', 'offwork', 'bigclock', 'numcn',
+]
+
+/** 仅这三个组件由前端 Registry 内置加载；其余组件源码存放在后端数据库，运行时动态加载。 */
+export const BUILTIN_WIDGET_KINDS: WidgetKind[] = ['clock', 'offwork', 'weather']
+
+export function isBuiltinWidgetKind(kind: WidgetKind): boolean {
+  return BUILTIN_WIDGET_KINDS.includes(kind)
+}
 
 /** 热搜平台。 */
 export type HotPlatform = 'weibo' | 'zhihu' | 'bilibili' | 'baidu'
@@ -197,6 +212,26 @@ export type CardData =
   | Record<string, never>
 
 /**
+ * 社区已发布小组件引用。
+ * 卡片只保存组件包身份、版本与展示配置，`.widget` 源码由导航页运行时
+ * 按 packageId + version 从后端加载，不再随卡片写入 localStorage / 云端 JSON。
+ */
+export interface CommunityWidgetRef {
+  /** 后端组件包 id（UUID） */
+  packageId: string
+  /** 已发布版本号 */
+  version: number
+  slug: string
+  name: string
+  /** 原始 Manifest tag（展示/诊断用；运行时注册 tag 会加安装后缀防冲突） */
+  tag: string
+  description?: string
+  author?: string
+  sha256?: string
+  permissions?: string[]
+}
+
+/**
  * 单张卡片。**没有 x/y 坐标** —— 画布是 WeTab 同款 CSS Grid 密集自动流
  * （grid-auto-flow: row dense），cards 数组的顺序即展示顺序，w/h 是 span 档位。
  */
@@ -205,15 +240,21 @@ export interface NavCard {
   kind: CardKind
   /** 卡片标题（组件卡片可作为小标题） */
   title: string
-  /** kind === 'widget' 时必填 */
+  /** kind === 'widget' 且为官方组件时必填 */
   widget?: WidgetKind
+  /** 社区组件：与 widget 互斥；源码随卡片持久化并动态编译 */
+  community?: CommunityWidgetRef
+  /** 组件定义稳定身份（官方为 also.<kind>）；旧数据缺省时由 normalizeCard 补齐。 */
+  widgetId?: string
   /** 指定视觉尺寸档位；缺省时按 w/h 推断 */
   size?: CardSize
   /**
-   * 云端期望的小组件版本（可选）。只存版本号，不存脚本 URL；
-   * 本地注册表会选精确版本或降级到 <= 该版本的最高版本，见 widgets/registry.ts。
+   * 云端期望的小组件版本。新数据写 SemVer（如 1.0.0）；
+   * 旧数据可能是数字（1），Registry 会做兼容映射。
    */
-  widgetVersion?: number
+  widgetVersion?: WidgetVersionRef
+  /** 卡片实例配置（与业务 data 分离；当前编辑器尚未写入，P2 再开放）。 */
+  config?: Record<string, unknown>
   /** 横向跨列数：小图标=1，横条组件=2，大卡=2 */
   w: number
   /** 纵向跨行数：小图标=1，竖条组件=2，大卡=2 */
@@ -390,9 +431,9 @@ export const WIDGET_GROUPS: Array<{ id: WidgetGroup; label: string }> = [
  */
 export const WIDGET_DESCRIPTORS: WidgetDescriptor[] = [
   { kind: 'clock', label: '时钟日历', description: '实时时间、农历与月历', defaultSize: 'medium', group: 'info', heat: 56 },
-  { kind: 'bigclock', label: '时钟', description: '可以全屏当作屏保的时钟组件，F11 实现一键全屏', defaultSize: 'medium', group: 'info', heat: 168 },
+  { kind: 'bigclock', label: '时钟', description: '点击全屏当屏保，只显示时钟并铺满整个屏幕', defaultSize: 'medium', group: 'info', heat: 168 },
   { kind: 'numcn', label: '数字大写', description: '金额数字转人民币中文大写，一键复制', defaultSize: 'medium', group: 'info', heat: 97 },
-  { kind: 'weather', label: '天气预报', description: '城市天气、未来预报与 AQI（定位失败自动用北京）', defaultSize: 'medium', group: 'info', heat: 89 },
+  { kind: 'weather', label: '天气预报', description: '城市天气、未来预报与 AQI（定位失败自动用北京）', defaultSize: 'large', group: 'info', heat: 89 },
   { kind: 'hotsearch', label: '热搜榜', description: '微博/知乎/B站/百度多平台', defaultSize: 'large', group: 'info', heat: 121 },
   { kind: 'note', label: '备忘录', description: '多条笔记，本地保存', defaultSize: 'medium', group: 'productivity', heat: 76 },
   { kind: 'todo', label: '待办清单', description: '新增、勾选、删除任务', defaultSize: 'medium', group: 'productivity', heat: 45 },

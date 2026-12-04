@@ -1,0 +1,228 @@
+<template>
+  <dialog
+    v-if="full && fallbackDialog"
+    class="screen"
+    @cancel="onDialogCancel"
+    @close="onDialogClose"
+  >
+    <div :class="full ? 'widget full' : 'widget'" @dblclick="toggleFullscreen">
+      <button class="fs" type="button" :title="full ? '退出全屏（Esc）' : '时钟组件全屏'" @click="toggleFullscreen" @dblclick="stopEvent">
+        {{ full ? '退出全屏' : '⛶' }}
+      </button>
+      <div class="flip"></div>
+      <div class="time" v-if="!hasFlip">{{ time }}</div>
+      <div class="date">{{ dateText }}</div>
+    </div>
+  </dialog>
+  <div v-else :class="full ? 'widget full' : 'widget'" @dblclick="toggleFullscreen">
+    <button class="fs" type="button" :title="full ? '退出全屏（Esc）' : '时钟组件全屏'" @click="toggleFullscreen" @dblclick="stopEvent">
+      {{ full ? '退出全屏' : '⛶' }}
+    </button>
+    <div class="flip"></div>
+    <div class="time" v-if="!hasFlip">{{ time }}</div>
+    <div class="date">{{ dateText }}</div>
+  </div>
+</template>
+
+<script>
+export default {
+  name: 'also-bigclock',
+  state() {
+    return {
+      now: new Date(),
+      timer: null,
+      full: false,
+      fallbackDialog: false,
+      hasFlip: false,
+      closing: false,
+    }
+  },
+  computed: {
+    time() {
+      const date = this.state.now
+      return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`
+    },
+    dateText() {
+      const date = this.state.now
+      return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')} ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]}`
+    },
+  },
+  async onWidgetMount() {
+    this.startTimer()
+    this.addEventListener('wheel', this.onWheel, { passive: false })
+    document.addEventListener('fullscreenchange', this.onFullscreenChange)
+    await this.updateComplete
+    await this.initFlip()
+  },
+  onWidgetActivate() { this.startTimer() },
+  onWidgetDeactivate() { this.stopTimer() },
+  onWidgetUnmount() { this.cleanup() },
+  onWidgetDestroy() { this.cleanup() },
+  methods: {
+    startTimer() {
+      if (this.state.timer) return
+      this.state.now = new Date()
+      this.state.timer = setInterval(() => { this.state.now = new Date() }, 1000)
+    },
+    stopTimer() {
+      if (this.state.timer) clearInterval(this.state.timer)
+      this.state.timer = null
+    },
+    async initFlip() {
+      if (this.flip) return
+      const host = this.shadowRoot?.querySelector('.flip')
+      if (!host) { this.state.hasFlip = false; return }
+      try {
+        const [lib, cssModule] = await Promise.all([
+          import('flipclock'),
+          import('../../widgets/flipclock-theme.css?raw'),
+        ])
+        const themeCss = cssModule.default
+        if (themeCss) {
+          const style = document.createElement('style')
+          style.textContent = themeCss
+          this.shadowRoot.prepend(style)
+        }
+        this.flip = lib.flipClock({
+          parent: host,
+          face: lib.clock({ format: 'HH:mm:ss' }),
+          theme: lib.theme({ dividers: ':' }),
+          timer: 1000,
+          autoStart: true,
+        })
+        this.state.hasFlip = true
+      } catch (error) {
+        console.warn('[also-bigclock] FlipClock 初始化失败，回退纯文本时间', error)
+        this.flip = null
+        this.state.hasFlip = false
+      }
+    },
+    stopFlip() {
+      try { this.flip?.stop(); this.flip?.unmount() } catch { /* 第三方库清理失败不影响卡片 */ }
+      this.flip = null
+      this.state.hasFlip = false
+    },
+    onWheel(event) {
+      if (!this.state.full) return
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    stopEvent(event) { event.stopPropagation() },
+    async enterFullscreen() {
+      if (this.state.full) return
+      this.stopFlip()
+      this.state.full = true
+      this.state.fallbackDialog = false
+      await this.updateComplete
+      let entered = false
+      if (typeof this.requestFullscreen === 'function') {
+        try {
+          await this.requestFullscreen()
+          entered = true
+        } catch (error) {
+          console.warn('[also-bigclock] 浏览器全屏失败，降级为组件内遮罩', error)
+        }
+      }
+      if (!entered) await this.openFallbackDialog()
+      await this.initFlip()
+    },
+    async openFallbackDialog() {
+      this.state.fallbackDialog = true
+      await this.updateComplete
+      const dialog = this.shadowRoot?.querySelector('dialog')
+      try {
+        if (dialog && !dialog.open) dialog.showModal()
+      } catch {
+        await this.closeFullscreen()
+      }
+    },
+    async exitFullscreen() {
+      if (!this.state.full) return
+      if (document.fullscreenElement === this) {
+        try { await document.exitFullscreen(); return } catch { /* 继续恢复组件状态 */ }
+      }
+      const dialog = this.shadowRoot?.querySelector('dialog')
+      if (dialog?.open) dialog.close()
+      else await this.closeFullscreen()
+    },
+    async closeFullscreen() {
+      if (!this.state.full || this.state.closing) return
+      this.state.closing = true
+      this.stopFlip()
+      const dialog = this.shadowRoot?.querySelector('dialog')
+      if (dialog?.open) dialog.close()
+      this.state.full = false
+      this.state.fallbackDialog = false
+      await this.updateComplete
+      await this.initFlip()
+      this.state.closing = false
+    },
+    onFullscreenChange() {
+      if (!this.state.full || this.state.fallbackDialog) return
+      if (document.fullscreenElement !== this) void this.closeFullscreen()
+    },
+    onDialogCancel(event) { event.preventDefault(); void this.exitFullscreen() },
+    onDialogClose() { void this.closeFullscreen() },
+    toggleFullscreen() {
+      if (this.state.full) void this.exitFullscreen()
+      else void this.enterFullscreen()
+    },
+    cleanup() {
+      this.stopFlip()
+      this.stopTimer()
+      this.removeEventListener('wheel', this.onWheel)
+      document.removeEventListener('fullscreenchange', this.onFullscreenChange)
+      if (document.fullscreenElement === this) void document.exitFullscreen().catch(() => { /* 忽略 */ })
+      const dialog = this.shadowRoot?.querySelector('dialog')
+      if (dialog?.open) dialog.close()
+      this.state.full = false
+      this.state.fallbackDialog = false
+    },
+  },
+}
+</script>
+
+<config>
+{}
+</config>
+
+<manifest>
+{
+  "id": "also.bigclock",
+  "name": "时钟",
+  "description": "全屏时钟",
+  "tag": "also-bigclock",
+  "entry": "bigclock.widget",
+  "version": "1.0.0",
+  "sdkVersion": "1.0.0",
+  "publisherId": "also",
+  "defaultSize": "medium",
+  "permissions": ["fullscreen"],
+  "compatibility": {
+    "minHostVersion": "1.0.0",
+    "platforms": ["web", "electron", "tauri"]
+  }
+}
+</manifest>
+
+<style>
+:host { display: block; width: 100%; height: 100%; }
+:host(:fullscreen) { width: 100vw; height: 100vh; background: #17181c; }
+.widget { position: relative; box-sizing: border-box; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: #17181c; border-radius: var(--widget-radius, inherit); overflow: hidden; cursor: pointer; user-select: none; container-type: size; }
+.widget.full { border-radius: 0; cursor: default; }
+.flip { display: flex; align-items: center; justify-content: center; width: 100%; }
+.time { font-size: 34px; font-weight: 700; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.date { font-size: 13px; color: rgba(255,255,255,.78); font-variant-numeric: tabular-nums; }
+.fs { position: absolute; top: 8px; right: 8px; z-index: 2; width: 24px; height: 24px; border: 0; border-radius: 7px; cursor: pointer; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.12); color: rgba(255,255,255,.85); opacity: 0; transition: opacity .15s ease, background .15s ease; font-size: 14px; }
+.widget:hover .fs, .widget.full .fs { opacity: 1; }
+.fs:hover { background: rgba(255,255,255,.24); }
+.widget.full .date { font-size: min(5.5vw, 8vh); color: rgba(255,255,255,.85); }
+.widget.full .fs { width: auto; min-width: 92px; height: 44px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 600; }
+.flip-clock { font-size: min(6.5cqw, 20cqh); --font-family: "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif; justify-content: center; width: 100%; overflow: hidden; }
+.flip-clock .flip-clock-divider { color: rgba(255,255,255,.75); }
+.flip-clock .flip-clock-card-item-inner .top,
+.flip-clock .flip-clock-card-item-inner .bottom { background: #2a2b31; }
+.flip-clock .flip-clock-card { color: #eceef2; }
+dialog.screen { position: fixed; inset: 0; box-sizing: border-box; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #17181c; color: inherit; overflow: hidden; }
+dialog.screen::backdrop { background: #000; }
+</style>

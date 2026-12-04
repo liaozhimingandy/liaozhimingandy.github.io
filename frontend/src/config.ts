@@ -120,6 +120,7 @@ export function resolveLogtoConfig(
 ): LogtoConfig {
   const endpoint = (trim(env.VITE_LOGTO_ENDPOINT) || DEFAULT_LOGTO_ENDPOINT).replace(/\/+$/, '')
   const appId = trim(env.VITE_LOGTO_APP_ID) || DEFAULT_LOGTO_APP_ID
+  const disabled = trim(env.VITE_LOGTO_DISABLED) === '1'
   const rawRedirect = trim(env.VITE_LOGTO_REDIRECT_URI)
   let redirectUri = rawRedirect
   if (!redirectUri && origin) {
@@ -133,7 +134,7 @@ export function resolveLogtoConfig(
     ? rawScopes.split(',').map((s) => s.trim()).filter(Boolean)
     : []
   return {
-    enabled: !!endpoint && !!appId && !!redirectUri,
+    enabled: !disabled && !!endpoint && !!appId && !!redirectUri,
     endpoint,
     appId,
     resource,

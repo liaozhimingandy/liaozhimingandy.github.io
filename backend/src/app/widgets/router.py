@@ -1,0 +1,391 @@
+"""小组件发布 API（Widget Studio 后端）。
+
+路由（Django 风格，统一 /v1 前缀并以 / 结尾）：
+  GET    /v1/widgets/                     我的组件包列表（作者身份来自鉴权）
+  POST   /v1/widgets/                     新建草稿包
+  GET    /v1/widgets/catalog/             公开目录（published + public，不含脚本、不含系统包）
+  GET    /v1/widgets/system/              系统动态组件清单（不含脚本）
+  GET    /v1/widgets/{widget_id}/         我的组件包详情 + 版本列表
+  PATCH  /v1/widgets/{widget_id}/         修改名称/简介/可见性/状态
+  DELETE /v1/widgets/{widget_id}/         删除自己的包（连同版本）
+  POST   /v1/widgets/{widget_id}/versions/ 上传新版本（服务端分配递增版本号）
+  POST   /v1/widgets/{widget_id}/versions/{version}/publish/  发布该版本
+  GET    /v1/widgets/{widget_id}/versions/{version}/script/   读取脚本（作者或公开已发布）
+
+安全契约：
+  1. author_sub 只来自 Principal，body 里的作者字段一律忽略；
+  2. 服务端不执行/不编译脚本，只存文本 + sha256；预览由前端 sandbox iframe 负责；
+  3. 只有作者能读草稿脚本；匿名只能读 published + public 包的已发布版本。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import delete, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from ..api_common import _api_error, optional_principal, require_principal
+from ..auth import Principal
+from ..core.database import get_session
+from ..portal.models import utcnow
+from .models import (
+    SYSTEM_WIDGET_AUTHOR, WidgetPackage, WidgetVersion, WIDGET_STATUSES, WIDGET_VISIBILITIES,
+)
+
+router = APIRouter()
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
+_TAG_RE = re.compile(r"^[a-z][a-z0-9]*-[a-z0-9-]+$")
+_PERMISSIONS = {"storage", "http", "location", "router", "clipboard", "fullscreen"}
+_MAX_SCRIPT_BYTES = 1_500_000
+
+
+def _looks_like_widget_sfc(source: str) -> bool:
+    """`.widget` 单文件源码必须自带 template 与 manifest 块。
+
+    这类源码末尾天然有 `</script>` 闭合标签，服务端仍只存文本、不执行；
+    允许它是为了支持「发布 .widget → 市场一键安装 → 浏览器动态编译」链路。
+    """
+    head = source.lstrip().lower()
+    if not head.startswith('<template'):
+        return False
+    return '<manifest' in head and '<script' in head
+
+WidgetVisibility = Literal["private", "public"]
+WidgetStatus = Literal["draft", "published", "disabled"]
+
+
+class WidgetCreateRequest(BaseModel):
+    slug: str = Field(min_length=3, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=2000)
+    icon: str = Field(default="", max_length=500)
+    author_name: str = Field(default="", max_length=80)
+    visibility: WidgetVisibility = "private"
+
+
+class WidgetPatchRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=2000)
+    icon: str | None = Field(default=None, max_length=500)
+    author_name: str | None = Field(default=None, max_length=80)
+    visibility: WidgetVisibility | None = None
+    status: WidgetStatus | None = None
+
+
+class WidgetVersionRequest(BaseModel):
+    manifest: dict[str, Any] = Field(default_factory=dict)
+    script: str = Field(min_length=1)
+    publish: bool = False
+
+
+def _validate_slug(slug: str) -> str:
+    value = slug.strip().lower()
+    if not _SLUG_RE.match(value):
+        raise _api_error(400, "INVALID_SLUG", "slug 只能是小写字母/数字/连字符，3~64 位，首尾不能是连字符")
+    return value
+
+
+def _normalize_manifest(raw: dict[str, Any], *, slug: str, version: int, fallback_name: str) -> dict[str, Any]:
+    """校验 manifest 的最小必要字段，避免发布出无法加载的包。"""
+    tag = str(raw.get("tag") or f"also-{slug}").strip().lower()
+    if not _TAG_RE.match(tag):
+        raise _api_error(422, "INVALID_TAG", "tag 必须是包含连字符的自定义元素名，如 also-my-widget")
+    size = raw.get("defaultSize") or "medium"
+    if size not in ("small", "medium", "large"):
+        raise _api_error(422, "INVALID_SIZE", "defaultSize 只能是 small/medium/large")
+    permissions = raw.get("permissions") or []
+    if not isinstance(permissions, list) or any(p not in _PERMISSIONS for p in permissions):
+        raise _api_error(422, "INVALID_PERMISSIONS", "permissions 含未声明能力")
+    name = str(raw.get("name") or fallback_name).strip()[:80] or fallback_name
+    return {
+        "slug": slug,
+        "name": name,
+        "version": version,
+        "tag": tag,
+        "description": str(raw.get("description") or "")[:2000],
+        "defaultSize": size,
+        "permissions": permissions,
+        "author": str(raw.get("author") or "")[:80],
+    }
+
+
+def _is_public(row: WidgetPackage, ver: WidgetVersion) -> bool:
+    return row.status == "published" and row.visibility == "public" and ver.status == "published"
+
+
+async def _get_own(session: AsyncSession, widget_id: str, principal: Principal) -> WidgetPackage:
+    try:
+        pk = UUID(widget_id)
+    except (ValueError, AttributeError):
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在") from None
+    row = await session.get(WidgetPackage, pk)
+    if row is None or row.author_sub == SYSTEM_WIDGET_AUTHOR or row.author_sub != principal.sub:
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在")
+    return row
+
+
+@router.get("/v1/widgets/", tags=["widgets"])
+async def list_my_widgets(
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    rows = (await session.exec(
+        select(WidgetPackage).where(WidgetPackage.author_sub == principal.sub)
+        .order_by(WidgetPackage.updated_at.desc())
+    )).all()
+    items = [row.to_public() for row in rows]
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/v1/widgets/", tags=["widgets"])
+async def create_widget(
+    payload: WidgetCreateRequest,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    slug = _validate_slug(payload.slug)
+    exists = (await session.exec(
+        select(WidgetPackage).where(
+            WidgetPackage.author_sub == principal.sub, WidgetPackage.slug == slug,
+        )
+    )).first()
+    if exists is not None:
+        raise _api_error(409, "WIDGET_EXISTS", "该 slug 已被你使用")
+    row = WidgetPackage(
+        slug=slug,
+        name=payload.name.strip(),
+        description=payload.description.strip(),
+        icon=payload.icon.strip(),
+        author_sub=principal.sub,
+        author_name=payload.author_name.strip(),
+        visibility=payload.visibility,
+        status="draft",
+        latest_version=0,
+        manifest={},
+    )
+    session.add(row)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise _api_error(409, "WIDGET_EXISTS", "该 slug 已被你使用") from None
+    await session.refresh(row)
+    return {"item": row.to_public()}
+
+
+@router.get("/v1/widgets/catalog/", tags=["widgets-public"])
+async def public_catalog(
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    rows = (await session.exec(
+        select(WidgetPackage).where(
+            WidgetPackage.status == "published",
+            WidgetPackage.visibility == "public",
+            WidgetPackage.author_sub != SYSTEM_WIDGET_AUTHOR,
+        ).order_by(WidgetPackage.updated_at.desc()).limit(200)
+    )).all()
+    items = []
+    for row in rows:
+        data = row.to_public()
+        data.pop("author_sub", None)
+        items.append(data)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/v1/widgets/system/", tags=["widgets-public"])
+async def system_catalog(
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """系统动态组件清单（不含源码）；脚本仍由版本 script 接口读取。"""
+    rows = (await session.exec(
+        select(WidgetPackage).where(
+            WidgetPackage.status == "published",
+            WidgetPackage.author_sub == SYSTEM_WIDGET_AUTHOR,
+        ).order_by(WidgetPackage.slug)
+    )).all()
+    items = []
+    for row in rows:
+        data = row.to_public()
+        data.pop("author_sub", None)
+        items.append(data)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/v1/widgets/{widget_id}/", tags=["widgets"])
+async def get_my_widget(
+    widget_id: str,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    row = await _get_own(session, widget_id, principal)
+    versions = (await session.exec(
+        select(WidgetVersion).where(WidgetVersion.widget_id == row.id)
+        .order_by(WidgetVersion.version.desc())
+    )).all()
+    return {
+        "item": row.to_public(),
+        "versions": [v.to_public() for v in versions],
+        "count": len(versions),
+    }
+
+
+@router.patch("/v1/widgets/{widget_id}/", tags=["widgets"])
+async def patch_widget(
+    widget_id: str,
+    payload: WidgetPatchRequest,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    row = await _get_own(session, widget_id, principal)
+    if payload.status is not None and payload.status not in WIDGET_STATUSES:
+        raise _api_error(422, "INVALID_STATUS", "status 非法")
+    if payload.visibility is not None and payload.visibility not in WIDGET_VISIBILITIES:
+        raise _api_error(422, "INVALID_VISIBILITY", "visibility 非法")
+    if payload.status == "published" and row.latest_version <= 0:
+        raise _api_error(409, "NO_PUBLISHED_VERSION", "至少发布一个版本后才能上线组件包")
+    for field in ("name", "description", "icon", "author_name", "visibility", "status"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(row, field, value.strip() if isinstance(value, str) else value)
+    row.updated_at = utcnow()
+    await session.commit()
+    await session.refresh(row)
+    return {"item": row.to_public()}
+
+
+@router.delete("/v1/widgets/{widget_id}/", tags=["widgets"])
+async def delete_widget(
+    widget_id: str,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    row = await _get_own(session, widget_id, principal)
+    await session.exec(delete(WidgetVersion).where(WidgetVersion.widget_id == row.id))
+    await session.delete(row)
+    await session.commit()
+    return {"ok": True}
+
+
+@router.post("/v1/widgets/{widget_id}/versions/", tags=["widgets"])
+async def create_version(
+    widget_id: str,
+    payload: WidgetVersionRequest,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    row = await _get_own(session, widget_id, principal)
+    script = payload.script.strip()
+    size = len(script.encode("utf-8"))
+    if not script:
+        raise _api_error(422, "EMPTY_SCRIPT", "脚本不能为空")
+    if size > _MAX_SCRIPT_BYTES:
+        raise _api_error(413, "SCRIPT_TOO_LARGE", "脚本超过 1.5MB 上限")
+    if "</script" in script.lower() and not _looks_like_widget_sfc(script):
+        raise _api_error(422, "INVALID_SCRIPT", "请发布自包含 ESM/JS 脚本；.widget SFC 源码需包含 template/manifest 块")
+    version = row.latest_version + 1
+    # latest_version 只表示「最高已发布版本」，草稿版本可能已经更高；
+    # 新版本号必须取全部版本的最大值 +1，否则重复保存草稿会撞唯一约束。
+    last = (await session.exec(
+        select(WidgetVersion).where(WidgetVersion.widget_id == row.id)
+        .order_by(WidgetVersion.version.desc()).limit(1)
+    )).first()
+    if last is not None:
+        version = max(version, last.version + 1)
+    manifest = _normalize_manifest(
+        payload.manifest, slug=row.slug, version=version, fallback_name=row.name,
+    )
+    ver = WidgetVersion(
+        widget_id=row.id,
+        version=version,
+        manifest=manifest,
+        script=script,
+        sha256=hashlib.sha256(script.encode("utf-8")).hexdigest(),
+        size=size,
+        status="published" if payload.publish else "draft",
+    )
+    if payload.publish:
+        ver.published_at = utcnow()
+        row.latest_version = version
+        row.manifest = manifest
+        row.status = "published"
+    session.add(ver)
+    row.updated_at = utcnow()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise _api_error(409, "VERSION_CONFLICT", "版本号冲突，请重试") from None
+    await session.refresh(ver)
+    return {"item": ver.to_public(), "package": row.to_public()}
+
+
+@router.post("/v1/widgets/{widget_id}/versions/{version}/publish/", tags=["widgets"])
+async def publish_version(
+    widget_id: str,
+    version: int,
+    principal: Principal = Depends(require_principal),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    row = await _get_own(session, widget_id, principal)
+    ver = (await session.exec(
+        select(WidgetVersion).where(
+            WidgetVersion.widget_id == row.id, WidgetVersion.version == version,
+        )
+    )).first()
+    if ver is None:
+        raise _api_error(404, "VERSION_NOT_FOUND", "版本不存在")
+    if ver.status != "published":
+        ver.status = "published"
+        ver.published_at = utcnow()
+    row.latest_version = max(row.latest_version, version)
+    row.manifest = ver.manifest
+    row.status = "published"
+    row.updated_at = utcnow()
+    await session.commit()
+    await session.refresh(ver)
+    await session.refresh(row)
+    return {"item": ver.to_public(), "package": row.to_public()}
+
+
+@router.get("/v1/widgets/{widget_id}/versions/{version}/script/", tags=["widgets"])
+async def download_script(
+    widget_id: str,
+    version: int,
+    principal: Principal | None = Depends(optional_principal),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    try:
+        pk = UUID(widget_id)
+    except (ValueError, AttributeError):
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在") from None
+    row = await session.get(WidgetPackage, pk)
+    if row is None:
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在")
+    ver = (await session.exec(
+        select(WidgetVersion).where(
+            WidgetVersion.widget_id == row.id, WidgetVersion.version == version,
+        )
+    )).first()
+    if ver is None:
+        raise _api_error(404, "VERSION_NOT_FOUND", "版本不存在")
+    owner = principal is not None and principal.sub == row.author_sub
+    if not owner and not _is_public(row, ver):
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包或版本未公开")
+    return Response(
+        content=ver.script,
+        media_type="text/javascript; charset=utf-8",
+        headers={
+            "X-Widget-SHA256": ver.sha256,
+            "X-Widget-Version": str(ver.version),
+            "Cache-Control": "public, max-age=31536000, immutable" if _is_public(row, ver)
+            else "private, no-store",
+        },
+    )

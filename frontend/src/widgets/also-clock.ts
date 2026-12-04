@@ -7,12 +7,12 @@
  */
 import { LitElement, css, html, nothing } from 'lit'
 import { lunarText } from '../shared/lunar.ts'
+import type { WidgetCardConfig } from './sdk.ts'
+import { defineWidget } from './sdk.ts'
+import { officialWidgetManifest } from './official-widgets.ts'
 import type { WidgetContext } from './widget-context.ts'
 
-export interface ClockWidgetConfig {
-  /** 小尺寸只显示时间与日期，隐藏日历 */
-  compact?: boolean
-}
+export type ClockWidgetConfig = WidgetCardConfig<Record<string, unknown>>
 
 export class AlsoClock extends LitElement {
   static override properties = {
@@ -170,9 +170,7 @@ export class AlsoClock extends LitElement {
   }
 }
 
-if (!customElements.get('also-clock')) {
-  customElements.define('also-clock', AlsoClock)
-}
+defineWidget('also-clock', AlsoClock, officialWidgetManifest('clock'))
 
 declare global {
   interface HTMLElementTagNameMap {

@@ -6,16 +6,6 @@
 import { computed, type Component } from 'vue'
 import { EditIcon, DeleteIcon } from 'tdesign-icons-vue-next'
 import LitWidgetCell from './LitWidgetCell.vue'
-import BigClockWidget from './widgets/BigClockWidget.vue'
-import NumCnWidget from './widgets/NumCnWidget.vue'
-import HotSearchWidget from './widgets/HotSearchWidget.vue'
-import NoteWidget from './widgets/NoteWidget.vue'
-import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
-import FolderWidget from './widgets/FolderWidget.vue'
-import TodoWidget from './widgets/TodoWidget.vue'
-import AIWidget from './widgets/AIWidget.vue'
-import QuoteWidget from './widgets/QuoteWidget.vue'
-import OffworkWidget from './widgets/OffworkWidget.vue'
 import { hostnameOf } from '../metadata.ts'
 import { useFaviconFallback } from '../faviconRuntime.ts'
 import { nameInitial } from '../iconText.ts'
@@ -39,23 +29,28 @@ const emit = defineEmits<{
   (e: 'contextmenu', event: MouseEvent): void
 }>()
 
+/**
+ * 所有小组件都走同一个 Lit 容器：容器按 kind 查本地注册表、动态加载 Web Component，
+ * 并在版本缺失时降级/显示占位。视图层不再逐个 import 旧 Vue 组件。
+ */
 const widgetMap: Record<WidgetKind, Component> = {
   clock: LitWidgetCell,
-  bigclock: BigClockWidget,
-  numcn: NumCnWidget,
+  bigclock: LitWidgetCell,
+  numcn: LitWidgetCell,
   weather: LitWidgetCell,
-  hotsearch: HotSearchWidget,
-  note: NoteWidget,
-  anniversary: AnniversaryWidget,
-  folder: FolderWidget,
-  todo: TodoWidget,
-  ai: AIWidget,
-  quote: QuoteWidget,
-  offwork: OffworkWidget,
+  hotsearch: LitWidgetCell,
+  note: LitWidgetCell,
+  anniversary: LitWidgetCell,
+  folder: LitWidgetCell,
+  todo: LitWidgetCell,
+  ai: LitWidgetCell,
+  quote: LitWidgetCell,
+  offwork: LitWidgetCell,
 }
-const widgetComponent = computed(() =>
-  props.card.widget ? widgetMap[props.card.widget] : null,
-)
+const widgetComponent = computed(() => {
+  if (props.card.community) return LitWidgetCell
+  return props.card.widget ? widgetMap[props.card.widget] : null
+})
 
 const link = computed(() => (props.card.data ?? {}) as LinkCardData)
 /**
@@ -133,9 +128,10 @@ function open(): void {
       </div>
     </template>
 
-    <!-- 功能小组件卡片 -->
+    <!-- 功能小组件卡片：卡片名称和网址图标一样悬浮在格子下方 -->
     <template v-else-if="widgetComponent">
       <component :is="widgetComponent" :card="card" :editing="editing" @update-data="emit('update-data', $event)" />
+      <div class="widget-label">{{ card.title }}</div>
     </template>
 
     <!-- 编辑态：操作条 + 拖拽把手 + 缩放手柄 -->
@@ -167,10 +163,42 @@ function open(): void {
 }
 .nav-card--link { cursor: pointer; }
 .nav-card--link:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
-/* 组件卡片：内边距归零，由组件自己铺满整格（自绘背景/内容呼吸空间各自管理），
-   避免壳层 padding 形成外围空白圈、组件自绘底色又叠加成「卡中卡」 */
-.nav-card--widget { padding: 0; }
-.nav-card--widget:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+/* 组件卡片：外壳只负责格子定位，背景/阴影落在「组件实际占位」上；
+   组件高度 = 所占行高 - 最后一行图标文字带，名称与最后一行图标名称同基线 */
+.nav-card--widget {
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.nav-card--widget::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 var(--widget-label-band, 20px) 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--nav-card-bg);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  transition: box-shadow 0.18s ease;
+}
+.nav-card--widget:hover { transform: translateY(-2px); }
+.nav-card--widget:hover::before { box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+.nav-card--widget .card-tools,
+.nav-card--widget .card-resize-handle { z-index: 3; }
+.widget-label {
+  position: absolute;
+  top: calc(100% - var(--nav-row-height, 80px) + var(--app-icon-size, 60px) + 2px);
+  left: 50%; transform: translateX(-50%);
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 0;
+  text-align: center; pointer-events: none; z-index: 1;
+  font-size: 12px; font-weight: 600; line-height: 1.25;
+  color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 /* 小尺寸网址卡片（1x1）：图标格透明无毛玻璃 —— 不给图标外圈加任何底色/模糊/投影，
    视觉上只剩图标本身（用户要求去掉图标旁边的毛玻璃效果）；密度优先，
    margin（格距）由 Gridstack 统一 6px，这里 padding 只给 4px，两者不同时放大 */
@@ -193,9 +221,9 @@ function open(): void {
 
 .link-inner { display: flex; align-items: center; gap: 11px; height: 100%; }
 /* 1x1 图标格（对齐 itab）：格子即图标 —— 图标填满整格（格子内间距 0），
-   图标底部对齐（图标小于格子时也贴住底边），文字绝对定位悬挂在格子底部
+   图标顶部对齐格子顶边（与同排小组件顶端齐平），文字绝对定位悬挂在格子底部
    之外的格距空间里并紧贴图标（padding-top 只留 2px），不占格子高度 */
-.link-inner--app { flex-direction: column; justify-content: flex-end; gap: 0; position: relative; }
+.link-inner--app { flex-direction: column; justify-content: flex-start; gap: 0; position: relative; }
 .link-icon {
   width: 42px; height: 42px; flex: none;
   /* 图标圆角/背景色/字体颜色可在设置里自定义（对齐 TabPlus「图标和字体」） */
@@ -231,10 +259,10 @@ function open(): void {
 /* 文字图标（手动添加「文字图标」字段） */
 .link-icon__text { font-size: 15px; font-weight: 700; color: inherit; line-height: 1; }
 .link-text { min-width: 0; flex: 1; }
-/* itab 同款文字悬浮：挂在格子正下方、延伸进左右格距，不占格子高度、不响应指针事件 */
+/* itab 同款文字悬浮：紧贴图标底边悬挂，不占格子高度、不响应指针事件 */
 .link-inner--app .link-text {
-  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-  width: calc(100% + var(--desk-gap, 30px)); padding-top: 2px;
+  position: absolute; top: calc(var(--app-icon-size, 60px) + 2px); left: 50%; transform: translateX(-50%);
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 0;
   flex: none; text-align: center; pointer-events: none; z-index: 1;
 }
 .link-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

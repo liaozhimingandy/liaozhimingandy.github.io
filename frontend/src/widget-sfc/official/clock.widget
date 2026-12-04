@@ -1,0 +1,283 @@
+<template>
+  <div class="clock" :class="{ compact: compact }">
+    <div class="time">
+      {{ time }}<span class="seconds" v-if="showSeconds">{{ seconds }}</span>
+    </div>
+    <div class="date">{{ dateText }} · {{ weekday }}</div>
+    <div class="lunar">{{ lunar }}</div>
+    <div class="calendar" v-if="!compact && showCalendar">
+      <div class="calendar-head">{{ monthLabel }}</div>
+      <div class="weekdays">
+        <span v-for="weekdayName in weekdayNames" :key="weekdayName">{{ weekdayName }}</span>
+      </div>
+      <div class="weeks">
+        <div class="week" v-for="(week, weekIndex) in calendar" :key="weekIndex">
+          <span
+            class="day"
+            v-for="(day, dayIndex) in week"
+            :key="dayIndex"
+            :class="{ muted: !day.current, today: day.today }"
+          >{{ day.label }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+export default {
+  name: 'clock-sfc',
+  state() {
+    return {
+      now: new Date(),
+      timer: null,
+    }
+  },
+  computed: {
+    time() {
+      const date = this.state.now
+      const hours = String(date.getHours()).padStart(2, '0')
+      const minutes = String(date.getMinutes()).padStart(2, '0')
+      return `${hours}:${minutes}`
+    },
+    seconds() {
+      return String(this.state.now.getSeconds()).padStart(2, '0')
+    },
+    dateText() {
+      const date = this.state.now
+      return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+    },
+    weekday() {
+      return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][this.state.now.getDay()]
+    },
+    monthLabel() {
+      return `${this.state.now.getMonth() + 1} 月`
+    },
+    lunar() {
+      try {
+        return new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
+          month: 'long',
+          day: 'long',
+        }).format(this.state.now)
+      } catch {
+        return ''
+      }
+    },
+    weekdayNames() {
+      return ['日', '一', '二', '三', '四', '五', '六']
+    },
+    calendar() {
+      const now = this.state.now
+      const year = now.getFullYear()
+      const month = now.getMonth()
+      const firstDay = new Date(year, month, 1).getDay()
+      const daysInMonth = new Date(year, month + 1, 0).getDate()
+      const today = now.getDate()
+      const cells = []
+      for (let index = 0; index < 42; index += 1) {
+        const dayNumber = index - firstDay + 1
+        const current = dayNumber >= 1 && dayNumber <= daysInMonth
+        cells.push({
+          label: current ? String(dayNumber) : '',
+          current,
+          today: current && dayNumber === today,
+        })
+      }
+      const weeks = []
+      for (let index = 0; index < cells.length; index += 7) {
+        weeks.push(cells.slice(index, index + 7))
+      }
+      return weeks
+    },
+  },
+  methods: {
+    tick() {
+      this.state.now = new Date()
+    },
+    startTimer() {
+      if (this.state.timer !== null) return
+      this.state.timer = setInterval(() => this.tick(), 1000)
+    },
+    stopTimer() {
+      if (this.state.timer === null) return
+      clearInterval(this.state.timer)
+      this.state.timer = null
+    },
+  },
+  onWidgetCreate() {
+    this.tick()
+    this.startTimer()
+  },
+  onWidgetActivate() {
+    this.startTimer()
+  },
+  onWidgetDeactivate() {
+    this.stopTimer()
+  },
+  onWidgetUnmount() {
+    this.stopTimer()
+  },
+  onWidgetDestroy() {
+    this.stopTimer()
+  },
+}
+</script>
+
+<config>
+{
+  "compact": {
+    "type": "boolean",
+    "label": "紧凑模式",
+    "default": false
+  },
+  "showSeconds": {
+    "type": "boolean",
+    "label": "显示秒",
+    "default": true
+  },
+  "showCalendar": {
+    "type": "boolean",
+    "label": "显示日历",
+    "default": true
+  }
+}
+</config>
+
+<manifest>
+{
+  "id": "also.clock",
+  "name": "时钟日历",
+  "description": "实时时间、农历与月历",
+  "tag": "also-clock",
+  "entry": "clock.widget",
+  "version": "1.0.0",
+  "sdkVersion": "1.0.0",
+  "publisherId": "also",
+  "defaultSize": "medium",
+  "permissions": [],
+  "compatibility": {
+    "minHostVersion": "1.0.0",
+    "platforms": ["web", "electron", "tauri"]
+  }
+}
+</manifest>
+
+<style>
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--widget-fg, var(--widget-text, #1f2937));
+  font-family: var(--widget-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  container-type: size;
+}
+
+.clock {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  overflow: hidden;
+  background: var(--widget-bg, var(--widget-background, transparent));
+  border-radius: var(--widget-radius, 12px);
+}
+
+.time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: clamp(18px, 13cqw, 34px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.seconds {
+  font-size: 0.55em;
+  color: var(--widget-muted, #6b7280);
+}
+
+.date,
+.lunar {
+  color: var(--widget-muted, #6b7280);
+  font-size: clamp(10px, 3.4cqw, 13px);
+  text-align: center;
+}
+
+.calendar {
+  width: 100%;
+  max-width: 260px;
+  margin-top: 4px;
+}
+
+.calendar-head {
+  margin-bottom: 3px;
+  color: var(--widget-muted, #6b7280);
+  font-size: 10px;
+  text-align: center;
+}
+
+.weekdays,
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.weekdays {
+  margin-bottom: 2px;
+  color: var(--widget-muted, #6b7280);
+  font-size: 10px;
+  text-align: center;
+}
+
+.weekdays span {
+  min-width: 0;
+}
+
+.day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.day.muted {
+  visibility: hidden;
+}
+
+.day.today {
+  color: var(--widget-accent, #2563eb);
+  background: var(--widget-accent-soft, rgba(37, 99, 235, 0.12));
+  font-weight: 700;
+}
+
+.clock.compact {
+  gap: 3px;
+  padding: 8px;
+}
+
+.clock.compact .calendar {
+  display: none;
+}
+
+.clock.compact .time {
+  font-size: 20px;
+}
+
+@container (max-width: 220px) {
+  .calendar {
+    display: none;
+  }
+}
+</style>

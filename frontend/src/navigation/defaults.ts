@@ -9,6 +9,7 @@ import type {
 } from './types.ts'
 import { SIZE_TO_GRID } from './types.ts'
 import { DESK_GAP } from './layout.ts'
+import { officialWidgetByKey } from '../widgets/official-widgets.ts'
 
 export const STATE_VERSION = 3
 
@@ -180,11 +181,13 @@ function linkCard(
 
 function widgetCard(widget: WidgetKind, title: string, size: NavCard['size']): NavCard {
   const rect = SIZE_TO_GRID[size ?? 'medium']
+  const definition = officialWidgetByKey(widget)
   return {
     id: uid('w'),
     kind: 'widget',
     title,
     widget,
+    ...(definition ? { widgetId: definition.id, widgetVersion: definition.version } : {}),
     w: rect.w,
     h: rect.h,
     size,

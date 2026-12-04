@@ -68,6 +68,13 @@ test('无 origin 且无显式 redirectUri 时降级为未启用（Node/SSR 安�
   assert.equal(c.enabled, false) // endpoint/appId 有，但缺回调 → 不可登录
 })
 
+test('VITE_LOGTO_DISABLED=1 显式关闭 Logto（本地测试后端）', () => {
+  const c = resolveLogtoConfig({ VITE_LOGTO_DISABLED: '1' }, 'http://127.0.0.1:8003')
+  assert.equal(c.enabled, false)
+  assert.equal(c.endpoint, DEFAULT_LOGTO_ENDPOINT)
+  assert.equal(c.redirectUri, 'http://127.0.0.1:8003/')
+})
+
 // --------------------------------------------------------------------------- #
 // 云端恢复意图
 // --------------------------------------------------------------------------- #

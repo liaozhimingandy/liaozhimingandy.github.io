@@ -33,6 +33,83 @@ test('save 后 load 能完整恢复，且写入 timestamp', () => {
   assert.equal(adapter.getItem(STORAGE_KEY) !== null, true)
 })
 
+test('社区组件卡片只保留身份与配置，旧数据中的源码会被剥离', () => {
+  const state = normalizeState({
+    version: 3,
+    boards: [{
+      id: 'b1',
+      name: '首页',
+      cards: [
+        {
+          id: 'c1',
+          kind: 'widget',
+          title: '社区时钟',
+          w: 2,
+          h: 2,
+          community: {
+            packageId: 'pkg-1',
+            version: 2,
+            slug: 'community-clock',
+            name: '社区时钟',
+            tag: 'also-community-clock',
+            source: '<template><div>ok</div></template>',
+            permissions: ['storage'],
+          },
+        },
+        {
+          id: 'c2',
+          kind: 'widget',
+          title: '坏组件',
+          w: 1,
+          h: 1,
+          community: { version: 1, slug: 'bad', name: '坏组件', tag: 'also-bad' },
+        },
+      ],
+    }],
+    settings: {},
+    activeBoardId: 'b1',
+  })
+  const cards = state.boards[0].cards
+  assert.equal(cards.length, 1)
+  assert.equal(cards[0].community?.packageId, 'pkg-1')
+  assert.equal(cards[0].community?.version, 2)
+  assert.deepEqual(cards[0].community?.permissions, ['storage'])
+  assert.equal('source' in (cards[0].community ?? {}), false, '卡片 JSON 不得再保存源码')
+})
+
+test('加载旧版社区卡片时自动清理存储中的源码', () => {
+  const adapter = memory()
+  const legacy = {
+    version: 3,
+    boards: [{
+      id: 'b1',
+      name: '首页',
+      cards: [{
+        id: 'c1',
+        kind: 'widget',
+        title: '旧社区组件',
+        w: 2,
+        h: 1,
+        community: {
+          packageId: 'pkg-legacy',
+          version: 1,
+          slug: 'legacy',
+          name: '旧社区组件',
+          tag: 'also-legacy',
+          source: '<template><div>big source</div></template>',
+        },
+      }],
+    }],
+    activeBoardId: 'b1',
+    settings: {},
+  }
+  adapter.setItem(STORAGE_KEY, JSON.stringify(legacy))
+  const loaded = loadState(adapter)
+  assert.equal(loaded.boards[0].cards[0].community?.packageId, 'pkg-legacy')
+  assert.equal('source' in (loaded.boards[0].cards[0].community ?? {}), false)
+  assert.equal(adapter.getItem(STORAGE_KEY)?.includes('big source'), false, '落盘数据不应再包含源码')
+})
+
 test('同步版本号：默认从 0 开始，归一化/落盘均可保留', () => {
   assert.equal(createDefaultState().syncVersion, 0)
   const out = normalizeState({
@@ -109,6 +186,25 @@ test('normalizeState 保留空画布（用户删光卡片）', () => {
   assert.equal(out.settings.mode, 'dark')
 })
 
+test('P1 Widget 身份归一化：旧卡片补 widgetId/default 版本，新旧版本引用都保留', () => {
+  const out = normalizeState({
+    version: 3,
+    boards: [{
+      id: 'b', name: '画布', cards: [
+        { id: 'c1', kind: 'widget', widget: 'note', title: '旧备忘', w: 2, h: 1, data: { notes: [] } },
+        { id: 'c2', kind: 'widget', widget: 'note', title: '旧 v2', w: 2, h: 1, widgetVersion: 2, data: { notes: [] } },
+        { id: 'c3', kind: 'widget', widget: 'note', title: '新 SemVer', w: 2, h: 1, widgetVersion: '1.0.0', data: { notes: [] } },
+      ],
+    }],
+  })
+  const cards = out.boards[0]!.cards as Array<Record<string, unknown>>
+  assert.equal(cards[0]!.widgetId, 'also.note', '旧卡片自动补稳定 widgetId')
+  assert.equal(cards[0]!.widgetVersion, '1.0.0', '缺失版本补官方 SemVer')
+  assert.equal(cards[1]!.widgetVersion, 2, '旧数字版本继续可被 Registry 识别')
+  assert.equal(cards[2]!.widgetVersion, '1.0.0', '新 SemVer 原样保留')
+  assert.equal(cards[0]!.widget, 'note', 'legacy kind 保留，无需用户重装')
+})
+
 test('normalizeState 对完全非法输入返回默认状态', () => {
   const out = normalizeState('not an object')
   assert.equal(out.boards.length, 5)
@@ -139,4 +235,36 @@ test('千人千面：scopedKey 按用户隔离，匿名回落全局 key；同适
   saveState(mine, adapter, key)
   assert.equal(loadState(adapter, STORAGE_KEY).settings.deskColumns, 4)
   assert.equal(loadState(adapter, key).settings.deskColumns, 6)
+})
+
+test('天气卡片上一版错误迁移的 2×1 恢复为 2×2，并清除标记', () => {
+  const state = {
+    version: 3,
+    boards: [{
+      id: 'b1',
+      name: '画布',
+      cards: [{ id: 'w1', kind: 'widget', widget: 'weather', title: '天气', w: 2, h: 1, size: 'medium', data: { weatherHeightMigrated: true } }],
+    }],
+    activeBoardId: 'b1',
+  }
+  const card = normalizeState(state).boards[0]!.cards[0]!
+  assert.equal(card.w, 2)
+  assert.equal(card.h, 2)
+  assert.equal(card.size, 'large')
+  assert.equal((card.data as Record<string, unknown>).weatherHeightMigrated, undefined)
+})
+
+test('下班倒计时上一版错误迁移的 2×1 恢复为 2×2', () => {
+  const card = normalizeState({
+    version: 3,
+    boards: [{
+      id: 'b1',
+      name: '画布',
+      cards: [{ id: 'o1', kind: 'widget', widget: 'offwork', title: '下班', w: 2, h: 1, size: 'medium', data: { offworkHeightMigrated: true } }],
+    }],
+    activeBoardId: 'b1',
+  }).boards[0]!.cards[0]!
+  assert.equal(card.h, 2)
+  assert.equal(card.size, 'large')
+  assert.equal((card.data as Record<string, unknown>).offworkHeightMigrated, undefined)
 })

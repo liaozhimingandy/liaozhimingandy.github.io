@@ -15,21 +15,12 @@ import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIc
 import MacTrafficLights from './MacTrafficLights.vue'
 import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from '../linkStore.ts'
 import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'
-import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
+import { WIDGET_DESCRIPTORS, WIDGET_GROUPS, SIZE_TO_GRID, BUILTIN_WIDGET_KINDS, type CardSize, type NavCard, type WidgetKind } from '../types.ts'
 import { initialWidgetData } from '../defaults.ts'
 import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from '../layout.ts'
+import { listPublishedWidgets, listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
 // 实时预览：添加小组件直接渲染真实组件（所见即所得），不再用 emoji 占位图
 import LitWidgetCell from './LitWidgetCell.vue'
-import BigClockWidget from './widgets/BigClockWidget.vue'
-import NumCnWidget from './widgets/NumCnWidget.vue'
-import HotSearchWidget from './widgets/HotSearchWidget.vue'
-import NoteWidget from './widgets/NoteWidget.vue'
-import AnniversaryWidget from './widgets/AnniversaryWidget.vue'
-import FolderWidget from './widgets/FolderWidget.vue'
-import TodoWidget from './widgets/TodoWidget.vue'
-import AIWidget from './widgets/AIWidget.vue'
-import QuoteWidget from './widgets/QuoteWidget.vue'
-import OffworkWidget from './widgets/OffworkWidget.vue'
 
 export type MarketTab = 'online' | 'manual' | 'widgets'
 
@@ -53,6 +44,7 @@ const emit = defineEmits<{
     target?: 'canvas' | 'dock'
   }): void
   (e: 'add-widget', kind: WidgetKind): void
+  (e: 'install-widget', pkg: WidgetPackage): void
 }>()
 
 const TABS: Array<{ id: MarketTab; label: string }> = [
@@ -94,6 +86,11 @@ onMounted(async () => {
     storeError.value = e instanceof Error ? e.message : '在线标签加载失败'
   } finally {
     storeLoading.value = false
+  }
+  // 小组件 Tab 需要公开目录与系统组件；Dock 不展示小组件，不必请求。
+  if (props.target !== 'dock') {
+    void loadPublishedWidgets()
+    void loadSystemWidgets()
   }
 })
 
@@ -233,10 +230,95 @@ function saveManual(continueAdding: boolean): void {
   }
 }
 
-// ---- 添加小组件大卡：本地静态配置（组件真正渲染依赖前端代码，不做后端拉取） ----
+// ---- 添加小组件大卡：内置组件 + 社区已发布组件 ----
+const widgetKeyword = ref('')
+const publishedWidgets = ref<WidgetPackage[]>([])
+const publishedLoading = ref(false)
+const publishedError = ref('')
+const systemWidgets = ref<WidgetPackage[]>([])
+const systemLoading = ref(false)
+const systemError = ref('')
+
+async function loadPublishedWidgets(): Promise<void> {
+  if (publishedLoading.value) return
+  publishedLoading.value = true
+  publishedError.value = ''
+  try {
+    publishedWidgets.value = await listPublishedWidgets()
+  } catch (e) {
+    publishedError.value = e instanceof Error ? e.message : '已发布组件加载失败'
+  } finally {
+    publishedLoading.value = false
+  }
+}
+
+async function loadSystemWidgets(): Promise<void> {
+  if (systemLoading.value) return
+  systemLoading.value = true
+  systemError.value = ''
+  try {
+    systemWidgets.value = await listSystemWidgets()
+  } catch (e) {
+    systemError.value = e instanceof Error ? e.message : '系统组件加载失败'
+  } finally {
+    systemLoading.value = false
+  }
+}
+
+const widgetQuery = computed(() => widgetKeyword.value.trim().toLowerCase())
+
+/** 内置组件只展示时钟 / 下班倒计时 / 天气预报；其余组件由后端系统目录动态提供。 */
 const grouped = computed(() =>
-  WIDGET_GROUPS.map((g) => ({ ...g, items: WIDGET_DESCRIPTORS.filter((w) => w.group === g.id) })),
+  WIDGET_GROUPS.map((g) => ({
+    ...g,
+    items: WIDGET_DESCRIPTORS.filter((w) => {
+      if (!BUILTIN_WIDGET_KINDS.includes(w.kind)) return false
+      if (w.group !== g.id) return false
+      if (!widgetQuery.value) return true
+      return `${w.label} ${w.description}`.toLowerCase().includes(widgetQuery.value)
+    }),
+  })).filter((g) => g.items.length > 0),
 )
+
+/** 系统动态组件按名称、简介、作者、slug、tag 搜索。 */
+const filteredSystem = computed(() => {
+  if (!widgetQuery.value) return systemWidgets.value
+  return systemWidgets.value.filter((pkg) => {
+    const haystack = [
+      pkg.name, pkg.description, pkg.author_name, pkg.slug,
+      pkg.manifest?.tag,
+    ].filter(Boolean).join(' ').toLowerCase()
+    return haystack.includes(widgetQuery.value)
+  })
+})
+
+/** 已发布组件按名称、简介、作者、slug、tag 搜索。 */
+const filteredPublished = computed(() => {
+  if (!widgetQuery.value) return publishedWidgets.value
+  return publishedWidgets.value.filter((pkg) => {
+    const haystack = [
+      pkg.name, pkg.description, pkg.author_name, pkg.slug,
+      pkg.manifest?.tag,
+    ].filter(Boolean).join(' ').toLowerCase()
+    return haystack.includes(widgetQuery.value)
+  })
+})
+
+const hasWidgetResults = computed(() =>
+  grouped.value.length > 0
+  || filteredSystem.value.length > 0
+  || filteredPublished.value.length > 0,
+)
+
+function initials(name: string): string {
+  return (name.trim().slice(0, 1) || 'W').toUpperCase()
+}
+
+function publishedMeta(pkg: WidgetPackage): string {
+  const author = pkg.author_name || '匿名开发者'
+  const tag = pkg.manifest?.tag || `also-${pkg.slug}`
+  return `${author} · ${tag}`
+}
 
 /** 每个组件的预览区渐变（组件自身有底色，这里只作加载瞬间/异常时的兜底背景）。 */
 const PREVIEWS: Record<WidgetKind, { bg: string }> = {
@@ -245,29 +327,29 @@ const PREVIEWS: Record<WidgetKind, { bg: string }> = {
   numcn: { bg: 'linear-gradient(135deg, #23242a, #1b1c21)' },
   weather: { bg: 'linear-gradient(135deg, #dbeafe, #ede9fe)' },
   hotsearch: { bg: 'linear-gradient(135deg, #0f172a, #1e3a8a)' },
-  note: { bg: 'linear-gradient(135deg, #fef9c3, #fde68a)' },
-  todo: { bg: 'linear-gradient(135deg, #dcfce7, #bbf7d0)' },
-  ai: { bg: 'linear-gradient(135deg, #e0e7ff, #fce7f3)' },
-  folder: { bg: 'linear-gradient(135deg, #e2e8f0, #f1f5f9)' },
-  anniversary: { bg: 'linear-gradient(135deg, #ffe4e6, #fecdd3)' },
-  quote: { bg: 'linear-gradient(135deg, #f5f3ff, #ede9fe)' },
-  offwork: { bg: 'linear-gradient(135deg, #fffdf7, #fde68a)' },
+  note: { bg: 'linear-gradient(135deg, #3f3a25, #1f1c12)' },
+  todo: { bg: 'linear-gradient(135deg, #1d3a2a, #12231a)' },
+  ai: { bg: 'linear-gradient(135deg, #27264a, #17162f)' },
+  folder: { bg: 'linear-gradient(135deg, #273244, #18202c)' },
+  anniversary: { bg: 'linear-gradient(135deg, #3d2330, #24141c)' },
+  quote: { bg: 'linear-gradient(135deg, #302547, #1c1730)' },
+  offwork: { bg: 'linear-gradient(135deg, #40331b, #241c0f)' },
 }
 
 /** 预览用真实组件映射（与 NavCard 壳内一致）。 */
 const WIDGET_MAP: Record<WidgetKind, Component> = {
   clock: LitWidgetCell,
-  bigclock: BigClockWidget,
-  numcn: NumCnWidget,
+  bigclock: LitWidgetCell,
+  numcn: LitWidgetCell,
   weather: LitWidgetCell,
-  hotsearch: HotSearchWidget,
-  note: NoteWidget,
-  anniversary: AnniversaryWidget,
-  folder: FolderWidget,
-  todo: TodoWidget,
-  ai: AIWidget,
-  quote: QuoteWidget,
-  offwork: OffworkWidget,
+  hotsearch: LitWidgetCell,
+  note: LitWidgetCell,
+  anniversary: LitWidgetCell,
+  folder: LitWidgetCell,
+  todo: LitWidgetCell,
+  ai: LitWidgetCell,
+  quote: LitWidgetCell,
+  offwork: LitWidgetCell,
 }
 
 /** 组装预览卡片：尺寸与 data 均与「真实添加」一致 —— 尺寸走 descriptor.defaultSize →
@@ -463,25 +545,95 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
         </div>
       </template>
 
-      <!-- ============ Tab3 添加小组件（对齐截图大卡） ============ -->
+      <!-- ============ Tab3 添加小组件（内置 + 社区已发布） ============ -->
       <template v-else>
-        <div class="market-scroll">
-          <div v-for="group in grouped" :key="group.id" class="widget-section">
-            <div class="market-label">{{ group.label }}</div>
-            <div class="widget-grid">
-              <div v-for="w in group.items" :key="w.kind" class="widget-card">
-                <div class="widget-card__title">{{ w.label }}</div>
-                <div class="widget-card__desc">{{ w.description }}</div>
-                <div class="widget-card__preview" :style="{ background: PREVIEWS[w.kind].bg }">
-                  <div class="widget-live" :style="previewBoxStyle(w.kind)">
-                    <component :is="WIDGET_MAP[w.kind]" :card="previewCard(w.kind, w.label)" />
+        <div class="market-pane">
+          <div class="store-search widget-search">
+            <SearchIcon size="15px" class="store-search__icon" />
+            <input v-model="widgetKeyword" placeholder="搜索内置组件、社区组件名称 / 作者 / tag；系统组件同样支持" />
+          </div>
+          <div class="market-scroll">
+            <div v-for="group in grouped" :key="group.id" class="widget-section">
+              <div class="market-label">{{ group.label }}</div>
+              <div class="widget-grid">
+                <div v-for="w in group.items" :key="w.kind" class="widget-card">
+                  <div class="widget-card__title">{{ w.label }}</div>
+                  <div class="widget-card__desc">{{ w.description }}</div>
+                  <div class="widget-card__preview" :style="{ background: PREVIEWS[w.kind].bg }">
+                    <div class="widget-live" :style="previewBoxStyle(w.kind)">
+                      <component :is="WIDGET_MAP[w.kind]" :card="previewCard(w.kind, w.label)" />
+                    </div>
+                  </div>
+                  <div class="widget-card__foot">
+                    <span class="widget-card__heat">🔥 {{ w.heat }}</span>
+                    <button class="widget-card__add" @click="emit('add-widget', w.kind)">添加</button>
                   </div>
                 </div>
-                <div class="widget-card__foot">
-                  <span class="widget-card__heat">🔥 {{ w.heat }}</span>
-                  <button class="widget-card__add" @click="emit('add-widget', w.kind)">添加</button>
+              </div>
+            </div>
+
+            <!-- 系统动态组件：源码在后端数据库，添加后按 id + version 拉取运行 -->
+            <div v-if="systemLoading" class="store-state">
+              <LoadingIcon size="18px" /> 正在加载系统组件…
+            </div>
+            <div v-else-if="systemError" class="store-state store-state--error">
+              <ErrorIcon size="16px" /> {{ systemError }}
+              <button class="store-retry" @click="loadSystemWidgets">重试</button>
+            </div>
+            <section v-else-if="filteredSystem.length" class="widget-section">
+              <div class="market-label market-label--row">
+                <span>更多组件</span>
+                <span class="market-label__count">{{ filteredSystem.length }} 个</span>
+              </div>
+              <div class="widget-grid">
+                <div v-for="pkg in filteredSystem" :key="pkg.id" class="widget-card widget-card--published">
+                  <div class="pub-hero">
+                    <span class="pub-icon">{{ initials(pkg.name) }}</span>
+                    <span class="pub-status">系统</span>
+                  </div>
+                  <div class="widget-card__title">{{ pkg.name }}</div>
+                  <div class="widget-card__desc pub-desc">{{ pkg.description || '系统组件' }}</div>
+                  <div class="pub-meta">{{ publishedMeta(pkg) }}</div>
+                  <div class="widget-card__foot">
+                    <span class="pub-size">{{ pkg.manifest?.defaultSize || 'medium' }} · v{{ pkg.latest_version }}</span>
+                    <button class="widget-card__add" @click="emit('install-widget', pkg)">添加</button>
+                  </div>
                 </div>
               </div>
+            </section>
+
+            <!-- 社区已发布：来自 /v1/widgets/catalog/，只展示公开目录元数据 -->
+            <div v-if="publishedLoading" class="store-state">
+              <LoadingIcon size="18px" /> 正在加载已发布组件…
+            </div>
+            <div v-else-if="publishedError" class="store-state store-state--error">
+              <ErrorIcon size="16px" /> {{ publishedError }}
+              <button class="store-retry" @click="loadPublishedWidgets">重试</button>
+            </div>
+            <section v-else-if="filteredPublished.length" class="widget-section">
+              <div class="market-label market-label--row">
+                <span>社区已发布</span>
+                <span class="market-label__count">{{ filteredPublished.length }} 个</span>
+              </div>
+              <div class="widget-grid">
+                <div v-for="pkg in filteredPublished" :key="pkg.id" class="widget-card widget-card--published">
+                  <div class="pub-hero">
+                    <span class="pub-icon">{{ initials(pkg.name) }}</span>
+                    <span class="pub-status">已发布</span>
+                  </div>
+                  <div class="widget-card__title">{{ pkg.name }}</div>
+                  <div class="widget-card__desc pub-desc">{{ pkg.description || '作者暂未填写组件简介' }}</div>
+                  <div class="pub-meta">{{ publishedMeta(pkg) }}</div>
+                  <div class="widget-card__foot">
+                    <span class="pub-size">{{ pkg.manifest?.defaultSize || 'medium' }} · v{{ pkg.latest_version }}</span>
+                    <button class="widget-card__add" @click="emit('install-widget', pkg)">添加</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div v-if="!publishedLoading && !hasWidgetResults" class="store-state">
+              没有匹配的小组件，换个关键词试试
             </div>
           </div>
         </div>
@@ -671,7 +823,7 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
   flex: none;
   transform-origin: center center;
   border-radius: 12px; overflow: hidden;
-  background: #fff; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  background: transparent; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
 }
 :global(.nav-page--dark) .widget-live { background: transparent; box-shadow: none; }
 .widget-card__foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
@@ -681,6 +833,34 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
   background: #fff; color: #1f2329; font-size: 12px; font-weight: 600;
 }
 .widget-card__add:hover { border-color: #027aff; color: #027aff; }
+
+/* ---- 社区已发布组件卡片 ---- */
+.market-label--row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.market-label__count { font-size: 10.5px; font-weight: 400; color: #9099a8; }
+.widget-card--published { gap: 5px; }
+.pub-hero {
+  height: 86px; border-radius: 12px; margin-top: 4px;
+  display: flex; align-items: center; justify-content: center; position: relative;
+  background: linear-gradient(135deg, #e8f1ff, #f4f7fb);
+}
+.pub-icon {
+  width: 48px; height: 48px; border-radius: 14px;
+  display: grid; place-items: center;
+  background: #fff; color: #027aff; font-size: 22px; font-weight: 800;
+  box-shadow: 0 6px 18px rgba(2, 122, 255, 0.16);
+}
+.pub-status {
+  position: absolute; top: 9px; right: 9px;
+  font-size: 9.5px; font-weight: 600; color: #0a8756;
+  background: rgba(10, 135, 86, 0.1); border-radius: 999px; padding: 3px 7px;
+}
+.pub-desc { min-height: 30px; }
+.pub-meta {
+  font-size: 10px; color: #9099a8; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pub-size { font-size: 10.5px; color: #9099a8; }
+.pub-visibility { font-size: 10.5px; color: #0a8756; font-weight: 600; }
 
 .market-label { font-size: 12px; font-weight: 700; color: #5c6673; margin-bottom: 8px; }
 
@@ -697,6 +877,10 @@ function previewBoxStyle(kind: WidgetKind): Record<string, string> {
 :global(.nav-page--dark) .widget-card { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.14); }
 :global(.nav-page--dark) .widget-card__title { color: #e5e7eb; }
 :global(.nav-page--dark) .widget-card__add { background: rgba(255, 255, 255, 0.08); color: #e5e7eb; border-color: rgba(255, 255, 255, 0.2); }
+:global(.nav-page--dark) .pub-hero { background: linear-gradient(135deg, rgba(2,122,255,.18), rgba(255,255,255,.07)); }
+:global(.nav-page--dark) .pub-icon { background: rgba(255,255,255,.1); color: #93c5fd; box-shadow: none; }
+:global(.nav-page--dark) .pub-meta { color: #94a3b8; }
+:global(.nav-page--dark) .pub-size { color: #94a3b8; }
 :global(.nav-page--dark) .manual-field > label { color: #cbd5e1; }
 :global(.nav-page--dark) .manual-input-wrap input, :global(.nav-page--dark) .manual-input-wrap select { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); color: #e5e7eb; }
 :global(.nav-page--dark) .manual-save--ghost { background: rgba(2, 122, 255, 0.2); color: #93c5fd; }

@@ -40,6 +40,7 @@ import { buildSearchUrl } from '../search.ts'
 import { withUtmSource } from '../metadata.ts'
 import { wallpaperDataUrl } from '../defaults.ts'
 import { fetchBingWallpaper } from '../bing.ts'
+import { listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
 import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.ts'
 
 const nav = useNavigation()
@@ -98,6 +99,8 @@ onMounted(async () => {
   }
   // 云端同步：本地（当前作用域）无数据（新设备首次进入）时从 tool_configs 恢复，随后双向静默同步
   await syncOnBoot()
+  // 组件分层迁移：时钟/下班/天气保留内置，其余历史组件切换为后台系统包引用
+  void migrateLegacySystemWidgets()
   // 定时同步：每 30 秒对比 revision，云端更新就以最新版本覆盖本地（跨设备维护布局）
   syncTimer = setInterval(() => { void syncFromCloud() }, SYNC_INTERVAL_MS)
   // 首次使用引导：同步后本地仍无任何布局数据（云端也没有）→ 弹出初始模式选择
@@ -120,6 +123,17 @@ onMounted(async () => {
     }, 300)
   }
 })
+
+/** 历史内置组件迁移：从后端系统目录取 packageId/version，旧卡片不再依赖前端 Registry。 */
+async function migrateLegacySystemWidgets(): Promise<void> {
+  try {
+    const packages = await listSystemWidgets()
+    const moved = nav.migrateSystemWidgets(packages)
+    if (moved) console.info(`[widget-system] ${moved} 张历史组件卡片已切换为后台动态组件`)
+  } catch (error) {
+    console.warn('[widget-system] 系统组件目录加载失败，历史卡片暂按内置实现渲染', error)
+  }
+}
 
 /**
  * 侧栏账号按钮：未登录 → 走登录入口（静默探测账户中心会话，无会话回退交互登录页）；
@@ -704,6 +718,31 @@ function onAddWidget(kind: import('../types.ts').WidgetKind): void {
   MessagePlugin.success('组件已添加')
 }
 
+/** 添加社区组件：卡片只登记 packageId/version/配置，源码在画布渲染时从后端加载。 */
+async function onInstallWidget(pkg: WidgetPackage): Promise<void> {
+  if (pkg.latest_version <= 0) {
+    MessagePlugin.error('该组件还没有已发布版本')
+    return
+  }
+  try {
+    const size = pkg.manifest?.defaultSize ?? 'medium'
+    nav.addCommunityWidget({
+      packageId: pkg.id,
+      version: pkg.latest_version,
+      slug: pkg.slug,
+      name: pkg.name,
+      tag: pkg.manifest?.tag || `also-${pkg.slug}`,
+      description: pkg.description,
+      author: pkg.author_name,
+      permissions: pkg.manifest?.permissions ?? [],
+    }, size)
+    marketOpen.value = false
+    MessagePlugin.success(`已添加「${pkg.name}」，正在从后台加载组件源码`)
+  } catch (err) {
+    MessagePlugin.error(err instanceof Error ? err.message : '组件添加失败')
+  }
+}
+
 function onAddBoard(name: string, icon?: string): void {
   const id = nav.addBoard(name, icon)
   const created = nav.state.value.boards.find((b) => b.id === id)
@@ -750,6 +789,8 @@ function onPageOverflow(dir: 1 | -1): void {
     }"
     :style="{
       '--app-icon-size': `${nav.settings.value.iconSize}px`,
+      '--nav-row-height': isMobile ? '64px' : '80px',
+      '--widget-label-band': `max(0px, calc(${isMobile ? '64px' : '80px'} - ${nav.settings.value.iconSize}px))`,
       '--desk-gap': `${nav.settings.value.deskGap}px`,
       '--desk-margin': `${nav.settings.value.deskMargin}px`,
       '--icon-font-color': nav.settings.value.iconFontColor || undefined,
@@ -900,6 +941,7 @@ function onPageOverflow(dir: 1 | -1): void {
         @minimize="minimizeDialog('market')"
         @add-link="onAddLink"
         @add-widget="onAddWidget"
+        @install-widget="onInstallWidget"
       />
 
       <!-- 底部居中备案（公安备案 + ICP 备案齐全，复用 site 页脚 BeianInfo；窄条不遮挡 Dock） -->
@@ -984,7 +1026,7 @@ function onPageOverflow(dir: 1 | -1): void {
   position: relative; z-index: 2;
   margin: 0 auto; box-sizing: border-box;
   /* 画布外层容器：两侧留白走设置项 --desk-margin（默认 72px）；左侧额外避开 72px 贴边栏 */
-  padding: 12px var(--desk-margin, 72px) 12px calc(80px + var(--desk-margin, 72px));
+  padding: 0 var(--desk-margin, 72px) 12px calc(80px + var(--desk-margin, 72px));
   transition: padding 0.2s ease;
   height: 100vh; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; gap: 14px;
@@ -1076,7 +1118,7 @@ function onPageOverflow(dir: 1 | -1): void {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    padding: 10px 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 底部给 Dock + 备案留位 */
+    padding: 0 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 底部给 Dock + 备案留位 */
     gap: 10px;
   }
   .nav-canvas-area--no-rail { padding-left: 12px; }

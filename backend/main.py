@@ -37,6 +37,7 @@ from app.bing import router as bing_router
 from app.core.logger import logger
 from app.favicon import router as favicon_router
 from app.portal import router as portal_router
+from app.widgets import router as widgets_router
 from app.portal import admin_router as portal_admin_router
 from app.portal import configs_router as configs_router
 from app.portal.models import PortalError
@@ -69,6 +70,10 @@ async def lifespan(app: FastAPI):
         # 门户种子：幂等（按 code 缺席才插入），空库/内存库生效，已迁移的 PG 表自动跳过
         async with session_factory()() as session:
             await PortalService(session).seed_if_empty()
+            from app.widgets.seed import seed_system_widgets
+            seeded = await seed_system_widgets(session)
+            if seeded:
+                logger.info(f"[widgets] 系统组件已同步 {seeded} 个版本")
         store_label = config.store_backend()
         logger.info(
             f"[tools] frontend_ready={ready} dist={config.DIST_DIR} "
@@ -195,6 +200,9 @@ app.include_router(article_router)
 
 # 工作流调试/编排接口（SSE 流式执行、状态/快照、DAG 图结构，供前端画布）
 app.include_router(article_graph_router)
+
+# 小组件发布（Widget Studio）：组件包 / 版本 / 公开目录 / 脚本下载
+app.include_router(widgets_router)
 
 
 # --------------------------------------------------------------------------- #

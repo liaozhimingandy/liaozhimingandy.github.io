@@ -181,6 +181,7 @@ def _import_all_models() -> None:
     """
     from ..article import models  # noqa: F401
     from ..portal import models as _portal_models  # noqa: F401
+    from ..widgets import models as _widget_models  # noqa: F401
 
 
 async def init_tables(engine: AsyncEngine | None = None) -> None:

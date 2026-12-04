@@ -1,0 +1,290 @@
+<template>
+  <div class="todo">
+    <div class="head">
+      <span class="summary">{{ remaining }} 项待办</span>
+      <button class="clear" v-if="doneCount > 0" @click="clearDone">清除完成</button>
+    </div>
+    <div class="add">
+      <input
+        class="input"
+        type="text"
+        placeholder="添加待办事项"
+        :value.prop="draft"
+        @input="draft = $event.target.value"
+        @keydown="onInputKeydown($event)"
+        @pointerdown="stopPointer($event)"
+      />
+      <button class="add-button" @click="add">添加</button>
+    </div>
+    <ul class="list" v-if="visibleItems.length > 0">
+      <li class="item" v-for="item in visibleItems" :key="item.id" :class="{ done: item.done }">
+        <input
+          class="check"
+          type="checkbox"
+          :checked.prop="item.done"
+          @change="toggle(item.id)"
+          @pointerdown="stopPointer($event)"
+        />
+        <span class="text">{{ item.text }}</span>
+        <button class="remove" @click="remove(item.id)" title="删除">×</button>
+      </li>
+    </ul>
+    <p class="empty" v-else>暂无待办，先添加一条吧</p>
+  </div>
+</template>
+
+<script>
+export default {
+  name: 'todo-sfc',
+  state() {
+    return {
+      items: [],
+      draft: '',
+      nextId: 1,
+    }
+  },
+  computed: {
+    remaining() {
+      return this.state.items.filter((item) => !item.done).length
+    },
+    doneCount() {
+      return this.state.items.filter((item) => item.done).length
+    },
+    visibleItems() {
+      return this.state.items.filter((item) => !(this.props.hideCompleted && item.done))
+    },
+  },
+  methods: {
+    normalizeItems(items) {
+      const source = Array.isArray(items) ? items : []
+      return source
+        .filter((item) => item && typeof item.text === 'string')
+        .map((item, index) => ({
+          id: typeof item.id === 'string' && item.id ? item.id : `todo-${index + 1}`,
+          text: item.text,
+          done: Boolean(item.done),
+        }))
+    },
+    syncFromData() {
+      this.state.items = this.normalizeItems(this.data.items)
+      const maxId = this.state.items.reduce((max, item) => {
+        const numeric = Number(String(item.id).replace(/^todo-/, ''))
+        return Number.isFinite(numeric) ? Math.max(max, numeric) : max
+      }, 0)
+      this.state.nextId = maxId + 1
+    },
+    commit() {
+      this.emitUpdate({ items: this.state.items.map((item) => ({ ...item })) })
+    },
+    add() {
+      const text = String(this.state.draft || '').trim()
+      if (!text) return
+      this.state.items.push({
+        id: `todo-${this.state.nextId}`,
+        text,
+        done: false,
+      })
+      this.state.nextId += 1
+      this.state.draft = ''
+      this.commit()
+    },
+    onInputKeydown(event) {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      this.add()
+    },
+    stopPointer(event) {
+      event.stopPropagation()
+    },
+    toggle(id) {
+      const target = this.state.items.find((item) => item.id === id)
+      if (!target) return
+      target.done = !target.done
+      this.commit()
+    },
+    remove(id) {
+      this.state.items = this.state.items.filter((item) => item.id !== id)
+      this.commit()
+    },
+    clearDone() {
+      this.state.items = this.state.items.filter((item) => !item.done)
+      this.commit()
+    },
+  },
+  onWidgetCreate() {
+    this.syncFromData()
+  },
+  onWidgetUpdate(changes) {
+    if (changes && changes.reason === 'data') this.syncFromData()
+  },
+}
+</script>
+
+<config>
+{
+  "hideCompleted": {
+    "type": "boolean",
+    "label": "隐藏已完成",
+    "default": false
+  }
+}
+</config>
+
+<manifest>
+{
+  "id": "also.todo-sfc",
+  "name": "SFC 待办",
+  "description": "由 todo.widget 编译的交互式待办示例组件",
+  "tag": "also-todo-sfc",
+  "version": "1.0.0",
+  "defaultSize": "medium",
+  "permissions": []
+}
+</manifest>
+
+<style>
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--widget-fg, var(--widget-text, #1f2937));
+  font-family: var(--widget-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  container-type: size;
+}
+
+.todo {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  overflow: hidden;
+  background: var(--widget-bg, var(--widget-background, transparent));
+  border-radius: var(--widget-radius, 12px);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--widget-muted, #6b7280);
+  font-size: 12px;
+}
+
+.clear {
+  padding: 3px 7px;
+  color: var(--widget-muted, #6b7280);
+  font: inherit;
+  background: transparent;
+  border: 1px solid var(--widget-border, #e5e7eb);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.add {
+  display: flex;
+  gap: 6px;
+}
+
+.input {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  background: var(--widget-input-bg, var(--widget-surface, #fff));
+  border: 1px solid var(--widget-input-border, var(--widget-border, #e5e7eb));
+  border-radius: 7px;
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--widget-accent, #2563eb);
+}
+
+.add-button {
+  padding: 6px 10px;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  background: var(--widget-accent, #2563eb);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: 6px;
+}
+
+.item:hover {
+  background: var(--widget-surface, rgba(0, 0, 0, 0.04));
+}
+
+.check {
+  flex: none;
+  accent-color: var(--widget-accent, #2563eb);
+}
+
+.text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item.done .text {
+  color: var(--widget-muted, #9ca3af);
+  text-decoration: line-through;
+}
+
+.remove {
+  flex: none;
+  padding: 0 4px;
+  color: var(--widget-muted, #9ca3af);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.empty {
+  margin: 0;
+  color: var(--widget-muted, #9ca3af);
+  font-size: 12px;
+  text-align: center;
+}
+
+@container (max-width: 220px) {
+  .head,
+  .add-button {
+    display: none;
+  }
+}
+</style>

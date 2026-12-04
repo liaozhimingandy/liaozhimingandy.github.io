@@ -116,8 +116,9 @@ function measureAvailRows(): void {
   if (!el || isMobile.value) return
   const rect = el.getBoundingClientRect()
   const gap = Math.max(DESK_GAP_MIN, props.gap)
+  const rowGap = Math.max(DESK_GAP_MIN, gap - 12)
   const avail = window.innerHeight - rect.top - DESK_DOCK_RESERVE
-  availRows.value = Math.max(3, Math.floor((avail + gap) / (DESK_ROW_HEIGHT + gap)))
+  availRows.value = Math.max(3, Math.floor((avail + rowGap) / (DESK_ROW_HEIGHT + rowGap)))
 }
 
 /**
@@ -230,11 +231,14 @@ function onCanvasWheel(e: WheelEvent): void {
 const gridStyle = computed(() => {
   const gap = isMobile.value ? DESK_GAP_MOBILE : Math.max(DESK_GAP_MIN, props.gap)
   const rowHeight = isMobile.value ? DESK_ROW_HEIGHT_MOBILE : DESK_ROW_HEIGHT
+  // 桌面端行与行之间比列间距收紧 12px：图标格上下留白叠加后会让两行显得过远
+  const rowGap = isMobile.value ? gap : Math.max(DESK_GAP_MIN, gap - 12)
   const style: Record<string, string> = {
     display: 'grid',
     gridTemplateColumns: `repeat(${cols.value}, minmax(0, 1fr))`,
     gridAutoRows: `${rowHeight}px`,
-    gap: `${gap}px`,
+    columnGap: `${gap}px`,
+    rowGap: `${rowGap}px`,
     gridAutoFlow: 'row dense',
   }
   if (!isMobile.value) {
@@ -466,7 +470,8 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   const width = containerRef.value.clientWidth
   const gap = Math.max(DESK_GAP_MIN, props.gap)
   const cellW = (width - gap * (cols.value - 1)) / cols.value + gap
-  const cellH = DESK_ROW_HEIGHT + Math.max(DESK_GAP_MIN, props.gap)
+  const rowGap = Math.max(DESK_GAP_MIN, gap - 12)
+  const cellH = DESK_ROW_HEIGHT + rowGap
   const startX = e.clientX
   const startY = e.clientY
   const startW = card.w
@@ -697,14 +702,13 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   from { opacity: 0; transform: translate(-50%, -4px); }
 }
 
-/* 「添加标签」格子：图标块与前面 1x1 卡片图标完全同尺寸/同圆角/同底部对齐方式，
-   文字也像 NavCard 一样绝对定位到格子外、紧贴图标（2px），
-   避免加号被文字挤得偏上、图标与文字间距随格子变大。 */
+/* 「添加标签」格子：图标块与前面 1x1 卡片图标完全同尺寸/同圆角/顶部对齐，
+   文字也像 NavCard 一样紧贴图标底边（2px），不占格子高度。 */
 .desk-add {
   cursor: pointer;
   position: relative;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
   user-select: none;
 }
@@ -726,8 +730,9 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 .desk-add__icon :deep(svg) { display: block; }
 .desk-add:hover .desk-add__icon { transform: scale(1.06); }
 .desk-add__text {
-  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
-  width: calc(100% + var(--desk-gap, 30px)); padding-top: 2px;
+  position: absolute;
+  top: calc(var(--app-icon-size, 60px) + 2px); left: 50%; transform: translateX(-50%);
+  width: calc(100% + var(--desk-gap, 30px)); padding-top: 0;
   text-align: center; white-space: nowrap;
   font-size: 12px; line-height: 1.25; color: #fff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);

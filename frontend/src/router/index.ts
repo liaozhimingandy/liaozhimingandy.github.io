@@ -152,6 +152,12 @@ const routes: RouteRecordRaw[] = [
   },
 
   {
+    path: '/widget-studio/',
+    name: 'widget-studio',
+    component: () => import('@/views/WidgetStudioView.vue'),
+    meta: { title: 'Widget Studio' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),

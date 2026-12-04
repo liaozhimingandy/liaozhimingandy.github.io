@@ -640,6 +640,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <span>前端版本 v0.1.0</span>
                       <span>粤ICP备2026175415号-1</span>
                       <span>联系邮箱：support@alsoapp.com</span>
+                      <a href="/widget-studio/" target="_blank" rel="noopener noreferrer">开发小组件</a>
                     </div>
                   </div>
                 </section>

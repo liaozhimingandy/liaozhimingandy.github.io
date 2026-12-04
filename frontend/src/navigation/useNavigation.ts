@@ -10,11 +10,14 @@ import {
   browserStorage, exportJson, importJson, loadState, normalizeState, saveState, scopedKey, STORAGE_KEY,
 } from './storage.ts'
 import type {
-  CardData, DockLink, FolderCardData, LinkCardData, NavBoard, NavCard, NavSettings, NavState, WidgetKind,
+  CardData, CommunityWidgetRef, DockLink, FolderCardData, LinkCardData, NavBoard, NavCard, NavSettings, NavState, WidgetKind,
 } from './types.ts'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, type CardSize } from './types.ts'
+import { migrateSystemWidgetCards } from './system-widgets.ts'
 import { resolveFavicon } from './metadata.ts'
 import { stateFingerprint } from './syncFingerprint.ts'
+import { officialWidgetByKey } from '../widgets/official-widgets.ts'
+import type { WidgetPackage } from '../services/widgets.ts'
 
 /** 数据变动记录的一条快照（最多保留 20 个时间节点）。 */
 export interface HistoryEntry {
@@ -246,13 +249,15 @@ export function useNavigation() {
 
   function addWidgetCard(kind: WidgetKind): string {
     const descriptor = WIDGET_DESCRIPTORS.find((w) => w.kind === kind)
-    const size: CardSize = descriptor?.defaultSize ?? 'medium'
+    const definition = officialWidgetByKey(kind)
+    const size: CardSize = descriptor?.defaultSize ?? (definition?.defaultSize as CardSize | undefined) ?? 'medium'
     const grid = SIZE_TO_GRID[size]
     const card: NavCard = {
       id: uid('w'),
       kind: 'widget',
       widget: kind,
-      title: descriptor?.label ?? kind,
+      ...(definition ? { widgetId: definition.id, widgetVersion: definition.version } : {}),
+      title: descriptor?.label ?? definition?.name ?? kind,
       w: grid.w,
       h: grid.h,
       size,
@@ -262,8 +267,37 @@ export function useNavigation() {
     return card.id
   }
 
-  function updateCard(id: string, patch: Partial<NavCard>): void {
-    mutateBoard(activeBoard.value.id, (b) => {
+  /**
+   * 添加社区已发布组件：卡片只保存组件包 id、版本和 Manifest 配置；
+   * `.widget` 源码由 LitWidgetCell 在渲染时从后端脚本接口加载。
+   */
+  function addCommunityWidget(widget: CommunityWidgetRef, size: CardSize = 'medium'): string {
+    const grid = SIZE_TO_GRID[size]
+    const card: NavCard = {
+      id: uid('w'),
+      kind: 'widget',
+      title: widget.name,
+      community: { ...widget },
+      w: grid.w,
+      h: grid.h,
+      size,
+      data: {},
+    }
+    mutateBoard(activeBoard.value.id, (b) => { b.cards.push(card) })
+    return card.id
+  }
+
+  /**
+   * 启动迁移：除时钟 / 下班倒计时 / 天气预报外，历史 `widget` 卡片改为
+   * 后台系统组件引用。源码不写入卡片，运行时按 packageId + version 拉取。
+   */
+  function migrateSystemWidgets(packages: WidgetPackage[]): number {
+    const changed = migrateSystemWidgetCards(state.value.boards, packages)
+    if (changed) persist()
+    return changed
+  }
+
+  function updateCard(id: string, patch: Partial<NavCard>): void {    mutateBoard(activeBoard.value.id, (b) => {
       const idx = b.cards.findIndex((c) => c.id === id)
       if (idx >= 0) b.cards[idx] = { ...b.cards[idx], ...patch, id }
     })
@@ -551,7 +585,7 @@ export function useNavigation() {
     activeBoard, cards, settings, backgroundStyle, effectiveMode,
     enterEdit, exitEdit, toggleEdit,
     setActiveBoard, addBoard, renameBoard, removeBoard,
-    addLinkCard, addWidgetCard, updateCard, updateCardData, removeCard, duplicateCard,
+    addLinkCard, addWidgetCard, addCommunityWidget, migrateSystemWidgets, updateCard, updateCardData, removeCard, duplicateCard,
     repairMissingFavicons,
     reorderCards, resizeCardSpan, arrangeAppleStyle, moveCardIntoFolder, moveLinkOutOfFolder,
     changeHistory, restoreHistory,

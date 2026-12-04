@@ -11,62 +11,30 @@
  *    无法传函数、DOM、Response 等对象；这样同一份 Context 可以原样走原生桥。
  */
 
-/** 宿主运行环境。组件可以据此做渐进增强，但不应依赖它判断能力是否存在。 */
-export type WidgetPlatform = 'web' | 'electron' | 'tauri' | 'harmony' | 'ios' | 'android'
+import type {
+  WidgetContext,
+  WidgetDevice,
+  WidgetGeoPoint,
+  WidgetHttp,
+  WidgetHttpOptions,
+  WidgetPermission,
+  WidgetPlatform,
+  WidgetRouter,
+  WidgetStorage,
+} from './widget-contract.ts'
 
-/** 统一的地理坐标；city 是宿主已经解析好的可读地名，组件不必自己逆地理。 */
-export interface WidgetGeoPoint {
-  latitude: number
-  longitude: number
-  /** 例如「深圳」「北京」；原生宿主可直接返回，Web 适配器会做逆地理。 */
-  city?: string
-  /** 定位来源，仅用于展示/诊断，不参与业务判断。 */
-  source?: 'gps' | 'ip' | 'fallback' | 'native'
-}
-
-/**
- * 存储能力：按 widgetId 自动命名空间隔离。
- * 组件只传业务 key（如 `cache`），不同小组件不会互相覆盖。
- */
-export interface WidgetStorage {
-  get<T>(key: string): Promise<T | null>
-  set<T>(key: string, value: T): Promise<void>
-  remove(key: string): Promise<void>
-}
-
-export interface WidgetHttpOptions {
-  /** 超时毫秒数；适配器内部用 AbortController 实现。 */
-  timeoutMs?: number
-  headers?: Record<string, string>
-}
-
-/**
- * 网络能力：只暴露 GET + JSON。
- * 不直接暴露 fetch/Response，是为了让原生桥可以统一做代理、鉴权、证书与超时。
- */
-export interface WidgetHttp {
-  get<T>(url: string, options?: WidgetHttpOptions): Promise<T>
-}
-
-/** 设备能力：目前只需要定位；后续可扩展震动、网络状态、屏幕信息等。 */
-export interface WidgetDevice {
-  getLocation(): Promise<WidgetGeoPoint>
-}
-
-/** 路由能力：组件不碰 window.open / location.href，交给宿主决定新窗口还是 App 内跳转。 */
-export interface WidgetRouter {
-  open(url: string, options?: { newTab?: boolean }): Promise<void> | void
-}
-
-/** 注入给每个 Lit 小组件的完整上下文。 */
-export interface WidgetContext {
-  readonly widgetId: string
-  readonly platform: WidgetPlatform
-  readonly storage: WidgetStorage
-  readonly http: WidgetHttp
-  readonly device: WidgetDevice
-  readonly router: WidgetRouter
-}
+// 兼容旧导入：Context 类型现在由 widget-contract 统一拥有，运行时实现留在本文件。
+export type {
+  WidgetContext,
+  WidgetDevice,
+  WidgetGeoPoint,
+  WidgetHttp,
+  WidgetHttpOptions,
+  WidgetPermission,
+  WidgetPlatform,
+  WidgetRouter,
+  WidgetStorage,
+} from './widget-contract.ts'
 
 /* ------------------------------------------------------------------ */
 /* 自定义 JSBridge 协议（不是系统标准，必须由本应用的原生壳实现）        */
@@ -261,12 +229,20 @@ function webGet<T>(url: string, options: WidgetHttpOptions = {}): Promise<T> {
   const timeoutMs = options.timeoutMs ?? 6000
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const forwardAbort = () => controller.abort()
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort()
+    else options.signal.addEventListener('abort', forwardAbort, { once: true })
+  }
   return fetch(url, { signal: controller.signal, headers: options.headers })
     .then(async (response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return await response.json() as T
     })
-    .finally(() => clearTimeout(timer))
+    .finally(() => {
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort', forwardAbort)
+    })
 }
 
 function toGeoPoint(value: unknown, fallbackSource: WidgetGeoPoint['source']): WidgetGeoPoint | null {
@@ -447,6 +423,65 @@ function nativeDevice(widgetId: string): WidgetDevice {
       if (!point) throw new Error('原生定位未返回合法经纬度')
       return point
     },
+    clipboard: {
+      async writeText(text: string): Promise<void> {
+        await callNative('device.clipboard.writeText', { text })
+      },
+    },
+    fullscreen: {
+      async enter(): Promise<void> {
+        await callNative('device.fullscreen.enter', {})
+      },
+      async exit(): Promise<void> {
+        await callNative('device.fullscreen.exit', {})
+      },
+      isActive(): boolean {
+        // 原生窗口全屏状态由宿主维护；组件只需要触发动作，不依赖同步回读
+        return false
+      },
+    },
+  }
+}
+
+/** Web 剪贴板：优先 Clipboard API，非安全上下文降级为隐藏 textarea + execCommand。 */
+async function webWriteClipboard(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+  } catch {
+    // Safari/非 HTTPS 可能拒绝，继续走降级
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  try {
+    document.execCommand('copy')
+  } finally {
+    area.remove()
+  }
+}
+
+function webDevice(storage: WidgetStorage, http: WidgetHttp): WidgetDevice {
+  return {
+    getLocation: () => webLocation(storage, http),
+    clipboard: { writeText: webWriteClipboard },
+    fullscreen: {
+      async enter(): Promise<void> {
+        if (document.fullscreenElement) return
+        await document.documentElement.requestFullscreen()
+      },
+      async exit(): Promise<void> {
+        if (document.fullscreenElement) await document.exitFullscreen()
+      },
+      isActive(): boolean {
+        return Boolean(document.fullscreenElement)
+      },
+    },
   }
 }
 
@@ -465,22 +500,43 @@ function nativeRouter(): WidgetRouter {
 /**
  * 主应用侧唯一出口：为某个小组件实例创建上下文。
  *
- * widgetId 建议使用「组件类型 + 卡片实例 id」（如 `weather:card-123`），
- * 这样同一页面放两个天气卡片时，各自的定位/天气缓存互不干扰。
+ * 推荐传身份对象；字符串形式保留给旧调用/测试，会按 `widgetId=instanceId=cardId`
+ * 处理。Storage 命名空间使用 `widgetId:cardId`，重挂载后仍能读到同一卡片缓存，
+ * 但 Context 的 instanceId 每次运行都会变化，用于更新事件来源校验。
  */
-export function createContext(widgetId: string, options: { platform?: WidgetPlatform } = {}): WidgetContext {
+export interface WidgetContextIdentity {
+  widgetId: string
+  instanceId: string
+  cardId: string
+  permissions?: readonly WidgetPermission[]
+}
+
+export function createWidgetInstanceId(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return `wi-${c.randomUUID()}`
+  return `wi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function createContext(
+  identity: string | WidgetContextIdentity,
+  options: { platform?: WidgetPlatform } = {},
+): WidgetContext {
+  const ids: WidgetContextIdentity = typeof identity === 'string'
+    ? { widgetId: identity, instanceId: identity, cardId: identity, permissions: [] }
+    : identity
+  const storageNamespace = `${ids.widgetId}:${ids.cardId}`
   const win = bridgeWindow()
   const platform = options.platform ?? detectPlatform(win)
   const useNative = platform !== 'web' && hasNativeHost(win)
 
-  const storage = useNative ? nativeStorage(widgetId) : webStorage(widgetId)
+  const storage = useNative ? nativeStorage(storageNamespace) : webStorage(storageNamespace)
   const http: WidgetHttp = useNative
     ? nativeHttp()
     : { get: <T>(url: string, opts?: WidgetHttpOptions) => webGet<T>(url, opts) }
 
   const device: WidgetDevice = useNative
-    ? nativeDevice(widgetId)
-    : { getLocation: () => webLocation(storage, http) }
+    ? nativeDevice(ids.widgetId)
+    : webDevice(storage, http)
 
   const router: WidgetRouter = useNative
     ? nativeRouter()
@@ -491,5 +547,15 @@ export function createContext(widgetId: string, options: { platform?: WidgetPlat
         },
       }
 
-  return { widgetId, platform, storage, http, device, router }
+  return {
+    widgetId: ids.widgetId,
+    instanceId: ids.instanceId,
+    cardId: ids.cardId,
+    platform,
+    permissions: ids.permissions ?? [],
+    storage,
+    http,
+    device,
+    router,
+  }
 }

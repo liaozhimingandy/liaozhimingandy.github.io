@@ -3,6 +3,7 @@ import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
+import { widgetSfcPlugin } from './src/widget-sfc/vite-plugin.ts'
 
 // 构建版本信息（官网页脚展示）：git 不可用时降级，不阻塞构建
 let commitHash = 'unknown'
@@ -30,6 +31,7 @@ export default defineConfig({
       },
     }),
     tailwindcss(),
+    widgetSfcPlugin(),
   ],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),

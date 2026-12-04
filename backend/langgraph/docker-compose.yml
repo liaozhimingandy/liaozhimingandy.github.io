@@ -14,7 +14,7 @@ services:
   aegra-api:
     image: ${AEGRA_IMAGE:-aegra-article:latest}
     restart: unless-stopped
-    container_name: prod-oa-langgraph-article-01
+    container_name: prod-oa-agent-api-01
     ports:
       - "${AEGRA_PORT:-8000}:80"
     environment:

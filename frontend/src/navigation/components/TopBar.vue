@@ -4,7 +4,8 @@
  *  右上角悬浮图标组：布局切换（简洁/完整）、编辑/完成、壁纸、设置。
  * 品牌 Logo 移至左侧贴边栏顶部。
  */
-import { CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon } from 'tdesign-icons-vue-next'
+import { useRouter } from 'vue-router'
+import { AppIcon, CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon } from 'tdesign-icons-vue-next'
 
 defineProps<{
   editing: boolean
@@ -12,6 +13,8 @@ defineProps<{
   /** 当前布局模式：full=完整 simple=简洁（按钮切到另一种） */
   layout: 'full' | 'simple'
 }>()
+
+const router = useRouter()
 
 const emit = defineEmits<{
   (e: 'toggle-edit'): void
@@ -48,6 +51,9 @@ const emit = defineEmits<{
       >
         <CheckIcon v-if="editing" size="15px" />
         <EditIcon v-else size="15px" />
+      </button>
+      <button class="wt-topbar__btn" title="Widget Studio（开发自己的小组件）" @click="router.push('/widget-studio/')">
+        <AppIcon size="16px" />
       </button>
       <button class="wt-topbar__btn" title="壁纸" @click="emit('open-settings', 'wallpaper')">
         <ImageIcon size="16px" />

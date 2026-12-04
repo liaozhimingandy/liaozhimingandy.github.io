@@ -12,7 +12,7 @@ import { inferSize } from '../types.ts'
 import { DESK_MAX_COLS, clampSpan } from '../layout.ts'
 import { resolveFavicon } from '../metadata.ts'
 import { DEFAULT_WORK_DAYS, normalizeWorkDays, parseClock } from '../offwork.ts'
-import OffworkWidget from './widgets/OffworkWidget.vue'
+import LitWidgetCell from './LitWidgetCell.vue'
 
 const props = defineProps<{ visible: boolean; card: NavCard | null }>()
 const emit = defineEmits<{
@@ -330,7 +330,7 @@ function removeFolderLink(i: number): void {
       <aside v-if="isOffwork" class="offwork-preview-pane">
         <div class="preview-label">实时预览</div>
         <div class="preview-frame">
-          <OffworkWidget :card="previewCard" />
+          <LitWidgetCell :card="previewCard" editing />
         </div>
         <div class="preview-hint">预览随下方配置实时更新；实际卡片尺寸会按占格自动铺满。</div>
       </aside>

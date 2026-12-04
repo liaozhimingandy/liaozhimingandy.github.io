@@ -108,7 +108,8 @@ test('图标体验：1x1 图标大小可设置；NavCard/NavDock 接入 favicon 
   assert.match(card, /var\(--app-icon-size, 60px\)/, '1x1 应用图标上限走设置变量（默认 60px = itab 同款大小）')
   // 第四十轮：对齐 itab —— 格子即图标、文字悬浮到格距里
   assert.match(card, /aspect-ratio: 1/, '图标填满格子的正方形（格子内间距 0）')
-  assert.match(card, /link-inner--app \.link-text \{[\s\S]*?position: absolute; top: 100%/, '文字悬浮在格子底部之外')
+  assert.match(card, /link-inner--app \{[\s\S]*?justify-content: flex-start/, '图标顶部对齐格子顶边，与同排小组件齐平')
+  assert.match(card, /link-inner--app \.link-text \{[\s\S]*?position: absolute; top: calc\(var\(--app-icon-size, 60px\) \+ 2px\)/, '文字紧贴图标底边悬浮')
   assert.match(card, /pointer-events: none/, '悬浮文字不拦截指针事件')
   assert.match(card, /nav-card--app \{[\s\S]*?overflow: visible/, '悬浮文字不被卡片裁剪')
   assert.match(card, /var\(--desk-gap, 30px\)/, '悬浮文字宽度延伸进左右格距')
@@ -191,6 +192,8 @@ test('画布实现：CSS Grid 密集自动流 + TransitionGroup FLIP，禁绝对
   // WeTab 同款核心机制
   assert.match(canvas, /gridAutoFlow: 'row dense'/, '密集自动流装箱（苹果桌面观感的本质）')
   assert.match(canvas, /gridAutoRows:/, '固定行高节奏')
+  assert.match(canvas, /const rowGap = isMobile\.value \? gap : Math\.max\(DESK_GAP_MIN, gap - 12\)/, '桌面端行间距在列间距基础上收紧 12px')
+  assert.match(canvas, /rowGap: `\$\{rowGap\}px`/, '网格使用独立行间距')
   assert.match(canvas, /gridTemplateColumns: `repeat\(\$\{cols\.value\}, minmax\(0, 1fr\)\)`/, '响应式列数')
   assert.match(canvas, /style\.maxWidth = `calc\(\$\{cols\.value\} \* \$\{DESK_CELL_MAX\}px/, '桌面内容宽度按列数锁定（移动端栅格不锁宽铺满屏）')
   assert.match(canvas, /margin: 0 auto/, '网格水平居中')
@@ -392,7 +395,7 @@ test('拖拽收纳进文件夹：图标拖到文件夹卡片松手即收入', ()
 })
 
 test('文件夹卡片 iOS 风格：迷你图标方阵 + 底部文件夹名（对齐截图）', () => {
-  const w = read('navigation/components/widgets/FolderWidget.vue')
+  const w = read('widgets/also-folder.ts')
   assert.match(w, /folder-grid/, '迷你图标方阵容器')
   assert.match(w, /folder-cell/, '迷你图标格')
   assert.match(w, /folder-name/, '底部文件夹名')
@@ -443,13 +446,12 @@ test('画布「添加标签」加号格子：常驻末尾、点击打开组件�
 })
 
 test('文件夹图标可拖出：迷你图标任意模式 draggable，画布放回新建链接卡片', () => {
-  const w = read('navigation/components/widgets/FolderWidget.vue')
-  assert.match(w, /:draggable="true"/, '迷你图标任意模式可拖拽（浏览态也要能拖出）')
-  assert.doesNotMatch(w, /!props\.editing \|\| !link/, '拖出不因浏览态被禁')
+  const w = read('widgets/also-folder.ts')
+  assert.match(w, /draggable="true"/, '迷你图标任意模式可拖拽（浏览态也要能拖出）')
   assert.match(w, /application\/x-nav-folder-item/, '拖拽数据标记')
-  assert.match(w, /folderId: props\.card\.id/, '携带来源文件夹')
+  assert.match(w, /folderId: this\.config\?\.cardId/, '携带来源文件夹')
   assert.match(w, /e\.stopPropagation\(\)/, '阻止整卡拖拽误触发')
-  assert.match(w, /folder-cell--dragging/, '拖出中视觉反馈')
+  assert.match(w, /dragging/, '拖出中视觉反馈')
   const c = read('navigation/components/NavCanvas.vue')
   assert.match(c, /readFolderItem/, '画布读取拖出负载')
   assert.match(c, /folder-item-out/, '画布转发拖出事件')
@@ -760,7 +762,7 @@ test('下班倒计时组件：类型注册 + 组件映射 + 市场入口 + 编�
   assert.match(types, /'offwork'/, 'WidgetKind 新增 offwork')
   assert.match(types, /OffworkCardData/, 'OffworkCardData 数据接口')
   assert.match(types, /kind: 'offwork'.*defaultSize: 'large'/, '市场描述符（默认 large 尺寸）')
-  const widget = read('navigation/components/widgets/OffworkWidget.vue')
+  const widget = read('widgets/also-offwork.ts')
   const logic = read('navigation/offwork.ts')
   assert.match(logic, /resolveOffworkStatus/, '上下班/休息状态机（休息态不再显示下班还有）')
   assert.match(widget, /resolveOffworkStatus/, '组件接入状态机')
@@ -770,9 +772,10 @@ test('下班倒计时组件：类型注册 + 组件映射 + 市场入口 + 编�
   assert.match(logic, /yearProgress/, '今年已过统计块')
   assert.match(widget, /offwork-mascot/, '吉祥物插画')
   const card = read('navigation/components/NavCard.vue')
-  assert.match(card, /offwork: OffworkWidget/, 'NavCard 组件映射')
+  assert.match(card, /offwork: LitWidgetCell/, 'NavCard 组件映射')
   const editor = read('navigation/components/CardEditorDialog.vue')
   assert.match(editor, /offworkTime/, '编辑器可配置下班时间')
+  assert.match(editor, /LitWidgetCell/, '编辑器实时预览走 Lit 容器')
   const nav = read('navigation/useNavigation.ts')
   // 初始 data 收敛到 defaults.ts（添加与市场预览共用同一份）
   assert.match(nav, /initialWidgetData/, '添加卡片走共享 initialWidgetData')
@@ -786,30 +789,33 @@ test('下班倒计时组件：类型注册 + 组件映射 + 市场入口 + 编�
 test('组件卡片铺满格子：壳层对 widget 归零内边距，组件自管呼吸空间', () => {
   const card = read('navigation/components/NavCard.vue')
   assert.match(card, /'nav-card--widget': card\.kind === 'widget'/, 'widget 卡片标记类')
-  assert.match(card, /\.nav-card--widget \{ padding: 0;?\s*\}/, '壳层对组件卡片 padding: 0')
-  // 各组件根元素自带内边距（不再依赖壳层 padding 呼吸）
-  for (const [file, cls] of [
-    ['navigation/components/widgets/HotSearchWidget.vue', 'w-hot'],
-    ['navigation/components/widgets/NoteWidget.vue', 'w-note'],
-    ['navigation/components/widgets/AnniversaryWidget.vue', 'w-anniv'],
-    ['navigation/components/widgets/TodoWidget.vue', 'w-todo'],
-    ['navigation/components/widgets/AIWidget.vue', 'w-ai'],
-    ['navigation/components/widgets/QuoteWidget.vue', 'w-quote'],
-    ['navigation/components/widgets/FolderWidget.vue', 'w-folder'],
-  ] as const) {
-    assert.match(read(file), new RegExp(`\\.${cls} \\{[^}]*padding:`), `${cls} 自管内边距`)
-  }
-  // 时钟/天气已迁到 Lit：根节点必须 100% 撑满，呼吸空间由 Shadow DOM 内部 .widget 管理
-  for (const file of ['widgets/also-clock.ts', 'widgets/also-weather.ts']) {
+  assert.match(card, /\.nav-card--widget \{[\s\S]*?padding: 0;[\s\S]*?overflow: visible;/, '壳层对组件卡片 padding: 0，名称悬浮不裁剪')
+  assert.match(card, /\.widget-label \{[\s\S]*?top: calc\(100% - var\(--nav-row-height, 80px\) \+ var\(--app-icon-size, 60px\) \+ 2px\);[\s\S]*?pointer-events: none/, '组件名称与最后一行图标文字同基线')
+  const host = read('navigation/components/LitWidgetCell.vue')
+  assert.match(host, /height: calc\(100% - var\(--widget-label-band, 20px\)\)/, '组件高度扣掉最后一行图标文字带')
+  assert.match(host, /\.widget-cell \{[\s\S]*?border-radius: inherit;[\s\S]*?overflow: hidden;/, '组件裁切层继承卡片圆角')
+  // 所有组件均已迁到 Lit：根节点 100% 撑满，呼吸空间由 Shadow DOM 内部 .widget 管理
+  for (const file of [
+    'widgets/also-clock.ts', 'widgets/also-weather.ts', 'widgets/also-hotsearch.ts',
+    'widgets/also-note.ts', 'widgets/also-todo.ts', 'widgets/also-anniversary.ts',
+    'widgets/also-folder.ts', 'widgets/also-ai.ts', 'widgets/also-quote.ts',
+    'widgets/also-offwork.ts', 'widgets/also-bigclock.ts', 'widgets/also-numcn.ts',
+  ]) {
     const lit = read(file)
     assert.match(lit, /:host \{[\s\S]*?width: 100%;[\s\S]*?height: 100%;/, `${file} 根节点铺满`)
-    assert.match(lit, /\.widget \{[\s\S]*?padding:/, `${file} 自管内边距`)
+    // 全屏翻页钟为铺满黑底视觉，不额外留 padding；其余卡片自管内边距
+    if (file !== 'widgets/also-bigclock.ts') {
+      assert.match(lit, /\.widget \{[\s\S]*?padding:/, `${file} 自管内边距`)
+    } else {
+      assert.match(lit, /container-type: size/, `${file} 使用容器查询单位自适应`)
+    }
   }
   const navCard = read('navigation/components/NavCard.vue')
-  assert.match(navCard, /clock: LitWidgetCell/, '时钟接 Lit 容器')
-  assert.match(navCard, /weather: LitWidgetCell/, '天气接 Lit 容器')
-  const offwork = read('navigation/components/widgets/OffworkWidget.vue')
-  assert.match(offwork, /border-radius: inherit/, '自绘背景圆角继承壳层')
+  for (const kind of ['clock', 'bigclock', 'numcn', 'weather', 'hotsearch', 'note', 'anniversary', 'folder', 'todo', 'ai', 'quote', 'offwork']) {
+    assert.match(navCard, new RegExp(`${kind}: LitWidgetCell`), `${kind} 接 Lit 容器`)
+  }
+  const offwork = read('widgets/also-offwork.ts')
+  assert.match(offwork, /border-radius: var\(--widget-radius, inherit\)/, '自绘背景圆角继承壳层')
 })
 
 test('分页装箱：放不下自动开新页，密集补位，跨页大卡不遮挡 Dock', async () => {
@@ -856,7 +862,7 @@ test('第二十七轮：下班组件发薪/今日收入可配置 + 市场实时�
   const types = read('navigation/types.ts')
   assert.match(types, /payday\?: number/, 'OffworkCardData 支持发薪日')
   assert.match(types, /monthlySalary\?: number/, 'OffworkCardData 支持月薪')
-  const widget = read('navigation/components/widgets/OffworkWidget.vue')
+  const widget = read('widgets/also-offwork.ts')
   const logic = read('navigation/offwork.ts')
   assert.match(logic, /daysToPayday/, '发薪倒计时计算')
   assert.match(logic, /todayEarned/, '今天赚了实时累积')
@@ -870,9 +876,9 @@ test('第二十七轮：下班组件发薪/今日收入可配置 + 市场实时�
   assert.match(editor, /form\.textColor/, '编辑弹窗字体颜色')
   assert.match(editor, /form\.fontFamily/, '编辑弹窗字体')
   assert.match(editor, /form\.showFestival/, '编辑弹窗显示更多开关')
-  assert.match(editor, /OffworkWidget/, '编辑弹窗实时预览真实组件')
+  assert.match(editor, /LitWidgetCell/, '编辑弹窗实时预览真实组件')
   const market = read('navigation/components/MarketPanel.vue')
-  assert.match(market, /OffworkWidget/, '市场预览渲染真实组件')
+  assert.match(market, /offwork: LitWidgetCell/, '市场预览渲染真实组件')
   assert.match(market, /previewCard/, '预览卡片组装')
   assert.match(market, /initialWidgetData/, '预览 data 与真实添加同源（所见即所得）')
   assert.doesNotMatch(market, /widget-card__emoji/, 'emoji 占位预览已移除')
@@ -972,8 +978,8 @@ test('第三十五轮：图标格透明无毛玻璃 + 跳转带 utm_source（间
   assert.match(meta, /currentUtmSource\(\)/, '来源参数取当前部署域名')
   const home = read('navigation/views/NavHomeView.vue')
   assert.match(home, /withUtmSource\(url\)/, '卡片/Dock 跳转带来源')
-  const folder = read('navigation/components/widgets/FolderWidget.vue')
-  assert.match(folder, /withUtmSource\(url\)/, '文件夹链接跳转带来源')
+  const folder = read('widgets/also-folder.ts')
+  assert.match(folder, /withUtmSource\(link\.url\)/, '文件夹链接跳转带来源')
 })
 
 test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + 服务端固化源为主、占位假图由后端过滤', () => {
@@ -1012,7 +1018,7 @@ test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧�
   assert.match(card, /naturalWidth/, '卡片 img 传入 naturalWidth')
   const dock = read('navigation/components/NavDock.vue')
   assert.match(dock, /naturalWidth/, 'Dock img 传入 naturalWidth')
-  const folder = read('navigation/components/widgets/FolderWidget.vue')
+  const folder = read('widgets/also-folder.ts')
   assert.match(folder, /naturalWidth/, '文件夹 img 传入 naturalWidth')
   const sidebar = read('navigation/components/SideBar.vue')
   assert.match(sidebar, /font-size: 16px/, '分类名称 16px 字体')
@@ -1021,32 +1027,39 @@ test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧�
   const settings = read('navigation/components/SettingsDialog.vue')
   assert.match(settings, /font-size: 16px; color: #3d4854/, '设置弹窗左侧菜单 16px 字体')
   const home = read('navigation/views/NavHomeView.vue')
-  assert.match(home, /padding: 12px var\(--desk-margin, 72px\) 12px calc\(80px \+ var\(--desk-margin, 72px\)\)/, '主区两侧留白走设置变量（左额外避开 72px 侧栏）')
+  assert.match(home, /padding: 0 var\(--desk-margin, 72px\) 12px calc\(80px \+ var\(--desk-margin, 72px\)\)/, '主区顶部不留白，首行与画布顶边对齐；两侧留白走设置变量')
   assert.match(home, /'--desk-margin': `\$\{nav\.settings\.value\.deskMargin\}px`/, '两侧留白设置注入 CSS 变量')
 })
 
-test('第三十八轮：全屏时钟卡片（对标 itab：黑底大数字 + F11 屏保全屏）', () => {
+test('第三十八轮：全屏时钟卡片（对标 itab：黑底大数字 + 组件自身浏览器全屏）', () => {
   const types = read('navigation/types.ts')
   assert.match(types, /'bigclock'/, 'WidgetKind 新增 bigclock')
   assert.match(types, /BigClockCardData/, '全屏时钟数据类型')
   assert.match(types, /kind: 'bigclock', label: '时钟'/, '市场描述符注册')
-  const widget = read('navigation/components/widgets/BigClockWidget.vue')
-  assert.match(widget, /F11/, 'F11 一键全屏')
-  assert.match(widget, /requestFullscreen/, 'Fullscreen API 屏保全屏')
-  assert.match(widget, /fullscreenchange/, 'Esc 退出双向同步')
+  const widget = read('widgets/also-bigclock.ts')
+  assert.match(widget, /await this\.requestFullscreen\(\)/, '全屏的是组件宿主元素，不是整个网页')
+  assert.doesNotMatch(widget, /documentElement\.requestFullscreen/, '不再让整个网页进入浏览器全屏')
+  assert.match(widget, /document\.fullscreenElement === this/, '按元素判断全屏状态')
+  assert.match(widget, /addEventListener\('wheel'/, '全屏宿主监听滚轮')
+  assert.match(widget, /onWheel[\s\S]{0,180}stopPropagation/, '全屏时拦截滚轮，禁止切换分类')
+  assert.match(widget, /退出全屏/, '全屏态提供明确退出按钮')
+  assert.match(widget, /onDialogCancel/, '全屏不可用时仍可 Esc 退出兜底层')
+  assert.match(widget, /<dialog class="screen"/, '浏览器全屏不可用时使用组件内 dialog 兜底')
+  assert.match(widget, /dialog\.showModal\(\)/, '兜底层进入 Top Layer')
+  assert.match(widget, /inset: 0/, '全屏遮罩铺满视口')
   assert.match(widget, /from 'flipclock'/, '第三十九轮：接入 FlipClock.js 翻页钟')
   assert.match(widget, /flipClock\(\{/, '创建翻页钟实例')
   assert.match(widget, /clock\(\{ format: 'HH:mm:ss' \}\)/, '24 小时制翻页面')
   assert.match(widget, /theme\(\{ dividers: ':' \}\)/, '冒号分隔符主题')
-  assert.match(widget, /flipclock\/themes\/flipclock/, '静态主题 CSS 引入')
+  assert.match(widget, /flipclock-theme\.css\?raw/, '静态主题 CSS 内联进 Shadow DOM')
   assert.match(widget, /flip\?\.(stop|unmount)\(\)/, '卸载时销毁实例')
-  assert.match(widget, /fallbackTime/, '初始化失败回退纯文本时间')
-  assert.match(widget, /11cqw/, '字号用容器查询单位随卡片/全屏自适应')
+  assert.match(widget, /this\.flip \? '' : html`<div class="time">/, '初始化失败回退纯文本时间')
+  assert.match(widget, /6\.5cqw/, '字号用容器查询单位随卡片/全屏自适应')
   assert.match(widget, /tabular-nums/, '日期行数字等宽防跳动')
   const card = read('navigation/components/NavCard.vue')
-  assert.match(card, /bigclock: BigClockWidget/, '画布卡片映射注册')
+  assert.match(card, /bigclock: LitWidgetCell/, '画布卡片映射注册')
   const market = read('navigation/components/MarketPanel.vue')
-  assert.match(market, /bigclock: BigClockWidget/, '市场预览映射注册')
+  assert.match(market, /bigclock: LitWidgetCell/, '市场预览映射注册')
   const defaults = read('navigation/defaults.ts')
   assert.match(defaults, /case 'bigclock': return \{\}/, '初始 data 接线')
 })
@@ -1056,16 +1069,16 @@ test('第四十一轮：数字大写转换卡片（金额 → 人民币中文大
   assert.match(types, /'numcn'/, 'WidgetKind 新增 numcn')
   assert.match(types, /NumCnCardData/, '数字大写数据类型')
   assert.match(types, /kind: 'numcn', label: '数字大写'/, '市场描述符注册')
-  const widget = read('navigation/components/widgets/NumCnWidget.vue')
+  const widget = read('widgets/also-numcn.ts')
   assert.match(widget, /rmbUpper/, '接入大写转换函数')
-  assert.match(widget, /navigator\.clipboard\.writeText/, '一键复制结果')
-  assert.match(widget, /@input="persist"/, '输入内容持久化回显')
+  assert.match(widget, /device\.clipboard\?\.writeText/, '一键复制走 Context 剪贴板')
+  assert.match(widget, /emitWidgetUpdate<NumCnData>/, '输入内容持久化回显')
   const upper = read('navigation/rmbUpper.ts')
   assert.match(upper, /export function rmbUpper/, '转换函数独立模块可测')
   const card = read('navigation/components/NavCard.vue')
-  assert.match(card, /numcn: NumCnWidget/, '画布卡片映射注册')
+  assert.match(card, /numcn: LitWidgetCell/, '画布卡片映射注册')
   const market = read('navigation/components/MarketPanel.vue')
-  assert.match(market, /numcn: NumCnWidget/, '市场预览映射注册')
+  assert.match(market, /numcn: LitWidgetCell/, '市场预览映射注册')
   const defaults = read('navigation/defaults.ts')
   assert.match(defaults, /case 'numcn': return \{\} satisfies NumCnCardData/, '初始 data 接线')
 })
@@ -1079,12 +1092,11 @@ test('第四十二轮：favicon 本地固化（对齐 itab 图标固化 OSS 思�
   const runtime = read('navigation/faviconRuntime.ts')
   assert.match(runtime, /getCachedIcon\(url\)/, '渲染优先命中本地固化（零网络秒开）')
   assert.match(runtime, /cacheIcon\(url, src\)/, 'onLoad 成功后异步固化')
-  const widget = read('navigation/components/widgets/NumCnWidget.vue')
-  assert.match(widget, /numcn-zoom/, '右上角最大化按钮')
-  assert.match(widget, /t-dialog[\s\S]*NumCnLarge/, '最大化大弹窗（92vw 完整展示）')
-  assert.match(widget, /NumCnLarge v-model="input"/, '弹窗与卡片输入实时同步')
-  const large = read('navigation/components/widgets/NumCnLarge.vue')
-  assert.match(large, /nl-badge/, '弹窗大版界面（数字大写转换徽标 + 大字号输出）')
+  const widget = read('widgets/also-numcn.ts')
+  assert.match(widget, /class="zoom"/, '右上角最大化按钮')
+  assert.match(widget, /<dialog>/, '最大化使用顶层 dialog（不受卡片裁剪影响）')
+  assert.match(widget, /large-input[\s\S]*\.value=\$\{this\.value\}/, '弹窗与卡片输入实时同步')
+  assert.match(widget, /class="badge"/, '弹窗大版界面（数字大写转换徽标 + 大字号输出）')
 })
 
 test('第四十三轮：画布图标拖到 Dock 垃圾桶即删除（修复拖入垃圾桶无反应）', () => {
@@ -1210,15 +1222,15 @@ test('天气组件按用户所在地区定位，能力统一走 WidgetContext', 
 
   const host = read('navigation/components/LitWidgetCell.vue')
   assert.match(host, /:context\.prop="context"/, 'Vue 用 .prop 注入 Context，避免对象被序列化')
-  assert.match(host, /:config\.prop="weatherConfig"/, '配置同样走 property')
+  assert.match(host, /:config\.prop="widgetConfig"/, '配置同样走 property')
 })
 
 test('小组件注册表对云端更高版本做降级，绝不白屏', async () => {
   const { resolveWidget } = await import('../src/widgets/registry.ts')
-  assert.equal(resolveWidget('weather', 2)?.version, 1, '云端 v2、本地只有 v1：降级到 v1')
+  assert.equal(resolveWidget('weather', 2)?.version, '1.0.0', '云端 v2、本地只有 v1：降级到 v1')
   assert.equal(resolveWidget('weather', 2)?.degraded, true, '标记降级以便宿主记录')
-  assert.equal(resolveWidget('weather')?.version, 1, '未声明版本时使用本地最新')
-  assert.equal(resolveWidget('weather', 0)?.version, 1, '非法版本号按未声明处理，仍给最新版')
+  assert.equal(resolveWidget('weather')?.version, '1.0.0', '未声明版本时使用本地最新')
+  assert.equal(resolveWidget('weather', 0)?.version, '1.0.0', '非法版本号按未声明处理，仍给最新版')
 })
 
 test('添加标签加号块与普通图标格同尺寸/同圆角，文字移出格子', () => {
@@ -1226,7 +1238,8 @@ test('添加标签加号块与普通图标格同尺寸/同圆角，文字移出�
   assert.match(canvas, /\.desk-add__icon \{[\s\S]*?height: min\(100%, var\(--app-icon-size, 60px\)\)/, '同格高钳制')
   assert.match(canvas, /\.desk-add__icon \{[\s\S]*?aspect-ratio: 1/, '正方形')
   assert.match(canvas, /\.desk-add__icon \{[\s\S]*?var\(--icon-radius/, '圆角跟随设置')
-  assert.match(canvas, /\.desk-add__text \{[\s\S]*?position: absolute; top: 100%/, '文字悬挂格外不挤占图标位置')
+  assert.match(canvas, /\.desk-add \{[\s\S]*?align-items: flex-start/, '加号块与图标格顶部对齐')
+  assert.match(canvas, /\.desk-add__text \{[\s\S]*?position: absolute;[\s\S]*?top: calc\(var\(--app-icon-size, 60px\) \+ 2px\)/, '文字紧贴图标底边，与普通图标文字同基线')
 })
 
 test('设置里 Dock 添加改为调出组件中心（在线选站 / 手工填写）', () => {
@@ -1241,4 +1254,59 @@ test('设置里 Dock 添加改为调出组件中心（在线选站 / 手工填�
   assert.match(view, /@add-dock="onAddDockFromMarket"/, '设置与市场接线')
   assert.match(view, /openMarket\('dock', 'online'\)/, '默认打开在线选站')
   assert.match(view, /payload\.target === 'dock'/, '按目标分流到 Dock')
+})
+
+test('第四十四轮：Widget Studio 路由 + 沙箱预览 + 发布/版本链路 + SDK 文档', () => {
+  const router = read('router/index.ts')
+  assert.match(router, /path: '\/widget-studio\/'/, '注册 Widget Studio 路由')
+  const studio = read('views/WidgetStudioView.vue')
+  assert.match(studio, /sandbox="allow-scripts"/, '预览 iframe 只开 allow-scripts')
+  assert.doesNotMatch(studio, /allow-same-origin/, '预览 iframe 不给同源权限')
+  assert.match(studio, /createVersion\(/, '上传版本走后端 API')
+  assert.match(studio, /publishVersion\(/, '版本发布走后端 API')
+  assert.match(studio, /downloadScript\(/, '版本可载入编辑器')
+  assert.match(studio, /latest_version/, '展示组件包最新版本')
+  const api = read('services/widgets.ts')
+  assert.match(api, /\/v1\/widgets/, 'Widget API 前缀')
+  assert.match(api, /X-Widget-SHA256|text\/javascript|res\.text\(\)/, '脚本下载按文本读取')
+  const sdk = read('widgets/sdk.ts')
+  assert.match(sdk, /WidgetManifest/, 'SDK 提供 manifest 类型')
+  assert.match(sdk, /defineWidget/, 'SDK 提供防重复注册')
+  const model = readSource('backend/src/app/widgets/models.py')
+  assert.match(model, /widget_packages/, '组件包表')
+  assert.match(model, /widget_versions/, '组件版本表')
+  const mainPy = readSource('backend/main.py')
+  assert.match(mainPy, /include_router\(widgets_router\)/, '后端路由已注册')
+  const db = readSource('backend/src/app/core/database.py')
+  assert.match(db, /widgets import models/, '建表模型已注册')
+  const doc = readSource('docs/widget-sdk.md')
+  assert.match(doc, /WidgetContext/, '文档覆盖 Context 能力')
+  assert.match(doc, /版本与兼容/, '文档覆盖版本降级')
+  assert.match(doc, /Widget Studio 使用流程/, '文档覆盖发布流程')
+})
+
+test('第四十五轮：Studio 主题选择 + 组件中心搜索已发布组件', () => {
+  // Studio 默认亮色，可切暗色；预览沙箱和脚手架跟随主题
+  const studio = read('views/WidgetStudioView.vue')
+  assert.match(studio, /useState<StudioTheme>|ref<StudioTheme>\('light'\)/, '平台主题默认亮色')
+  assert.match(studio, /:data-theme="theme"/, '主题作用到 Studio 根节点')
+  assert.match(studio, /theme-switch/, '提供亮色/暗色切换控件')
+  assert.match(studio, /function setTheme/, '主题切换函数')
+  assert.match(studio, /function readTheme/, '记住用户上次选择的主题')
+  assert.match(studio, /theme\.value === 'dark'/, '脚手架跟随当前主题')
+  assert.match(studio, /data-theme="\$\{theme\.value\}"/, '预览沙箱传递当前主题')
+
+  // 公开目录 API + 添加小组件里的搜索过滤
+  const api = read('services/widgets.ts')
+  assert.match(api, /listPublishedWidgets/, '已发布组件列表封装')
+  assert.match(api, /listSystemWidgets/, '系统动态组件列表封装')
+  assert.match(api, /\/v1\/widgets\/catalog/, '读取公开目录接口')
+  const market = read('navigation/components/MarketPanel.vue')
+  assert.match(market, /listPublishedWidgets/, '组件中心接入已发布目录')
+  assert.match(market, /listSystemWidgets/, '组件中心接入后台系统目录')
+  assert.match(market, /更多组件/, '展示系统动态组件分组')
+  assert.match(market, /widgetKeyword/, '添加小组件支持关键词搜索')
+  assert.match(market, /filteredPublished/, '已发布组件按关键词过滤')
+  assert.match(market, /社区已发布/, '展示社区已发布分组')
+  assert.match(market, /搜索内置组件、社区组件名称/, '搜索框覆盖内置与社区组件')
 })

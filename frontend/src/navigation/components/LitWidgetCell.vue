@@ -1,109 +1,274 @@
 <script setup lang="ts">
 /**
- * LitWidgetCell：Vue 侧的“小组件容器/适配层”。
+ * LitWidgetCell：Vue 侧的 Widget Host 适配层（P1 Contract 接入版）。
  *
- * 它不是小组件本体，只负责四件事：
- * 1. 动态加载 Lit 编译出的 Web Component JS；
- * 2. 通过 `createContext()` 创建 WidgetContext（平台嗅探在这里发生）；
- * 3. 用 Vue 的 `.prop` 修饰符把 Context / 配置作为 **属性** 注入元素，
- *    避免对象被序列化成 HTML attribute；
- * 4. 把 Lit 抛出的 `widget-update` 转成 Vue 的 `update-data`，让卡片配置继续走
- *    原有的保存/云同步链路。
+ * 职责：
+ * 1. 通过 Registry 解析官方 Widget Manifest / SemVer；
+ * 2. 每次运行创建唯一 instanceId，并创建与 instanceId 关联的 Context；
+ * 3. 动态渲染 Registry 返回的 tag，不再维护 12 个硬编码模板；
+ * 4. 校验 `widget-update` 的来源实例，按统一 merge/replace/remove patch 合并；
+ * 5. 给组件提供 layout/config/data 快照，并调用 P1 Lifecycle 钩子。
  *
- * 占格：这个组件自身不写 `grid-column: span X`，2x2 由 NavCanvas 的 CSS Grid
- * 根据 card.w/card.h 控制；Lit 根节点只负责 100% 撑满。
+ * P2 Runtime、P3 Capability Broker 不在本文件实现；本文件只提供稳定接入点。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createContext, type WidgetContext } from '../../widgets/widget-context.ts'
-import { resolveWidget, type WidgetKey } from '../../widgets/registry.ts'
-import type { WeatherWidgetConfig, WeatherWidgetUpdate } from '../../widgets/also-weather.ts'
-import type { ClockWidgetConfig } from '../../widgets/also-clock.ts'
-import type { NavCard, WeatherCardData } from '../types.ts'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  createContext,
+  createWidgetInstanceId,
+  type WidgetContext,
+} from '../../widgets/widget-context.ts'
+import {
+  loadWidget,
+  resolveWidgetResult,
+  type ResolvedWidget,
+  type WidgetKey,
+} from '../../widgets/registry.ts'
+import {
+  OFFICIAL_WIDGET_KEYS,
+  widgetIdForKind,
+  type OfficialWidgetKey,
+} from '../../widgets/official-widgets.ts'
+import { sfcWidgetByKey, sfcWidgetById } from '../../widget-sfc/sfc-widgets.ts'
+import { ensureCommunityWidget } from '../../widget-sfc/community-runtime.ts'
+import {
+  WIDGET_EVENTS,
+  type WidgetCardConfig,
+  type WidgetLayoutContext,
+  type WidgetLifecycle,
+  type WidgetSizeTier,
+  applyWidgetDataPatch,
+  isWidgetUpdateDetail,
+  isWidgetUpdateForInstance,
+  resolveWidgetConfig,
+} from '../../widgets/sdk.ts'
+import type { NavCard } from '../types.ts'
 
 const props = defineProps<{
   card: NavCard
-  /** 编辑态由卡片壳处理；容器保留该参数以兼容现有调用，不参与渲染 */
+  /** 编辑态由卡片壳处理；容器把它透传给 Lit 组件，便于组件调整交互 */
   editing?: boolean
 }>()
 
 const emit = defineEmits<{
-  (e: 'update-data', data: WeatherCardData): void
+  (e: 'update-data', data: Record<string, unknown>): void
 }>()
 
-/** 只有已经迁移到 Lit 的组件才交给本容器；其他组件仍由 NavCard 映射到 Vue。 */
 const widgetKey = computed<WidgetKey | null>(() => {
-  if (props.card.widget === 'weather') return 'weather'
-  if (props.card.widget === 'clock') return 'clock'
-  return null
+  // SFC 示例通过显式 widgetId 接入同一 Host；普通卡片仍按 12 个官方 kind 路由。
+  const explicitId = props.card.widgetId
+  if (explicitId) {
+    const sfc = sfcWidgetById(explicitId)
+    if (sfc) return sfc.key
+  }
+  const kind = props.card.widget
+  return kind && OFFICIAL_WIDGET_KEYS.includes(kind as OfficialWidgetKey) ? kind as OfficialWidgetKey : null
 })
 
+const widgetId = computed(() => {
+  if (props.card.community) return props.card.community.packageId
+  if (props.card.widgetId) return props.card.widgetId
+  const key = widgetKey.value
+  if (!key) return ''
+  return sfcWidgetByKey(key)?.id ?? widgetIdForKind(key as OfficialWidgetKey)
+})
 const context = ref<WidgetContext | null>(null)
 const ready = ref(false)
 const tag = ref('')
-const version = ref<number | null>(null)
+const version = ref('')
+const instanceId = ref('')
+const resolved = ref<ResolvedWidget | null>(null)
 const errorText = ref('')
+const hostEl = ref<HTMLElement | null>(null)
+const widgetEl = ref<HTMLElement | null>(null)
+const dimensions = ref({ width: 0, height: 0 })
 let generation = 0
+let resizeObserver: ResizeObserver | null = null
+let mountedLifecycleInstance = ''
 
-const data = computed(() => (props.card.data ?? {}) as WeatherCardData)
+const data = computed<Record<string, unknown>>(() => (props.card.data ?? {}) as unknown as Record<string, unknown>)
 const compact = computed(() => props.card.size === 'small' || (props.card.w <= 1 && props.card.h <= 1))
+const sizeTier = computed<WidgetSizeTier>(() => {
+  if (props.card.size) return props.card.size
+  if (props.card.w >= 2 && props.card.h >= 2) return 'large'
+  if (props.card.w <= 1 && props.card.h <= 1) return 'small'
+  return 'medium'
+})
+const layout = computed<WidgetLayoutContext>(() => ({
+  tier: sizeTier.value,
+  columns: props.card.w,
+  rows: props.card.h,
+  dimensions: dimensions.value,
+  editing: Boolean(props.editing),
+  compact: compact.value,
+}))
 
-const weatherConfig = computed<WeatherWidgetConfig>(() => ({
-  city: data.value.city,
+const instanceConfig = computed<Record<string, unknown>>(() => props.card.config ?? {})
+const configSnapshot = computed(() => resolveWidgetConfig({}, {}, instanceConfig.value))
+
+/** 统一 Config：所有组件拿同一个结构；weather 的 city/cached 是 data 的派生只读字段。 */
+const widgetConfig = computed<WidgetCardConfig<Record<string, unknown>> & {
+  city?: string
+  cached?: unknown
+}>(() => ({
+  cardId: props.card.id,
+  widgetId: widgetId.value,
+  instanceId: instanceId.value,
+  version: version.value,
+  title: props.card.title,
+  w: props.card.w,
+  h: props.card.h,
+  size: sizeTier.value,
+  layout: layout.value,
+  editing: Boolean(props.editing),
+  compact: compact.value,
+  config: configSnapshot.value,
+  data: data.value,
+  city: data.value.city as string | undefined,
   cached: data.value.cached,
-  compact: compact.value,
 }))
 
-const clockConfig = computed<ClockWidgetConfig>(() => ({
-  compact: compact.value,
-}))
+function clearResizeObserver(): void {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+}
 
-/**
- * 动态加载 + 版本兜底。
- * 注意：绝不按云端 URL 远程加载脚本；只在本地注册表里选版本。
- */
+function observeHostSize(): void {
+  clearResizeObserver()
+  const element = hostEl.value
+  if (!element) return
+  const measure = () => {
+    const rect = element.getBoundingClientRect()
+    dimensions.value = { width: Math.round(rect.width), height: Math.round(rect.height) }
+  }
+  measure()
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver(() => measure())
+  resizeObserver.observe(element)
+}
+
+function callLifecycle(
+  hook: keyof WidgetLifecycle,
+  changes?: Parameters<NonNullable<WidgetLifecycle['onWidgetUpdate']>>[0],
+): void {
+  const element = widgetEl.value as (HTMLElement & WidgetLifecycle) | null
+  if (!element || typeof element[hook] !== 'function') return
+  try {
+    const result = hook === 'onWidgetUpdate'
+      ? element.onWidgetUpdate?.(changes!)
+      : (element[hook] as (() => void | Promise<void> | undefined))?.()
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      void (result as Promise<void>).catch((error) => {
+        console.error(`[widget-lifecycle] ${String(hook)} 失败`, error)
+      })
+    }
+  } catch (error) {
+    console.error(`[widget-lifecycle] ${String(hook)} 失败`, error)
+  }
+}
+
+async function afterReady(): Promise<void> {
+  await nextTick()
+  observeHostSize()
+  if (!ready.value) return
+  if (mountedLifecycleInstance !== instanceId.value) {
+    mountedLifecycleInstance = instanceId.value
+    callLifecycle('onWidgetCreate')
+    callLifecycle('onWidgetMount')
+    callLifecycle('onWidgetActivate')
+  }
+}
+
+function notifyLifecycleUpdate(reason: 'config' | 'data' | 'layout' | 'editing' | 'host'): void {
+  if (!ready.value || !widgetEl.value) return
+  callLifecycle('onWidgetUpdate', {
+    reason,
+    config: widgetConfig.value,
+  })
+}
+
 async function reload(): Promise<void> {
   const current = ++generation
+  const previousInstance = instanceId.value
+  if (ready.value && previousInstance) {
+    callLifecycle('onWidgetDeactivate')
+    callLifecycle('onWidgetUnmount')
+    callLifecycle('onWidgetDestroy')
+    mountedLifecycleInstance = ''
+  }
   ready.value = false
   errorText.value = ''
   tag.value = ''
-  version.value = null
+  version.value = ''
+  resolved.value = null
+  clearResizeObserver()
+  context.value = null
+  widgetEl.value = null
+
+  const community = props.card.community
+  if (community) {
+    try {
+      const runtime = await ensureCommunityWidget(community)
+      if (current !== generation) return
+      tag.value = runtime.tag
+      version.value = String(community.version)
+      instanceId.value = createWidgetInstanceId()
+      context.value = createContext({
+        widgetId: community.packageId,
+        instanceId: instanceId.value,
+        cardId: props.card.id,
+        permissions: runtime.manifest.permissions ?? [],
+      })
+      ready.value = true
+      void afterReady()
+    } catch (error) {
+      if (current !== generation) return
+      instanceId.value = ''
+      errorText.value = error instanceof Error ? error.message : '社区组件加载失败'
+      console.error('[widget-community] 动态编译失败，已显示占位', error)
+    }
+    return
+  }
 
   const key = widgetKey.value
   if (!key) {
-    context.value = null
+    instanceId.value = ''
     errorText.value = '该卡片不是 Lit 小组件'
     return
   }
 
-  // widgetId 带卡片 id：同一页面两个天气卡片各自缓存定位/天气，互不覆盖
-  context.value = createContext(`${key}:${props.card.id}`)
-
-  const resolved = resolveWidget(key, props.card.widgetVersion)
-  if (!resolved) {
-    errorText.value = `组件版本 v${props.card.widgetVersion ?? '?'} 本地未安装`
-    console.warn('[widget-registry] 无可用版本，已显示占位而不是白屏', {
-      key,
-      requested: props.card.widgetVersion,
-    })
+  const requested = props.card.widgetVersion
+  const result = resolveWidgetResult(key, requested)
+  if (!result.ok) {
+    instanceId.value = ''
+    errorText.value = result.error.message
+    console.warn('[widget-registry] 无法解析组件版本', result.error)
     return
   }
 
-  tag.value = resolved.tag
-  version.value = resolved.version
-  if (resolved.degraded) {
-    // 云端配置比本地新：降级到本地最高兼容版本，保证有内容
+  resolved.value = result.widget
+  tag.value = result.widget.tag
+  version.value = result.widget.version
+  instanceId.value = createWidgetInstanceId()
+  context.value = createContext({
+    widgetId: result.widget.widgetId,
+    instanceId: instanceId.value,
+    cardId: props.card.id,
+    permissions: result.widget.manifest.permissions ?? [],
+  })
+
+  if (result.widget.degraded) {
     console.warn('[widget-registry] 组件版本降级', {
       key,
-      requested: resolved.requested,
-      loaded: resolved.version,
+      requested: result.widget.requested,
+      loaded: result.widget.version,
     })
   }
 
   try {
-    await resolved.load()
+    await loadWidget(result.widget)
     if (current !== generation) return
-    if (!customElements.get(resolved.tag)) throw new Error(`自定义元素 ${resolved.tag} 未注册`)
     ready.value = true
+    void afterReady()
   } catch (error) {
     if (current !== generation) return
     errorText.value = error instanceof Error ? error.message : '组件加载失败'
@@ -113,52 +278,116 @@ async function reload(): Promise<void> {
 
 onMounted(() => { void reload() })
 
-// 卡片 id 变化（极少见）或云端把版本号改高时重新解析注册表
 watch(
-  [widgetKey, () => props.card.id, () => props.card.widgetVersion],
+  [
+    widgetKey,
+    () => props.card.id,
+    () => props.card.widgetVersion,
+    () => props.card.community?.packageId,
+    () => props.card.community?.version,
+    () => props.card.community?.sha256,
+  ],
   () => { void reload() },
 )
 
-onBeforeUnmount(() => { generation += 1 })
+// data/config/layout/editing 只触发 UPDATE 契约，不重建组件。
+watch(data, () => notifyLifecycleUpdate('data'), { deep: true })
+watch(instanceConfig, () => notifyLifecycleUpdate('config'), { deep: true })
+watch(() => [props.card.w, props.card.h, props.card.size, props.editing], () => notifyLifecycleUpdate('layout'), { deep: true })
 
-/** Lit 组件通过 composed CustomEvent 回传最新数据；这里转成既有 Vue 事件。 */
+onBeforeUnmount(() => {
+  if (ready.value && instanceId.value) {
+    callLifecycle('onWidgetDeactivate')
+    callLifecycle('onWidgetUnmount')
+    callLifecycle('onWidgetDestroy')
+  }
+  ready.value = false
+  generation += 1
+  clearResizeObserver()
+  context.value = null
+  widgetEl.value = null
+  mountedLifecycleInstance = ''
+})
+
+/** 校验来源实例后，按统一 patch 合并；来源不匹配直接拒绝。 */
 function onWidgetUpdate(event: Event): void {
-  const detail = (event as CustomEvent<WeatherWidgetUpdate>).detail
-  if (!detail || detail.widget !== 'weather') return
-  // 保留用户配置的 data.city，只更新缓存，避免把「深圳」改写成接口返回的「深圳市」
-  emit('update-data', {
-    ...data.value,
-    cached: detail.data.cached,
-  })
+  const detail = (event as CustomEvent<unknown>).detail
+  if (!isWidgetUpdateDetail<Record<string, unknown>>(detail)) {
+    console.warn('[widget-host] 忽略不合法更新事件', detail)
+    return
+  }
+  if (!isWidgetUpdateForInstance(detail, {
+    widgetId: widgetId.value,
+    instanceId: instanceId.value,
+    cardId: props.card.id,
+    version: version.value,
+  })) {
+    console.warn('[widget-host] 忽略来源不匹配的更新事件', {
+      detail: {
+        widgetId: detail.widgetId,
+        instanceId: detail.instanceId,
+        cardId: detail.cardId,
+        version: detail.version,
+      },
+      expected: {
+        widgetId: widgetId.value,
+        instanceId: instanceId.value,
+        cardId: props.card.id,
+        version: version.value,
+      },
+    })
+    return
+  }
+  const next = applyWidgetDataPatch(data.value, detail)
+  emit('update-data', next)
 }
+
+/** 事件名常量由 SDK 公开，P2 Runtime 会在此基础上建立完整状态机。 */
+void WIDGET_EVENTS
 </script>
 
 <template>
-  <also-weather
-    v-if="ready && widgetKey === 'weather'"
-    :context.prop="context"
-    :config.prop="weatherConfig"
-    @widget-update="onWidgetUpdate"
-  />
-  <also-clock
-    v-else-if="ready && widgetKey === 'clock'"
-    :context.prop="context"
-    :config.prop="clockConfig"
-  />
-  <div v-else class="widget-fallback">
-    <template v-if="errorText">
-      <div class="fallback-title">组件暂不可用</div>
-      <div class="fallback-text">{{ errorText }}</div>
-      <button class="fallback-retry" type="button" @click.stop="reload">重试</button>
-    </template>
-    <template v-else>
-      <div class="fallback-title">正在加载小组件…</div>
-      <div class="fallback-text">{{ widgetKey ?? 'unknown' }} v{{ version ?? '…' }}</div>
-    </template>
+  <div
+    ref="hostEl"
+    class="widget-cell"
+    :data-widget-id="widgetId || undefined"
+    :data-widget-instance-id="instanceId || undefined"
+    :data-widget-card-id="card.id"
+  >
+    <component
+      v-if="ready && tag"
+      :is="tag"
+      ref="widgetEl"
+      :context.prop="context"
+      :config.prop="widgetConfig"
+      @widget-update="onWidgetUpdate"
+    />
+    <div v-else class="widget-fallback">
+      <div v-if="errorText" class="fallback-block">
+        <div class="fallback-title">组件暂不可用</div>
+        <div class="fallback-text">{{ errorText }}</div>
+        <button class="fallback-retry" type="button" @click.stop="reload">重试</button>
+      </div>
+      <div v-else class="fallback-block">
+        <div class="fallback-title">正在加载小组件…</div>
+        <div class="fallback-text">{{ widgetKey ?? 'unknown' }} v{{ version || '…' }}</div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.widget-cell {
+  box-sizing: border-box;
+  width: 100%;
+  /* 底部让出最后一行图标文字带，使组件高度与同排图标高度一致 */
+  height: calc(100% - var(--widget-label-band, 20px));
+  position: relative;
+  z-index: 1;
+  /* 组件卡片外层为了显示悬浮名称不能裁剪，圆角改由这一层继承并裁切 */
+  border-radius: inherit;
+  overflow: hidden;
+}
 .widget-fallback {
   box-sizing: border-box;
   width: 100%;

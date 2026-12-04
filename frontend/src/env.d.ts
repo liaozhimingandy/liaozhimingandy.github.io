@@ -10,6 +10,12 @@ declare module '*.vue' {
   export default component
 }
 
+/** Studio 示例直接以原文载入 .widget，交给浏览器端 SFC 编译器。 */
+declare module '*.widget?raw' {
+  const source: string
+  export default source
+}
+
 /** 构建期环境变量（vite build 时内联；见 src/config.ts）。 */
 interface ImportMetaEnv {
   readonly BASE_URL?: string
@@ -20,6 +26,8 @@ interface ImportMetaEnv {
   readonly VITE_LOGTO_REDIRECT_URI?: string
   readonly VITE_LOGTO_POST_LOGOUT_REDIRECT_URI?: string
   readonly VITE_LOGTO_SCOPES?: string
+  /** '1' 显式关闭 Logto（本地测试后端 passthrough 模式用）。 */
+  readonly VITE_LOGTO_DISABLED?: string
   /** 本地联调身份回退（构建期注入；生产构建不得设置）。 */
   readonly VITE_DEV_USER_SUB?: string
 }
