@@ -40,6 +40,13 @@ export function compileWidgetSfc(
   const issues: WidgetSfcIssue[] = []
   const script = parseScriptBlock(descriptor.script, options.filename)
   issues.push(...script.issues)
+  const outputFormat = options.format ?? 'module'
+  if (outputFormat === 'function' && script.imports.length) {
+    issues.push({
+      message: 'function 模式不支持 <script> 顶层 import，请把依赖内联为自包含代码',
+      block: 'script',
+    })
+  }
 
   const configResult = parseJsonBlock(descriptor.config, 'config')
   issues.push(...configResult.issues)
@@ -92,7 +99,9 @@ export function compileWidgetSfc(
   const code = [
     `/* Generated from ${name}.widget by widget-sfc compiler. */`,
     '// @ts-nocheck -- generated artifact; source of truth is the .widget file and compiler tests.',
-    `import { createWidgetComponent } from ${JSON.stringify(options.runtimeImport)}`,
+    ...(outputFormat === 'module'
+      ? [`import { createWidgetComponent } from ${JSON.stringify(options.runtimeImport)}`]
+      : []),
     script.header,
     '',
     `const __script = (${script.expression})`,
@@ -102,8 +111,9 @@ export function compileWidgetSfc(
     `const __configSchema = ${configSchemaLiteral}`,
     `const __manifest = ${manifestLiteral}`,
     '',
+    ...(outputFormat === 'function' ? ['__manifest.tag = tag'] : []),
     'const __Widget = createWidgetComponent(__script, {',
-    `  tag: ${JSON.stringify(runtimeTag)},`,
+    outputFormat === 'function' ? '  tag,' : `  tag: ${JSON.stringify(runtimeTag)},`,
     '  manifest: __manifest,',
     '  template: __template,',
     '  style: __style,',
@@ -112,7 +122,9 @@ export function compileWidgetSfc(
     `  sourceFile: ${JSON.stringify(name + '.widget')},`,
     '})',
     '',
-    'export default __Widget',
+    outputFormat === 'function'
+      ? 'return { widget: __Widget, manifest: __manifest }'
+      : 'export default __Widget',
   ].join('\n')
 
   return {

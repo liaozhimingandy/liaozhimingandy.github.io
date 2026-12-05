@@ -129,7 +129,7 @@ async function migrateLegacySystemWidgets(): Promise<void> {
   try {
     const packages = await listSystemWidgets()
     const moved = nav.migrateSystemWidgets(packages)
-    if (moved) console.info(`[widget-system] ${moved} 张历史组件卡片已切换为后台动态组件`)
+    if (moved) console.info(`[widget-system] ${moved} 张组件卡片已同步到最新后台动态组件版本`)
   } catch (error) {
     console.warn('[widget-system] 系统组件目录加载失败，历史卡片暂按内置实现渲染', error)
   }

@@ -299,7 +299,7 @@ const pos = await this.context.device.getLocation()
 2. **保存草稿**：只保存在你的账号下，别人看不到。
 3. **发布**：在右侧把可见性设为「公开」，状态设为「发布」。
 4. **添加到自己画布**：发布后进入「组件中心 → 添加小组件 → 社区已发布」，点「添加」。
-5. **别人使用**：公开组件会出现在社区目录；对方添加后，源码从后台按版本加载。
+5. **别人使用**：公开组件会出现在社区目录；你点发布时 Studio 会先在本地校验并编译好函数体，全部通过后才和源码一起存到后台，对方添加后优先加载这份已编译版本。
 
 发布后不要随意删除旧版本。已经添加过的人仍可能在用旧版本；要更新就发新版本，而不是改旧版本。
 
@@ -322,7 +322,7 @@ const pos = await this.context.device.getLocation()
 
 ### 组件添加后显示“组件暂不可用”
 
-通常是源码加载失败或编译失败：
+通常是运行时产物加载失败或编译失败：
 
 - 确认组件已发布；
 - 确认版本仍然是 published；
@@ -382,6 +382,6 @@ const pos = await this.context.device.getLocation()
 
 - 完整 SDK 与工程规范：[`widget-sdk.md`](./widget-sdk.md)
 - 组件市场接口：`GET /v1/widgets/system/`、`GET /v1/widgets/catalog/`
-- 源码读取：`GET /v1/widgets/{id}/versions/{version}/script/`
+- 运行时读取：`GET /v1/widgets/{id}/versions/{version}/runtime/`（优先预编译函数体）
 
 如果只想做一个小东西，看到这里就够了：复制第 3 节模板，改文字和颜色，点预览，再点发布。

@@ -129,6 +129,24 @@ export function createWidgetComponent(
   const computedNames = new Set(Object.keys(computedMap))
   const methodNames = new Set(Object.keys(methodsMap))
 
+  // 模板只编译一次；此前每个实例构造时都会 new Function，预览多张卡片时重复开销明显。
+  const renderTemplate = new Function(
+    '__ctx',
+    '__html',
+    'nothing',
+    '__interp',
+    '__class',
+    '__style',
+    meta.template,
+  ) as (
+    ctx: unknown,
+    htmlFn: unknown,
+    nothingFn: unknown,
+    interpFn: unknown,
+    classFn: unknown,
+    styleFn: unknown,
+  ) => unknown
+
   class WidgetSfcElement extends LitElement implements WidgetLifecycle {
     static override properties = {
       context: { attribute: false },
@@ -140,25 +158,14 @@ export function createWidgetComponent(
     declare context?: WidgetContext
     declare config?: WidgetCardConfig
 
-    private __stateRaw: Dictionary = {}
     private __stateProxy!: Dictionary
-    private __renderTemplate: (ctx: unknown, htmlFn: unknown, nothingFn: unknown, interpFn: unknown, classFn: unknown, styleFn: unknown) => unknown
     private __destroyed = false
 
     constructor() {
       super()
-      this.__stateRaw = (script.state?.call(this) ?? {}) as Dictionary
-      this.__stateProxy = reactiveState(this.__stateRaw, () => this.requestUpdate())
+      const initialState = (script.state?.call(this) ?? {}) as Dictionary
+      this.__stateProxy = reactiveState(initialState, () => this.requestUpdate())
       bindMethods(this, methodsMap)
-      this.__renderTemplate = new Function(
-        '__ctx',
-        '__html',
-        'nothing',
-        '__interp',
-        '__class',
-        '__style',
-        meta.template,
-      ) as typeof this.__renderTemplate
     }
 
     private get __props(): Dictionary {
@@ -202,6 +209,8 @@ export function createWidgetComponent(
       const state = this.__stateProxy
       const props = this.__props
       const self = this
+      // 同一次 render 内 computed 只求值一次；避免模板中多次引用同一 computed 时重复计算。
+      const computedCache = new Map<string, unknown>()
       return new Proxy({}, {
         has(_target, key) {
           if (typeof key !== 'string') return false
@@ -228,7 +237,10 @@ export function createWidgetComponent(
           if (typeof key !== 'string') return undefined
           if (key in state) return state[key]
           if (key in props) return props[key]
-          if (computedNames.has(key)) return computedMap[key].call(self)
+          if (computedNames.has(key)) {
+            if (!computedCache.has(key)) computedCache.set(key, computedMap[key].call(self))
+            return computedCache.get(key)
+          }
           if (methodNames.has(key)) return (self as unknown as Dictionary)[key]
           switch (key) {
             case 'props':
@@ -269,7 +281,7 @@ export function createWidgetComponent(
     override render(): TemplateResult | typeof nothing {
       if (this.__destroyed) return nothing
       const ctx = this.__createTemplateContext()
-      return this.__renderTemplate(ctx, html, nothing, interp, classValue, styleValue) as TemplateResult
+      return renderTemplate(ctx, html, nothing, interp, classValue, styleValue) as TemplateResult
     }
 
     onWidgetCreate(): void | Promise<void> {

@@ -10,11 +10,12 @@
   DELETE /v1/widgets/{widget_id}/         删除自己的包（连同版本）
   POST   /v1/widgets/{widget_id}/versions/ 上传新版本（服务端分配递增版本号）
   POST   /v1/widgets/{widget_id}/versions/{version}/publish/  发布该版本
-  GET    /v1/widgets/{widget_id}/versions/{version}/script/   读取脚本（作者或公开已发布）
+  GET    /v1/widgets/{widget_id}/versions/{version}/script/   读取源码（作者或公开已发布）
+  GET    /v1/widgets/{widget_id}/versions/{version}/runtime/  读取运行时产物（优先预编译）
 
 安全契约：
   1. author_sub 只来自 Principal，body 里的作者字段一律忽略；
-  2. 服务端不执行/不编译脚本，只存文本 + sha256；预览由前端 sandbox iframe 负责；
+  2. 服务端不执行/不编译脚本，只存源码、前端编译产物与各自 sha256；预览由前端负责；
   3. 只有作者能读草稿脚本；匿名只能读 published + public 包的已发布版本。
 """
 
@@ -45,6 +46,7 @@ _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 _TAG_RE = re.compile(r"^[a-z][a-z0-9]*-[a-z0-9-]+$")
 _PERMISSIONS = {"storage", "http", "location", "router", "clipboard", "fullscreen"}
 _MAX_SCRIPT_BYTES = 1_500_000
+_MAX_COMPILED_BYTES = 2_000_000
 
 
 def _looks_like_widget_sfc(source: str) -> bool:
@@ -83,7 +85,23 @@ class WidgetPatchRequest(BaseModel):
 class WidgetVersionRequest(BaseModel):
     manifest: dict[str, Any] = Field(default_factory=dict)
     script: str = Field(min_length=1)
+    # 前端发布时生成的可执行函数体。服务端不编译，只校验大小并原样存档。
+    compiled: str | None = None
     publish: bool = False
+
+
+class WidgetPublishRequest(BaseModel):
+    # 给「草稿版本后来才发布」补编译产物；已有 compiled 时只允许留空或相同内容。
+    compiled: str | None = None
+
+
+def _compiled_text(raw: str | None) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if len(value.encode("utf-8")) > _MAX_COMPILED_BYTES:
+        raise _api_error(413, "COMPILED_TOO_LARGE", "编译产物超过 2MB 上限")
+    return value
 
 
 def _validate_slug(slug: str) -> str:
@@ -130,6 +148,29 @@ async def _get_own(session: AsyncSession, widget_id: str, principal: Principal) 
     if row is None or row.author_sub == SYSTEM_WIDGET_AUTHOR or row.author_sub != principal.sub:
         raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在")
     return row
+
+
+async def _get_readable_version(
+    session: AsyncSession, widget_id: str, version: int, principal: Principal | None,
+) -> tuple[WidgetPackage, WidgetVersion]:
+    try:
+        pk = UUID(widget_id)
+    except (ValueError, AttributeError):
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在") from None
+    row = await session.get(WidgetPackage, pk)
+    if row is None:
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在")
+    ver = (await session.exec(
+        select(WidgetVersion).where(
+            WidgetVersion.widget_id == row.id, WidgetVersion.version == version,
+        )
+    )).first()
+    if ver is None:
+        raise _api_error(404, "VERSION_NOT_FOUND", "版本不存在")
+    owner = principal is not None and principal.sub == row.author_sub
+    if not owner and not _is_public(row, ver):
+        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包或版本未公开")
+    return row, ver
 
 
 @router.get("/v1/widgets/", tags=["widgets"])
@@ -284,6 +325,7 @@ async def create_version(
     row = await _get_own(session, widget_id, principal)
     script = payload.script.strip()
     size = len(script.encode("utf-8"))
+    compiled = _compiled_text(payload.compiled)
     if not script:
         raise _api_error(422, "EMPTY_SCRIPT", "脚本不能为空")
     if size > _MAX_SCRIPT_BYTES:
@@ -309,6 +351,9 @@ async def create_version(
         script=script,
         sha256=hashlib.sha256(script.encode("utf-8")).hexdigest(),
         size=size,
+        compiled=compiled,
+        compiled_sha256=hashlib.sha256(compiled.encode("utf-8")).hexdigest() if compiled else "",
+        compiled_size=len(compiled.encode("utf-8")),
         status="published" if payload.publish else "draft",
     )
     if payload.publish:
@@ -333,6 +378,7 @@ async def publish_version(
     version: int,
     principal: Principal = Depends(require_principal),
     session: AsyncSession = Depends(get_session),
+    payload: WidgetPublishRequest | None = None,
 ) -> dict[str, Any]:
     row = await _get_own(session, widget_id, principal)
     ver = (await session.exec(
@@ -342,6 +388,14 @@ async def publish_version(
     )).first()
     if ver is None:
         raise _api_error(404, "VERSION_NOT_FOUND", "版本不存在")
+    compiled = _compiled_text(payload.compiled if payload else None)
+    if compiled:
+        if ver.compiled and ver.compiled != compiled:
+            raise _api_error(409, "COMPILED_CONFLICT", "该版本已有不同的编译产物，请发布新版本")
+        if not ver.compiled:
+            ver.compiled = compiled
+            ver.compiled_sha256 = hashlib.sha256(compiled.encode("utf-8")).hexdigest()
+            ver.compiled_size = len(compiled.encode("utf-8"))
     if ver.status != "published":
         ver.status = "published"
         ver.published_at = utcnow()
@@ -362,28 +416,39 @@ async def download_script(
     principal: Principal | None = Depends(optional_principal),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    try:
-        pk = UUID(widget_id)
-    except (ValueError, AttributeError):
-        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在") from None
-    row = await session.get(WidgetPackage, pk)
-    if row is None:
-        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包不存在")
-    ver = (await session.exec(
-        select(WidgetVersion).where(
-            WidgetVersion.widget_id == row.id, WidgetVersion.version == version,
-        )
-    )).first()
-    if ver is None:
-        raise _api_error(404, "VERSION_NOT_FOUND", "版本不存在")
-    owner = principal is not None and principal.sub == row.author_sub
-    if not owner and not _is_public(row, ver):
-        raise _api_error(404, "WIDGET_NOT_FOUND", "组件包或版本未公开")
+    row, ver = await _get_readable_version(session, widget_id, version, principal)
     return Response(
         content=ver.script,
         media_type="text/javascript; charset=utf-8",
         headers={
             "X-Widget-SHA256": ver.sha256,
+            "X-Widget-Version": str(ver.version),
+            "Cache-Control": "public, max-age=31536000, immutable" if _is_public(row, ver)
+            else "private, no-store",
+        },
+    )
+
+
+@router.get("/v1/widgets/{widget_id}/versions/{version}/runtime/", tags=["widgets"])
+async def download_runtime(
+    widget_id: str,
+    version: int,
+    principal: Principal | None = Depends(optional_principal),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """运行时产物：优先返回发布时预编译的函数体，历史版本回退到源码现场编译。"""
+    row, ver = await _get_readable_version(session, widget_id, version, principal)
+    compiled = ver.compiled.strip()
+    content = compiled or ver.script
+    checksum = ver.compiled_sha256 if compiled else ver.sha256
+    media_type = "text/javascript; charset=utf-8"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "X-Widget-Format": "function" if compiled else "sfc",
+            "X-Widget-SHA256": checksum,
+            "X-Widget-Source-SHA256": ver.sha256,
             "X-Widget-Version": str(ver.version),
             "Cache-Control": "public, max-age=31536000, immutable" if _is_public(row, ver)
             else "private, no-store",

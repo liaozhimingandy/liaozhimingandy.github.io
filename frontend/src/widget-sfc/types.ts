@@ -34,8 +34,14 @@ export interface WidgetSfcScriptObject {
 
 export interface WidgetSfcCompileOptions {
   filename: string
-  /** 运行时 component.ts 的导入路径；相对 .widget 源文件目录。 */
+  /** 运行时 component.ts 的导入路径；相对 .widget 源文件目录。function 模式忽略。 */
   runtimeImport: string
+  /**
+   * 输出格式：
+   * - module（默认）：ESM，构建期产物使用；
+   * - function：无 import/export 的函数体，供社区运行时注入 createWidgetComponent 后执行。
+   */
+  format?: 'module' | 'function'
   /**
    * 可选运行时注册 tag 覆盖：社区组件同包多版本共存时，
    * 用安装级唯一 tag 避免 customElements 重复注册冲突。

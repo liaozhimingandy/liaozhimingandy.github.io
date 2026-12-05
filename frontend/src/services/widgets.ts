@@ -36,6 +36,9 @@ export interface WidgetVersion {
   manifest: WidgetManifest
   sha256: string
   size: number
+  has_compiled?: boolean
+  compiled_sha256?: string
+  compiled_size?: number
   status: 'draft' | 'published' | 'disabled'
   published_at: string | null
   created_at: string
@@ -106,6 +109,7 @@ export async function patchWidget(id: string, payload: {
 export async function createVersion(id: string, payload: {
   manifest: WidgetManifest
   script: string
+  compiled?: string
   publish: boolean
 }): Promise<CreateVersionResult> {
   return request<CreateVersionResult>(`/v1/widgets/${id}/versions/`, {
@@ -115,11 +119,15 @@ export async function createVersion(id: string, payload: {
   })
 }
 
-export async function publishVersion(id: string, version: number): Promise<CreateVersionResult> {
+export async function publishVersion(
+  id: string,
+  version: number,
+  compiled?: string,
+): Promise<CreateVersionResult> {
   return request<CreateVersionResult>(`/v1/widgets/${id}/versions/${version}/publish/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(compiled ? { compiled } : {}),
   })
 }
 
@@ -143,4 +151,34 @@ export async function downloadScript(id: string, version: number): Promise<strin
     throw new PortalApiError('读取脚本失败', res.status, 'SCRIPT_HTTP_ERROR')
   }
   return res.text()
+}
+
+export interface WidgetRuntimePayload {
+  code: string
+  format: 'function' | 'sfc'
+  sha256?: string
+  sourceSha256?: string
+}
+
+/** 读取运行时产物：后台有发布时预编译的函数体就优先返回，否则回退源码。 */
+export async function downloadRuntime(id: string, version: number): Promise<WidgetRuntimePayload> {
+  const base = cloudConfig().apiBase.replace(/\/+$/, '')
+  let res: Response
+  try {
+    res = await fetch(`${base}/v1/widgets/${encodeURIComponent(id)}/versions/${version}/runtime/`, {
+      headers: await authHeaders(),
+      signal: AbortSignal.timeout(15000),
+    })
+  } catch {
+    throw new PortalApiError('网络请求失败，请稍后重试', 0, 'NETWORK_ERROR')
+  }
+  if (!res.ok) {
+    throw new PortalApiError('读取运行时产物失败', res.status, 'RUNTIME_HTTP_ERROR')
+  }
+  return {
+    code: await res.text(),
+    format: res.headers.get('X-Widget-Format') === 'function' ? 'function' : 'sfc',
+    sha256: res.headers.get('X-Widget-SHA256') ?? undefined,
+    sourceSha256: res.headers.get('X-Widget-Source-SHA256') ?? undefined,
+  }
 }

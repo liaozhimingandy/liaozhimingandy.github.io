@@ -21,6 +21,35 @@ const notePackage = {
   },
 } as unknown as WidgetPackage
 
+test('系统组件迁移：已安装卡片随系统包新版本升级，保留业务数据', () => {
+  const boards: NavBoard[] = [{
+    id: 'b2',
+    name: '首页',
+    cards: [{
+      id: 'note-v1',
+      kind: 'widget',
+      title: '备忘录',
+      w: 2,
+      h: 1,
+      community: {
+        packageId: notePackage.id,
+        version: 1,
+        slug: 'system-note',
+        name: '备忘录',
+        tag: 'also-note',
+        sha256: 'old-source-hash',
+      },
+      data: { text: '不能丢' },
+    }],
+  }]
+
+  const moved = migrateSystemWidgetCards(boards, [notePackage])
+  assert.equal(moved, 1)
+  assert.equal(boards[0].cards[0].community?.version, 2)
+  assert.equal(boards[0].cards[0].community?.sha256, undefined, '旧源码哈希由运行时响应头覆盖')
+  assert.deepEqual(boards[0].cards[0].data, { text: '不能丢' })
+})
+
 test('系统组件迁移：只有非内置组件转后台引用，卡片不携带源码', () => {
   const boards: NavBoard[] = [{
     id: 'b1',

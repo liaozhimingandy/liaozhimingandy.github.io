@@ -8,6 +8,7 @@ import unittest
 from tests.helpers import USER_A, USER_B, api_client, user_headers
 
 SCRIPT = "export default class extends HTMLElement { connectedCallback(){ this.textContent='hi' } }\ncustomElements.define('x-demo-widget', this.constructor)"
+COMPILED = "/* precompiled */\nreturn { widget: class extends HTMLElement {}, manifest: { tag } }"
 
 
 class TestWidgetPublish(unittest.TestCase):
@@ -36,10 +37,14 @@ class TestWidgetPublish(unittest.TestCase):
                 "manifest": {"name": "演示组件", "tag": "x-demo-widget", "defaultSize": "small",
                              "permissions": ["storage", "clipboard"]},
                 "script": SCRIPT, "publish": False,
+                "compiled": COMPILED,
             })
             self.assertEqual(draft.status_code, 200, draft.text)
             self.assertEqual(draft.json()["item"]["version"], 1)
             self.assertEqual(draft.json()["item"]["status"], "draft")
+            self.assertTrue(draft.json()["item"]["has_compiled"])
+            self.assertTrue(draft.json()["item"]["compiled_sha256"])
+            self.assertGreater(draft.json()["item"]["compiled_size"], 0)
 
             # 连续保存草稿：版本号必须递增，不能撞 (widget_id, version) 唯一约束
             draft2 = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
@@ -77,6 +82,30 @@ class TestWidgetPublish(unittest.TestCase):
             self.assertEqual(script.status_code, 200)
             self.assertIn("x-demo-widget", script.text)
             self.assertTrue(script.headers["X-Widget-SHA256"])
+
+            runtime = c.get(f"/v1/widgets/{widget_id}/versions/1/runtime/")
+            self.assertEqual(runtime.status_code, 200)
+            self.assertEqual(runtime.headers["X-Widget-Format"], "function")
+            self.assertEqual(runtime.text, COMPILED)
+            self.assertTrue(runtime.headers["X-Widget-Source-SHA256"])
+
+            # 没有 compiled 的版本回退到源码，由前端 Runtime 现场编译
+            fallback = c.get(f"/v1/widgets/{widget_id}/versions/2/runtime/", headers=user_headers(USER_A))
+            self.assertEqual(fallback.status_code, 200)
+            self.assertEqual(fallback.headers["X-Widget-Format"], "sfc")
+            self.assertIn("connectedCallback", fallback.text)
+
+            # 草稿后补发布时可由前端补交编译产物
+            published2 = c.post(
+                f"/v1/widgets/{widget_id}/versions/2/publish/",
+                headers=user_headers(USER_A),
+                json={"compiled": COMPILED},
+            )
+            self.assertEqual(published2.status_code, 200, published2.text)
+            self.assertTrue(published2.json()["item"]["has_compiled"])
+            runtime2 = c.get(f"/v1/widgets/{widget_id}/versions/2/runtime/")
+            self.assertEqual(runtime2.headers["X-Widget-Format"], "function")
+            self.assertEqual(runtime2.text, COMPILED)
 
     def test_widget_sfc_source_can_be_published(self) -> None:
         sfc = (
@@ -135,6 +164,14 @@ class TestWidgetPublish(unittest.TestCase):
             self.assertEqual(script.status_code, 200)
             self.assertIn("<template>", script.text)
             self.assertTrue(script.headers["X-Widget-SHA256"])
+
+            runtime = c.get(
+                f"/v1/widgets/{note['id']}/versions/{note['latest_version']}/runtime/",
+            )
+            self.assertEqual(runtime.status_code, 200)
+            self.assertEqual(runtime.headers["X-Widget-Format"], "function")
+            self.assertTrue(runtime.headers["X-Widget-Source-SHA256"])
+            self.assertIn("return { widget: __Widget, manifest: __manifest }", runtime.text)
 
     def test_owner_isolation_and_delete(self) -> None:
         with api_client() as c:

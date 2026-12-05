@@ -13,13 +13,39 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import text
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from ..core.database import get_engine
 from ..portal.models import utcnow
 from .models import SYSTEM_WIDGET_AUTHOR, WidgetPackage, WidgetVersion
 
 _CATALOG_PATH = Path(__file__).with_name("system_widgets.json")
+
+
+async def ensure_widget_runtime_columns() -> None:
+    """给存量 Postgres 的 widget_versions 补 compiled 列（幂等）。
+
+    create_all 只建新表、不改已有表；新库由模型直接建列，SQLite 内存库跳过。
+    必须在任何 WidgetVersion 查询前执行，否则 ORM 会因缺列报错。
+    """
+    engine = get_engine()
+    if engine.url.get_backend_name() != "postgresql":
+        return
+    async with engine.begin() as conn:
+        await conn.execute(text(
+            "ALTER TABLE widget_versions "
+            "ADD COLUMN IF NOT EXISTS compiled TEXT NOT NULL DEFAULT ''"
+        ))
+        await conn.execute(text(
+            "ALTER TABLE widget_versions "
+            "ADD COLUMN IF NOT EXISTS compiled_sha256 VARCHAR(64) NOT NULL DEFAULT ''"
+        ))
+        await conn.execute(text(
+            "ALTER TABLE widget_versions "
+            "ADD COLUMN IF NOT EXISTS compiled_size INTEGER NOT NULL DEFAULT 0"
+        ))
 
 
 def _load_catalog() -> list[dict[str, Any]]:
@@ -45,13 +71,16 @@ def _manifest(item: dict[str, Any], version: int) -> dict[str, Any]:
 
 async def seed_system_widgets(session: AsyncSession) -> int:
     """幂等写入系统组件；源码变化时自动发布新版本。"""
+    await ensure_widget_runtime_columns()
     written = 0
     for item in _load_catalog():
         source = str(item["source"]).strip()
         if not source:
             continue
+        compiled = str(item.get("compiled") or "").strip()
         package_id = UUID(str(item["id"]))
         digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        compiled_digest = hashlib.sha256(compiled.encode("utf-8")).hexdigest() if compiled else ""
         row = await session.get(WidgetPackage, package_id)
         latest = (await session.exec(
             select(WidgetVersion).where(WidgetVersion.widget_id == package_id)
@@ -82,7 +111,7 @@ async def seed_system_widgets(session: AsyncSession) -> int:
         row.visibility = "public"
         row.status = "published"
 
-        if latest is not None and latest.sha256 == digest:
+        if latest is not None and latest.sha256 == digest and latest.compiled_sha256 == compiled_digest:
             row.latest_version = latest.version
             row.manifest = latest.manifest
             continue
@@ -96,6 +125,9 @@ async def seed_system_widgets(session: AsyncSession) -> int:
             script=source,
             sha256=digest,
             size=len(source.encode("utf-8")),
+            compiled=compiled,
+            compiled_sha256=compiled_digest,
+            compiled_size=len(compiled.encode("utf-8")),
             status="published",
             published_at=utcnow(),
         )

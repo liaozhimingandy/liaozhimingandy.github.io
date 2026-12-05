@@ -109,7 +109,13 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-User-Sub", "If-Match"],
-    expose_headers=["ETag"],
+    expose_headers=[
+        "ETag",
+        "X-Widget-Format",
+        "X-Widget-SHA256",
+        "X-Widget-Source-SHA256",
+        "X-Widget-Version",
+    ],
     max_age=600,
 )
 

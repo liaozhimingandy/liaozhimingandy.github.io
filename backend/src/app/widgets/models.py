@@ -86,6 +86,10 @@ class WidgetVersion(SQLModel, table=True):
     script: str = Field(default="", sa_column=Column(Text))
     sha256: str = Field(default="", max_length=64)
     size: int = Field(default=0)
+    # 发布时由前端编译好的可执行函数体；空值表示历史版本，运行时回退到 script 现场编译。
+    compiled: str = Field(default="", sa_column=Column(Text))
+    compiled_sha256: str = Field(default="", max_length=64)
+    compiled_size: int = Field(default=0)
     status: str = Field(default="draft", max_length=20, index=True)
     published_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     created_at: datetime = _tz_column()
@@ -99,6 +103,9 @@ class WidgetVersion(SQLModel, table=True):
             "manifest": self.manifest,
             "sha256": self.sha256,
             "size": self.size,
+            "has_compiled": bool(self.compiled),
+            "compiled_sha256": self.compiled_sha256,
+            "compiled_size": self.compiled_size,
             "status": self.status,
             "published_at": iso_utc(self.published_at),
             "created_at": iso_utc(self.created_at) or "",

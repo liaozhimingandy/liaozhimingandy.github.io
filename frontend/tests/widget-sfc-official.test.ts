@@ -108,7 +108,6 @@ test('社区组件可从 .widget 源码动态编译、注册并挂载', async ()
     permissions: [] as string[],
   }
   const runtime = await ensureCommunityWidget(ref, async () => source)
-  assert.equal(runtime.tag, communityRuntimeTag(ref, source))
   assert.ok(runtime.tag.startsWith('also-community-community-quote-v3-'))
   assert.ok(win.customElements.get(runtime.tag), '动态注册了自定义元素')
 
@@ -135,6 +134,48 @@ test('社区组件可从 .widget 源码动态编译、注册并挂载', async ()
   element.remove()
 })
 
+test('预编译产物：运行时直接执行，不再进入 SFC 编译器', async () => {
+  const { ensureCommunityWidget, communityRuntimeTag } = await import('../src/widget-sfc/community-runtime.ts') as typeof import('../src/widget-sfc/community-runtime.ts')
+  const source = await readFile(new URL('official/quote.widget', root), 'utf8')
+  const compiledResult = compileWidgetSfc(source, {
+    filename: 'precompiled-quote.widget',
+    runtimeImport: '',
+    format: 'function',
+  })
+  assert.equal(compiledResult.issues.length, 0)
+  assert.ok(compiledResult.code)
+
+  const ref = {
+    packageId: 'test-precompiled-package',
+    version: 7,
+    slug: 'precompiled-quote',
+    name: '预编译一言',
+    tag: 'also-precompiled-quote',
+    permissions: [] as string[],
+  }
+  const runtime = await ensureCommunityWidget(ref, async () => ({
+    code: compiledResult.code,
+    format: 'function' as const,
+  }))
+  assert.equal(runtime.tag, communityRuntimeTag(ref, compiledResult.code))
+  assert.ok(win.customElements.get(runtime.tag), '预编译产物注册了自定义元素')
+  assert.equal(runtime.manifest.tag, runtime.tag, '运行时会覆盖为安装级唯一 tag')
+  const element = win.document.createElement(runtime.tag) as unknown as {
+    context?: unknown
+    config?: unknown
+    onWidgetCreate?: () => void
+    onWidgetMount?: () => void
+  }
+  element.context = makeContext(91)
+  element.config = makeConfig(91)
+  win.document.body.appendChild(element)
+  element.onWidgetCreate?.()
+  element.onWidgetMount?.()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.ok((element.shadowRoot?.childNodes.length ?? 0) > 0, '预编译组件已渲染')
+  element.remove()
+})
+
 test('后台系统组件种子：9 个 .widget 源码都能动态编译并注册', async () => {
   const { ensureCommunityWidget } = await import('../src/widget-sfc/community-runtime.ts') as typeof import('../src/widget-sfc/community-runtime.ts')
   const catalogPath = fileURLToPath(new URL('../../backend/src/app/widgets/system_widgets.json', import.meta.url))
@@ -146,10 +187,12 @@ test('后台系统组件种子：9 个 .widget 源码都能动态编译并注册
       tag: string
       permissions: string[]
       source: string
+      compiled?: string
     }>
   }
   assert.equal(payload.items.length, 9)
   for (const item of payload.items) {
+    assert.ok(item.compiled, `${item.slug} 已预编译`)
     const runtime = await ensureCommunityWidget({
       packageId: item.id,
       version: 1,
@@ -157,7 +200,9 @@ test('后台系统组件种子：9 个 .widget 源码都能动态编译并注册
       name: item.name,
       tag: item.tag,
       permissions: item.permissions,
-    }, async () => item.source)
+    }, async () => item.compiled
+      ? { code: item.compiled, format: 'function' as const }
+      : item.source)
     assert.ok(runtime.manifest.name, '后台组件 Manifest 有名称')
     assert.ok(runtime.tag.startsWith(`also-community-${item.slug}-v1-`))
   }

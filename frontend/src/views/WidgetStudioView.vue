@@ -9,8 +9,8 @@
  *
  * 安全边界：
  *  - 历史 raw 脚本仍放在 sandbox="allow-scripts" 的 iframe 中（无 same-origin）；
- *  - SFC 预览只用于开发宿主，发布物仍由 Host/Registry 加载；
- *  - 服务端只保存脚本文本与 sha256，不执行、不编译；发布前只做形状与大小校验。
+ *  - SFC 预览只用于开发宿主，发布时前端编译成 function 产物并存档；
+ *  - 服务端只保存源码、编译产物与 sha256，不执行、不编译。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -343,29 +343,54 @@ async function selectPackage(item: WidgetPackage): Promise<void> {
   }
 }
 
+const MAX_SOURCE_BYTES = 1_500_000
+const MAX_COMPILED_BYTES = 2_000_000
+
+function utf8Size(value: string): number {
+  return new TextEncoder().encode(value).length
+}
+
 function validate(): string {
   const slug = form.slug.trim()
   if (!SLUG_RE.test(slug)) return 'slug 只能是小写字母/数字/连字符，3~64 位，首尾不能是连字符'
   if (!form.name.trim()) return '组件名称不能为空'
   if (!TAG_RE.test(manifest.tag.trim())) return 'tag 必须是包含连字符的自定义元素名，如 also-my-widget'
   if (!code.value.trim()) return '源码不能为空'
-  if (code.value.length > 1_500_000) return '源码超过 1.5MB 上限'
-
-  if (isSfc.value) {
-    const result = compileWidgetSfc(code.value, {
-      filename: `${slug}.widget`,
-      runtimeImport: '__STUDIO_RUNTIME__',
-    })
-    const issue = result.issues[0]
-    if (issue) return `[${issue.block}] ${issue.message}`
-    return ''
-  }
-
-  if (code.value.toLowerCase().includes('<'+'/script')) return '脚本里不要内嵌 script 结束标签；请发布自包含 ESM/JS'
-  if (/import\s+[^;]*\s+from\s+['"][^./]/m.test(code.value) || /import\s*\(['"][^./]/m.test(code.value)) {
-    return '检测到裸模块 import：Studio 不编译依赖，请先用 Vite/Rollup 打成自包含 ESM 再粘贴'
-  }
+  if (utf8Size(code.value) > MAX_SOURCE_BYTES) return '源码超过 1.5MB 上限'
+  if (!isSfc.value) return '社区发布只支持 .widget 单文件 SFC；历史 ESM/JS 请先改造成 .widget 再发布'
   return ''
+}
+
+/** 发布用 function 产物：与运行时同一编译器，但去掉 import/export，并注入安装级 tag 参数。 */
+function compileForPublish(source = code.value, tag = manifest.tag.trim(), slug = form.slug.trim()): string {
+  const trimmed = source.trim()
+  if (!trimmed) throw new Error('源码不能为空')
+  if (utf8Size(trimmed) > MAX_SOURCE_BYTES) throw new Error('源码超过 1.5MB 上限')
+  if (!/<template[\s>]/.test(trimmed) || !/<manifest[\s>]/.test(trimmed)) {
+    throw new Error('社区发布只支持 .widget 单文件 SFC；历史 ESM/JS 请先改造成 .widget 再发布')
+  }
+  if (!slug || !SLUG_RE.test(slug)) throw new Error('slug 格式不合法，无法生成编译产物')
+  if (!tag || !TAG_RE.test(tag)) throw new Error('tag 格式不合法，无法生成编译产物')
+
+  const result = compileWidgetSfc(trimmed, {
+    filename: `${slug}.widget`,
+    runtimeImport: '',
+    format: 'function',
+    tag,
+  })
+  const issues = result.issues.map((issue) => `[${issue.block}] ${issue.message}`)
+  if (issues.length) throw new Error(issues.join('；'))
+  if (!result.code) throw new Error('编译产物为空')
+  const compiled = result.code.trim()
+  if (!compiled) throw new Error('编译产物为空')
+  if (utf8Size(compiled) > MAX_COMPILED_BYTES) throw new Error(`编译产物 ${Math.round(utf8Size(compiled) / 1024)}KB，超过 2MB 上限`)
+  // 只解析不执行：提前拦掉语法错误，避免把损坏的函数体传到后台。
+  try {
+    new Function('createWidgetComponent', 'tag', compiled)
+  } catch (err) {
+    throw new Error(`编译产物无法通过语法解析：${err instanceof Error ? err.message : '未知错误'}`)
+  }
+  return compiled
 }
 
 async function savePackageMeta(): Promise<WidgetPackage | null> {
@@ -416,20 +441,36 @@ async function upload(publish: boolean): Promise<void> {
   busy.value = publish ? 'upload-publish' : 'upload-draft'
   error.value = ''
   notice.value = ''
+  let compiled = ''
+  try {
+    // 本地预编译 + 语法/大小校验全部通过后，才允许调用上传接口。
+    compiled = compileForPublish()
+    pushLog('ok', `本地校验通过：源码 ${Math.round(utf8Size(code.value) / 1024)}KB，编译产物 ${Math.round(utf8Size(compiled) / 1024)}KB`)
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '编译失败'
+    error.value = `本地校验未通过：${reason}`
+    pushLog('error', `本地校验未通过：${reason}`)
+    busy.value = ''
+    return
+  }
   try {
     const pkg = await ensurePackage()
     if (!pkg) return
     const result = await createVersion(pkg.id, {
       manifest: currentManifest(),
       script: code.value,
+      compiled: compiled,
       publish,
     })
     selected.value = result.package
     versions.value = [result.item, ...versions.value.filter((v) => v.version !== result.item.version)]
     await refreshPackages()
+    const archive = result.item.has_compiled
+      ? `，编译产物 ${Math.round((result.item.compiled_size ?? compiled.length) / 1024)}KB`
+      : ''
     notice.value = publish
-      ? `已发布 v${result.item.version}（sha256 ${result.item.sha256.slice(0, 10)}…）`
-      : `已保存草稿 v${result.item.version}`
+      ? `已发布 v${result.item.version}（源码 ${Math.round(result.item.size / 1024)}KB${archive}）`
+      : `已保存草稿 v${result.item.version}${archive}`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '上传失败'
   } finally {
@@ -441,12 +482,28 @@ async function publishExisting(version: WidgetVersion): Promise<void> {
   if (!selected.value) return
   busy.value = `publish-${version.version}`
   error.value = ''
+  const tag = version.manifest.tag || manifest.tag.trim()
+  const slug = selected.value.slug
+  let compiled = ''
   try {
-    const result = await publishVersion(selected.value.id, version.version)
+    // 无论后端是否已有产物，都先在本地按发布版源码重新编译校验；旧草稿通过后补交 compiled。
+    const source = await downloadScript(selected.value.id, version.version)
+    compiled = compileForPublish(source, tag, slug)
+    pushLog('ok', `v${version.version} 本地校验通过：编译产物 ${Math.round(utf8Size(compiled) / 1024)}KB`)
+    if (version.has_compiled) compiled = ''
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '编译失败'
+    error.value = `本地校验未通过：${reason}`
+    pushLog('error', `v${version.version} 本地校验未通过：${reason}`)
+    busy.value = ''
+    return
+  }
+  try {
+    const result = await publishVersion(selected.value.id, version.version, compiled || undefined)
     selected.value = result.package
     versions.value = versions.value.map((v) => v.id === result.item.id ? result.item : v)
     await refreshPackages()
-    notice.value = `已发布 v${version.version}`
+    notice.value = `已发布 v${version.version}${result.item.has_compiled ? '（含预编译产物）' : ''}`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '发布失败'
   } finally {
@@ -575,7 +632,8 @@ onBeforeUnmount(() => {
             <div class="ver__top">
               <strong>v{{ ver.version }}</strong>
               <span class="tag" :class="ver.status">{{ ver.status }}</span>
-              <span class="ver__size">{{ (ver.size / 1024).toFixed(1) }}KB</span>
+              <span v-if="ver.has_compiled" class="tag compiled">预编译</span>
+              <span class="ver__size">{{ (ver.size / 1024).toFixed(1) }}KB<template v-if="ver.has_compiled"> / {{ ((ver.compiled_size || 0) / 1024).toFixed(1) }}KB</template></span>
             </div>
             <div class="ver__meta">{{ ver.manifest.tag }} · {{ ver.manifest.defaultSize }}</div>
             <div class="ver__ops">
@@ -722,6 +780,7 @@ p { margin: 4px 0 0; font-size: 12px; color: #94a3b8; }
 .tag { font-size: 9.5px; border-radius: 999px; padding: 1px 6px; background: rgba(148,163,184,.18); color: #cbd5e1; }
 .tag.published { background: rgba(34,197,94,.16); color: #86efac; }
 .tag.draft { background: rgba(234,179,8,.14); color: #fde68a; }
+.tag.compiled { background: rgba(56,189,248,.14); color: #7dd3fc; }
 .ver__size { margin-left: auto; font-size: 10px; color: #7c8ca3; }
 .ver__meta { font-size: 10px; color: #7c8ca3; margin: 2px 0 5px; }
 .ver__ops { display: flex; gap: 5px; }
@@ -792,6 +851,7 @@ button:disabled { opacity: .55; cursor: default; }
 .studio[data-theme='light'] .pkg.active { border-color: rgba(2,122,255,.5); background: #e8f1ff; }
 .studio[data-theme='light'] .ver { border-color: #e2e8f0; background: #f8fafc; }
 .studio[data-theme='light'] .tag { background: #eef2f7; color: #475569; }
+.studio[data-theme='light'] .tag.compiled { background: #e0f2fe; color: #0369a1; }
 .studio[data-theme='light'] .ver__ops button { border-color: #d6deea; background: #fff; color: #334155; }
 .studio[data-theme='light'] .preview-head { color: #334155; }
 .studio[data-theme='light'] .stage {

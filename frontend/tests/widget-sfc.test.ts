@@ -256,6 +256,31 @@ test('Todo SFC：state 响应式、computed、methods、widget-update、data 重
   todo.remove()
 })
 
+test('Compiler：function 模式生成无 import/export 的可执行函数体', () => {
+  const result = compileWidgetSfc(exampleSource('clock'), {
+    filename: 'community-clock.widget',
+    runtimeImport: '',
+    format: 'function',
+    tag: 'also-community-test-clock',
+  })
+  assert.equal(result.issues.length, 0)
+  assert.ok(result.code.includes('return { widget: __Widget, manifest: __manifest }'))
+  assert.ok(result.code.includes('__manifest.tag = tag'))
+  assert.ok(!/^\s*import\s/m.test(result.code), '函数体不能包含静态 import')
+  assert.ok(!result.code.includes('export default'), '函数体不能包含 export')
+  assert.equal(
+    typeof new Function('createWidgetComponent', 'tag', result.code),
+    'function',
+  )
+  assert.ok(result.manifest?.tag === 'also-community-test-clock')
+
+  const imported = compileWidgetSfc(
+    `<template><div /></template><script>\nimport { x } from 'pkg'\nexport default { value: x }\n</script>`,
+    { filename: 'imported.widget', runtimeImport: '', format: 'function' },
+  )
+  assert.ok(imported.issues.some((issue) => issue.block === 'script'))
+})
+
 test('Compiler：clock/todo 源文件编译无错误，生成代码与提交产物一致', () => {
   for (const name of ['clock', 'todo']) {
     const source = exampleSource(name)

@@ -14,10 +14,38 @@
 | 层 | 组件 | 源码位置 | 加载方式 |
 | --- | --- | --- | --- |
 | 系统内置 | 时钟、下班倒计时、天气预报 | 前端 Registry | 随前端构建 |
-| 系统动态 | 热搜、备忘录、纪念日、文件夹、待办、AI 工具箱、每日一言、全屏时钟、数字大写 | 后端数据库 `widget_versions.script` | `/v1/widgets/system/` + 按版本读取源码，在浏览器编译 |
-| 社区动态 | 用户通过 Studio 发布并设为 public 的组件 | 后端数据库 | `/v1/widgets/catalog/` + 按版本读取源码 |
+| 系统动态 | 热搜、备忘录、纪念日、文件夹、待办、AI 工具箱、每日一言、全屏时钟、数字大写 | 后端数据库 `widget_versions.script / compiled` | `/v1/widgets/system/` + `/runtime/` 读取预编译函数体 |
+| 社区动态 | 用户通过 Studio 发布并设为 public 的组件 | 后端数据库 `widget_versions.script / compiled` | `/v1/widgets/catalog/` + `/runtime/` 优先读取预编译函数体 |
 
 系统动态与社区动态卡片都只保存 `packageId + version + 配置`，不保存源码。
+
+### 动态组件运行原理
+
+```
+卡片(JSON)
+  └─ community: { packageId, version, tag, permissions, ... }
+       ↓ LitWidgetCell.reload()
+  ensureCommunityWidget(ref)
+       ├─ 命中已安装缓存 → 直接复用 runtime
+       ├─ GET /v1/widgets/{id}/versions/{version}/runtime/（公开版本 immutable 缓存）
+       ├─ 有 compiled → 直接执行预编译函数体，不加载编译器
+       ├─ 无 compiled → 回退 GET .../script/，首次编译时才 import('./compiler.ts')  ← 独立 chunk，不进入导航首屏
+       │     └─ compileWidgetSfc(source, { format: 'function' })
+       ├─ new Function('createWidgetComponent', 'tag', code)(createWidgetComponent, tag)
+       ├─ customElements.define(安装级唯一 tag, LitElement 子类)
+       └─ LitWidgetCell 挂载 <also-community-...>，注入 context/config
+```
+
+运行时的职责只做四件事：
+
+1. **注册**：同一个 `packageId@version` 只编译一次，同一 tag 只 define 一次；同包多版本用 tag 后缀共存。
+2. **驱动**：`.widget` 的 `state` 被轻量 Proxy 包一层，赋值后调用 `requestUpdate()`；模板渲染函数在组件定义时只 `new Function` 一次，不再每个实例重复编译。
+3. **求值**：`computed` 在一次 render 内缓存，模板多次引用同一 computed 不会重复计算；模板通过 `with(__ctx)` 读取 state/props/computed/methods。
+4. **回传**：组件调用 `emitUpdate` 发出带 `instanceId/cardId/widgetId/version` 的 `widget-update`；Host 校验来源后按 `merge/replace/remove` 合并，再持久化卡片 `data`。
+
+当前拆包结果：动态运行时公共 chunk 约 25 KB（gzip 约 9.6 KB），Vue SFC 编译器单独成 chunk（约 636 KB，gzip 约 200 KB），只在真正需要编译社区/系统动态组件时下载；不再随导航页首屏加载。
+
+> 安全边界：浏览器内 `new Function` 不是沙箱，动态组件仍拥有当前页面权限。现阶段用「社区组件点击预览后才执行」和发布审核降低风险；若未来要运行不可信第三方代码，应迁移到独立 iframe/Worker + 消息桥，而不是继续扩展字符串过滤。
 
 ---
 
@@ -321,17 +349,21 @@ defineWidget('also-my-widget', MyWidget)
 2. 左侧选择已有组件包，或直接编辑新草稿；
 3. 在 `.widget` 源码区写 `template / script / config / manifest / style`；
 4. 停止输入约 350ms 后自动编译预览（也可以点「刷新预览」强制重跑）；
-5. 「保存为草稿版本」→ 生成 vN，仅自己可见；
-6. 「保存并发布」→ 生成 vN 并标记 published；
+5. 「保存为草稿版本」→ 本地校验并预编译通过后生成 vN，仅自己可见；
+6. 「保存并发布」→ 本地校验并预编译通过后生成 vN 并标记 published；任一编译错误、manifest 非法、超限或产物语法错误都会阻止上传；
 7. 左侧版本列表可「载入」历史源码、「发布」草稿版本；
 8. 可见性改为 `public` 后，组件包进入公开目录（`GET /v1/widgets/catalog/`）；
 9. 右上角可切换亮色/暗色主题，首次进入默认亮色；预览区与新插入的脚手架会跟随主题。
 
 发布给别人用：
 
-- Studio 发布的版本保存的是 `.widget` 源码；`public + published` 后会出现在「组件中心 → 添加小组件 → 社区已发布」。
-- 社区卡片和内置组件一样使用「添加」按钮；添加时只把组件包 `packageId`、`version`、名称/尺寸等配置写入画布卡片，**不把源码写入 localStorage 或云端 JSON**。
-- 画布渲染该卡片时，`community-runtime.ts` 按 `packageId + version` 调用 `GET /v1/widgets/{id}/versions/{version}/script/` 从后端加载源码，再在浏览器内编译注册；源码与版本元数据始终保存在后端数据库。
+- Studio 在「保存为草稿 / 保存并发布」时先在本地完成校验：slug/name/tag、源码 1.5MB 与编译产物 2MB 上限、全部编译器 issue、产物 `new Function` 语法解析；全部通过后才生成 `format: 'function'` 的函数体，源码与编译产物一起上传。后端只校验大小与归属，不执行代码。
+- 已有版本点「发布」时也会重新下载该版本源码并在本地编译校验；没有 `compiled` 的旧草稿通过后补交产物，非 `.widget` 的历史 ESM/JS 会被阻止，避免把无法预编译的版本发布出去。
+- `public + published` 后会出现在「组件中心 → 添加小组件 → 社区已发布」。
+- 社区卡片和内置组件一样使用「添加」按钮；添加时只把组件包 `packageId`、`version`、名称/尺寸等配置写入画布卡片，**不把源码或编译产物写入 localStorage 或云端 JSON**。
+- 画布渲染该卡片时，`community-runtime.ts` 按 `packageId + version` 调用 `GET /v1/widgets/{id}/versions/{version}/runtime/`；有预编译产物就直接 `new Function` 执行，不再下载或运行 Vue 编译器。
+- 旧版本或历史草稿没有 `compiled` 时，`/runtime/` 自动回退返回 `.widget` 源码，前端才按需动态引入编译器现场编译；「发布」旧草稿时 Studio 也会先补编译并回填后端。
+- 预编译与源码现场编译共用 `X-Widget-Source-SHA256` 生成安装级 tag，同一版本在两种加载路径下不会注册成两个 Web Component。
 - 内置组件不受影响，仍直接走 Registry。历史卡片如果曾内嵌 `community.source`，加载时会被自动剥离并回写无源码版本。
 
 仓库内置示例：`frontend/src/widget-studio/examples/clock.widget`、`todo.widget`，可直接点 Studio 顶部「示例 · 时钟 / 示例 · 待办」载入。
@@ -353,10 +385,10 @@ defineWidget('also-my-widget', MyWidget)
 
 发布安全边界：
 
-- 服务端只校验形状、大小、归属，**不执行、不编译、不渲染**用户脚本；
+- 服务端只校验形状、大小、归属，**不执行、不编译、不渲染**用户脚本；编译由发布端浏览器完成，后端只存档函数体；
 - 草稿脚本只有作者可读；匿名只能读 `published + public` 的已发布版本；
-- 脚本按 sha256 记录，下载响应带 `X-Widget-SHA256`；
-- 公开脚本使用 `Cache-Control: immutable`，版本内容不可变。
+- 源码与编译产物分别按 sha256 记录，下载响应带 `X-Widget-SHA256` / `X-Widget-Source-SHA256`；
+- 公开脚本使用 `Cache-Control: immutable`，版本内容不可变；编译产物上限 2 MB。
 
 ---
 
@@ -373,9 +405,10 @@ defineWidget('also-my-widget', MyWidget)
 | GET | `/v1/widgets/{id}/` | 我的包详情 + 版本列表 |
 | PATCH | `/v1/widgets/{id}/` | 改名/简介/可见性/状态 |
 | DELETE | `/v1/widgets/{id}/` | 删除包与全部版本 |
-| POST | `/v1/widgets/{id}/versions/` | 上传版本（`manifest` + `script` + `publish`） |
-| POST | `/v1/widgets/{id}/versions/{version}/publish/` | 发布指定版本 |
-| GET | `/v1/widgets/{id}/versions/{version}/script/` | 读取脚本（作者或公开已发布） |
+| POST | `/v1/widgets/{id}/versions/` | 上传版本（`manifest` + `script` + 可选 `compiled` + `publish`） |
+| POST | `/v1/widgets/{id}/versions/{version}/publish/` | 发布指定版本（可补交 `compiled`；已有不同产物返回 `409 COMPILED_CONFLICT`） |
+| GET | `/v1/widgets/{id}/versions/{version}/script/` | 读取源码（作者或公开已发布） |
+| GET | `/v1/widgets/{id}/versions/{version}/runtime/` | 读取运行时产物：有 `compiled` 返回函数体，否则回退源码 |
 
 所有接口采用 Django 风格，路径以 `/` 结尾；不要省略末尾斜杠。
 
@@ -392,7 +425,7 @@ defineWidget('also-my-widget', MyWidget)
 python backend/scripts/build_system_widgets.py
 ```
 
-种子源码变化会自动发布新版本。`system-*` 包使用内部作者 `also-system`，不会出现在「我的组件」或社区公开目录。
+种子源码或预编译产物变化会自动发布新版本。生成脚本会调用 Node 预编译 9 个系统组件，把 `compiled` 一并写入 `system_widgets.json`；启动时 `seed_system_widgets()` 会幂等补齐 `compiled` 相关列。`system-*` 包使用内部作者 `also-system`，不会出现在「我的组件」或社区公开目录。
 
 ---
 

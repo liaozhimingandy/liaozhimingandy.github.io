@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -244,6 +245,12 @@ def main() -> None:
     OUTPUT.write_text(
         json.dumps({"items": items}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+    )
+    # 统一用前端编译器生成可执行函数体，发布时前端与系统种子共享同一种运行时产物。
+    subprocess.run(
+        ["node", str(ROOT / "frontend" / "scripts" / "compile-system-widgets.mjs"), str(OUTPUT)],
+        cwd=ROOT,
+        check=True,
     )
     print(f"wrote {len(items)} system widgets -> {OUTPUT}")
 
