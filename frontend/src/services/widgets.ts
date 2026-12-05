@@ -9,7 +9,7 @@ export interface WidgetManifest {
   version: number
   tag: string
   defaultSize?: 'small' | 'medium' | 'large'
-  permissions?: Array<'storage' | 'http' | 'location' | 'router' | 'clipboard' | 'fullscreen'>
+  permissions?: Array<'storage' | 'http' | 'location' | 'router' | 'clipboard' | 'fullscreen' | 'auth'>
   author?: string
 }
 

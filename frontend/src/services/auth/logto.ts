@@ -13,7 +13,7 @@
  *     由 useSafeKeep 依据「意图 + 已登录」续做，才是可闭环的判据。
  */
 import LogtoClient from '@logto/browser'
-import { logtoConfig, type LogtoConfig } from '@/config.ts'
+import { logtoConfig, type LogtoConfig } from '../../config.ts'
 import { isCallbackError, oauthCallbackUrl } from './callback.ts'
 
 let client: LogtoClient | null = null

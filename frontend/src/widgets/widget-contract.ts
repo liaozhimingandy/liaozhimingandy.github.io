@@ -31,6 +31,7 @@ export type WidgetPermission =
   | 'clipboard'
   | 'fullscreen'
   | 'router'
+  | 'auth'
 
 export type WidgetSizeTier = 'small' | 'medium' | 'large'
 
@@ -266,6 +267,20 @@ export interface WidgetRouter {
   open(url: string, options?: { newTab?: boolean }): Promise<void> | void
 }
 
+/** 登录用户展示信息；只用于 UI，不包含 access token 或身份凭据。 */
+export interface WidgetAuthUser {
+  sub: string
+  name: string
+  email: string
+  picture: string
+}
+
+/** 宿主登录态能力；未登录、未配置或未声明 auth 权限时返回 null/false。 */
+export interface WidgetAuth {
+  isAuthenticated(): Promise<boolean>
+  getUser(): Promise<WidgetAuthUser | null>
+}
+
 /** Host 注入组件的完整上下文；不得暴露 Vue / Host 内部对象。 */
 export interface WidgetContext {
   readonly widgetId: WidgetId
@@ -278,6 +293,8 @@ export interface WidgetContext {
   readonly http: WidgetHttp
   readonly device: WidgetDevice
   readonly router: WidgetRouter
+  /** 登录态只读能力；manifest 未声明 auth 时统一返回未登录。 */
+  readonly auth: WidgetAuth
 }
 
 export type WidgetContextErrorCode =
@@ -428,7 +445,7 @@ export function validateWidgetManifest(manifest: WidgetManifest): string[] {
 
 export function isWidgetPermission(value: unknown): value is WidgetPermission {
   return typeof value === 'string'
-    && ['storage', 'http', 'location', 'clipboard', 'fullscreen', 'router'].includes(value)
+    && ['storage', 'http', 'location', 'clipboard', 'fullscreen', 'router', 'auth'].includes(value)
 }
 
 export function isWidgetPlatform(value: unknown): value is WidgetPlatform {

@@ -50,7 +50,7 @@ const form = reactive({
 const manifest = reactive({
   tag: 'also-my-widget',
   defaultSize: 'medium' as 'small' | 'medium' | 'large',
-  permissions: [] as Array<'storage' | 'http' | 'location' | 'router' | 'clipboard' | 'fullscreen'>,
+  permissions: [] as Array<'storage' | 'http' | 'location' | 'router' | 'clipboard' | 'fullscreen' | 'auth'>,
 })
 const code = ref('')
 const previewSrc = ref('')
@@ -84,6 +84,7 @@ const PERMISSIONS = [
   { id: 'router', label: '打开链接' },
   { id: 'clipboard', label: '剪贴板' },
   { id: 'fullscreen', label: '全屏' },
+  { id: 'auth', label: '登录信息' },
 ] as const
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/

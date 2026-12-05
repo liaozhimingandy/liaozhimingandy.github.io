@@ -15,7 +15,9 @@ import type {
   WidgetCardConfig,
   WidgetContext,
   WidgetLifecycle,
+  WidgetPermission,
 } from '@/widgets/widget-contract.ts'
+import { hostWidgetAuth } from '@/widgets/host-auth.ts'
 
 type PreviewSize = 'small' | 'medium' | 'large'
 
@@ -48,14 +50,14 @@ export default defineComponent({
       }
     }
 
-    function makeContext(manifestTag: string): WidgetContext {
+    function makeContext(manifestTag: string, permissions: readonly WidgetPermission[]): WidgetContext {
       const storage = sharedStorage()
       return {
         widgetId: `studio.${manifestTag}`,
         instanceId: `studio-${seq}`,
         cardId: `studio-card-${seq}`,
         platform: 'web',
-        permissions: [],
+        permissions,
         storage,
         http: {
           async get<T>(url: string) {
@@ -85,6 +87,7 @@ export default defineComponent({
             else window.location.assign(url)
           },
         },
+        auth: permissions.includes('auth') ? hostWidgetAuth : { async isAuthenticated() { return false }, async getUser() { return null } },
       } as WidgetContext
     }
 
@@ -177,7 +180,7 @@ export default defineComponent({
       seq += 1
       const size = props.size === 'small' || props.size === 'large' ? props.size : 'medium'
       current = el
-      el.context = makeContext(tag)
+      el.context = makeContext(tag, result.manifest?.permissions ?? [])
       el.config = makeConfig(tag, size)
       stage.value?.appendChild(el)
       try {

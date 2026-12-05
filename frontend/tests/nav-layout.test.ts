@@ -1341,6 +1341,12 @@ test('第四十六轮：AI 提示词文档 + Studio 复制按钮 + 校验内联�
   assert.match(prompt, /manifest\.permissions|permissions 只能从/, '提示词说明权限声明')
   assert.match(prompt, /tag 必须包含连字符/, '提示词说明 tag 规则')
   assert.match(prompt, /slug: \$\{slug\}|用户需求/, '提示词附带当前 Studio 上下文和需求占位')
+  assert.match(prompt, /先等需求，不要立即写代码/, '提示词要求模型先等用户需求')
+  assert.match(prompt, /先向用户提问|只会先提问|只回复一句/, '未填需求时模型应先反问')
+  assert.match(prompt, /this\.context\.auth\.getUser/, '提示词覆盖登录信息读取')
+  assert.match(prompt, /onWidgetUpdate\(changes\)/, '提示词覆盖宿主数据更新通知')
+  assert.match(prompt, /changes\.config\.data/, '提示词说明新数据位置')
+  assert.match(prompt, /permissions.*auth/, '提示词说明 auth 权限')
 
   const studio = read('views/WidgetStudioView.vue')
   assert.match(studio, /buildWidgetAiPrompt/, 'Studio 复用提示词构建函数')
@@ -1350,9 +1356,39 @@ test('第四十六轮：AI 提示词文档 + Studio 复制按钮 + 校验内联�
   assert.match(studio, /validationState/, '校验结果写入内联状态')
   assert.match(studio, /class="validation-status"/, '校验状态显示在按钮附近')
   assert.match(studio, /校验通过 · 源码/, '成功状态包含体积与耗时')
+  assert.match(studio, /label: '登录信息'|登录信息/, 'Studio 可声明 auth 权限')
+
+  const context = read('widgets/widget-context.ts')
+  assert.match(context, /WidgetAuth/, 'Context 暴露登录态能力')
+  assert.match(context, /gateAuth|permissions\.includes\('auth'\)/, '未声明 auth 时拒绝读取登录信息')
+  const host = read('navigation/components/LitWidgetCell.vue')
+  assert.match(host, /hostWidgetAuth/, '宿主注入真实登录态适配器')
+  const preview = read('views/StudioSfcPreview.vue')
+  assert.match(preview, /result\.manifest\?\.permissions/, 'Studio 预览按 manifest 注入权限')
 
   const doc = readSource('docs/widget-llm-prompt.md')
   assert.match(doc, /给大模型的小组件生成提示词/, '提示词文档存在')
   assert.match(doc, /推荐使用流程/, '文档说明复制后交给大模型的流程')
   assert.match(doc, /复制 AI 提示词/, '文档与 Studio 按钮对应')
+  assert.match(doc, /先掌握 Also 动态小组件规范|先等需求/, '文档说明模型先学规范再等需求')
+  assert.match(doc, /宿主程序与小组件如何交互/, '文档覆盖宿主交互模型')
+})
+
+test('第四十七轮：登录态能力按 manifest auth 权限开放', async () => {
+  const { createContext } = await import('../src/widgets/widget-context.ts')
+  const auth = {
+    async isAuthenticated() { return true },
+    async getUser() { return { sub: 'u-1', name: '测试用户', email: 'u@example.com', picture: '' } },
+  }
+  const denied = createContext({
+    widgetId: 'studio.demo', instanceId: 'i-1', cardId: 'c-1', permissions: [],
+  }, { auth })
+  assert.equal(await denied.auth.isAuthenticated(), false, '未声明 auth 时视为未登录')
+  assert.equal(await denied.auth.getUser(), null, '未声明 auth 时不返回用户信息')
+
+  const allowed = createContext({
+    widgetId: 'studio.demo', instanceId: 'i-2', cardId: 'c-2', permissions: ['auth'],
+  }, { auth })
+  assert.equal(await allowed.auth.isAuthenticated(), true, '声明 auth 后可读登录态')
+  assert.equal((await allowed.auth.getUser())?.name, '测试用户', '返回宿主注入的展示信息')
 })

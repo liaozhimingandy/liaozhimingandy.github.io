@@ -12,6 +12,8 @@
  */
 
 import type {
+  WidgetAuth,
+  WidgetAuthUser,
   WidgetContext,
   WidgetDevice,
   WidgetGeoPoint,
@@ -25,6 +27,8 @@ import type {
 
 // 兼容旧导入：Context 类型现在由 widget-contract 统一拥有，运行时实现留在本文件。
 export type {
+  WidgetAuth,
+  WidgetAuthUser,
   WidgetContext,
   WidgetDevice,
   WidgetGeoPoint,
@@ -494,6 +498,25 @@ function nativeRouter(): WidgetRouter {
 }
 
 /* ------------------------------------------------------------------ */
+/* 登录态适配                                                           */
+/* ------------------------------------------------------------------ */
+
+const NO_AUTH: WidgetAuth = {
+  async isAuthenticated(): Promise<boolean> {
+    return false
+  },
+  async getUser(): Promise<WidgetAuthUser | null> {
+    return null
+  },
+}
+
+/** 即使宿主注入了登录能力，组件没在 manifest 声明 auth 也一律视为未登录。 */
+function gateAuth(auth: WidgetAuth | undefined, permissions: readonly WidgetPermission[]): WidgetAuth {
+  if (!auth || !permissions.includes('auth')) return NO_AUTH
+  return auth
+}
+
+/* ------------------------------------------------------------------ */
 /* 工厂                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -519,7 +542,7 @@ export function createWidgetInstanceId(): string {
 
 export function createContext(
   identity: string | WidgetContextIdentity,
-  options: { platform?: WidgetPlatform } = {},
+  options: { platform?: WidgetPlatform; auth?: WidgetAuth } = {},
 ): WidgetContext {
   const ids: WidgetContextIdentity = typeof identity === 'string'
     ? { widgetId: identity, instanceId: identity, cardId: identity, permissions: [] }
@@ -557,5 +580,6 @@ export function createContext(
     http,
     device,
     router,
+    auth: gateAuth(options.auth, ids.permissions ?? []),
   }
 }

@@ -112,7 +112,7 @@ import {
 - `tag`：必须是包含连字符的自定义元素名（`^[a-z][a-z0-9]*-[a-z0-9-]+$`）。不同版本如需并存，必须使用不同 tag（如 `also-my-weather-v2`）。
 - `version`：**正整数**，与服务端分配一致；前端卡片的 `widgetVersion` 也是整数。
 - `defaultSize`：`small`(1×1) / `medium`(2×1) / `large`(2×2)。
-- `permissions`：`storage` / `http` / `location` / `router` / `clipboard` / `fullscreen`，仅声明实际使用的项。
+- `permissions`：`storage` / `http` / `location` / `router` / `clipboard` / `fullscreen` / `auth`，仅声明实际使用的项；读取登录信息必须声明 `auth`。
 
 ### 3.2 组件
 
@@ -197,7 +197,7 @@ emitWidgetUpdate<{ city: string }>(this, 'my-weather', { city: '广州' })
 
 1. 合并到卡片 `data`；
 2. 走既有保存 / 本地持久化 / 云同步链路；
-3. 再以新的 `config.data` 回传组件（组件应能在 `updated()` 中消化变化，不要假设自己持有唯一数据源）。
+3. 再以新的 `config.data` 回传组件；SFC 组件通过 `onWidgetUpdate({ reason: 'data', config })` 接收，`this.data` 也已是新快照，不要假设自己持有唯一数据源。
 
 事件必须是 `bubbles: true` 且 `composed: true`；`emitWidgetUpdate` 已处理。
 
@@ -213,6 +213,7 @@ emitWidgetUpdate<{ city: string }>(this, 'my-weather', { city: '广州' })
 | 打开链接 | `context.router.open(url)` | 宿主决定新标签/应用内路由/系统浏览器 |
 | 剪贴板 | `context.device.clipboard?.writeText(text)` | Web Clipboard API + `execCommand` 降级；原生走桥 |
 | 全屏 | `context.device.fullscreen?.enter/exit/isActive()` | Web Fullscreen API；原生窗口全屏 |
+| 登录信息 | `context.auth.isAuthenticated()` / `context.auth.getUser()` | 只返回展示信息 `{ sub, name, email, picture }` 或 null；manifest 必须声明 `auth`，不暴露 token |
 
 > 如果组件需要「整块屏幕只显示自己」，例如屏保时钟，优先对**组件宿主元素**调用
 > `requestFullscreen()`，不要对 `document.documentElement` 调用：前者进入浏览器全屏时
@@ -226,9 +227,35 @@ emitWidgetUpdate<{ city: string }>(this, 'my-weather', { city: '广州' })
 
 平台嗅探由 `createContext()` 完成，组件不需要判断 Web/Electron/Tauri/鸿蒙/iOS/Android。
 
-**权限与能力要匹配**：manifest 声明 `location` 才应调用定位；声明 `clipboard` 才应写剪贴板。宿主可据此做权限提示或拒绝注入。
+**权限与能力要匹配**：manifest 声明 `location` 才应调用定位；声明 `clipboard` 才应写剪贴板；声明 `auth` 才应读取登录信息。宿主可据此做权限提示或拒绝注入；未声明 `auth` 时 `getUser()` 恒为 null。
 
-### 4.1 原生桥协议
+### 4.1 宿主 ↔ 组件的数据与登录态交互
+
+**宿主 → 组件**：
+
+- `context`（只读身份与能力）、`config`（props + 持久化 data + 布局）、`layout` 由 `LitWidgetCell` 通过 property 注入；
+- 首次挂载读 `this.data`、`this.props`；模板会直接渲染这些字段；
+- 卡片 data/config/layout 变化时，Host 不重建组件，只更新 property，并调用 `onWidgetUpdate({ reason, config })`；
+- SFC 中 `reason` 当前为 `data` / `config` / `layout`，新数据在 `changes.config.data`，新 props 在 `changes.config.config.value`。
+
+**组件 → 宿主**：
+
+- `this.emitUpdate(patch)` 发出 `widget-update`；Host 校验 `widgetId/instanceId/cardId/version` 后按 `merge` 合并并持久化；
+- 需要整份替换时用 `{ operation: 'replace' }`，删除字段用 `{ remove: ['key'] }`；
+- 持久化完成后，Host 会把新 `config.data` 重新注入，组件随后收到 `onWidgetUpdate`，所以不要在本地缓存后拒绝接受宿主更新。
+
+**登录信息**：
+
+```js
+async onWidgetMount() {
+  const user = await this.context.auth.getUser()
+  this.state.userName = user?.name || '游客'
+}
+```
+
+`getUser()` 只返回 `{ sub, name, email, picture }` 或 `null`，不会返回 access token；未登录时必须提供游客态，且不要把不必要的邮箱/头像写入持久化数据。
+
+### 4.2 原生桥协议
 
 宿主与原生容器之间的信封：
 

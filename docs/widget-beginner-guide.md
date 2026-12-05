@@ -260,6 +260,7 @@ export default {
 | `router` | 需要打开网址或切换导航页 |
 | `clipboard` | 需要复制文本 |
 | `fullscreen` | 需要全屏时钟/屏保 |
+| `auth` | 需要显示当前登录用户信息 |
 
 不需要就留空：`"permissions": []`。多填权限会让用户不敢添加，也可能审核不通过。
 
@@ -285,7 +286,25 @@ const value = await this.context.storage.get('key')
 
 // 获取定位
 const pos = await this.context.device.getLocation()
+
+// 获取登录信息（manifest 需要声明 "auth"）
+const user = await this.context.auth.getUser()
+// 返回 { sub, name, email, picture } 或 null（未登录）
 ```
+
+### 宿主更新数据后，组件怎么知道
+
+组件持久化的数据用 `this.emitUpdate()` 回传，宿主保存后会重新注入 `this.data`，并调用：
+
+```js
+onWidgetUpdate(changes) {
+  if (changes.reason === 'data') {
+    this.state.notes = changes.config.data.notes ?? []
+  }
+}
+```
+
+模板会自动重新渲染；`onWidgetUpdate` 用来把新数据同步到内部 state，或重新计算/重新请求。
 
 ### 为什么不能直接写 `fetch` / `localStorage`
 
@@ -376,6 +395,7 @@ const pos = await this.context.device.getLocation()
 | 请求网络 | `this.context.http.get()` + `permissions: ["http"]` |
 | 打开网址 | `this.context.router.open()` + `permissions: ["router"]` |
 | 复制内容 | `this.context.device.clipboard.writeText()` + `permissions: ["clipboard"]` |
+| 显示登录用户 | `this.context.auth.getUser()` + `permissions: ["auth"]` |
 | 发布给别人 | Studio 右侧「公开 + 发布」 |
 
 ---

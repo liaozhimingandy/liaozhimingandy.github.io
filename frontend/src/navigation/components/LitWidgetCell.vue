@@ -30,6 +30,7 @@ import {
 } from '../../widgets/official-widgets.ts'
 import { sfcWidgetByKey, sfcWidgetById } from '../../widget-sfc/sfc-widgets.ts'
 import { ensureCommunityWidget } from '../../widget-sfc/community-runtime.ts'
+import { hostWidgetAuth } from '../../widgets/host-auth.ts'
 import {
   WIDGET_EVENTS,
   type WidgetCardConfig,
@@ -217,7 +218,7 @@ async function reload(): Promise<void> {
         instanceId: instanceId.value,
         cardId: props.card.id,
         permissions: runtime.manifest.permissions ?? [],
-      })
+      }, { auth: hostWidgetAuth })
       ready.value = true
       void afterReady()
     } catch (error) {
@@ -254,7 +255,7 @@ async function reload(): Promise<void> {
     instanceId: instanceId.value,
     cardId: props.card.id,
     permissions: result.widget.manifest.permissions ?? [],
-  })
+  }, { auth: hostWidgetAuth })
 
   if (result.widget.degraded) {
     console.warn('[widget-registry] 组件版本降级', {
