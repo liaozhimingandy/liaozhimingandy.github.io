@@ -43,7 +43,7 @@
 3. **求值**：`computed` 在一次 render 内缓存，模板多次引用同一 computed 不会重复计算；模板通过 `with(__ctx)` 读取 state/props/computed/methods。
 4. **回传**：组件调用 `emitUpdate` 发出带 `instanceId/cardId/widgetId/version` 的 `widget-update`；Host 校验来源后按 `merge/replace/remove` 合并，再持久化卡片 `data`。
 
-当前拆包结果：动态运行时公共 chunk 约 25 KB（gzip 约 9.6 KB），Vue SFC 编译器单独成 chunk（约 636 KB，gzip 约 200 KB），只在真正需要编译社区/系统动态组件时下载；不再随导航页首屏加载。
+当前拆包结果：动态运行时公共 chunk 约 25 KB（gzip 约 9.6 KB），Vue SFC 编译器单独成 chunk（约 636 KB，gzip 约 200 KB），只在真正需要编译社区/系统动态组件时下载；不再随导航页首屏加载。入口 `index` chunk 约 601 KB（gzip 约 162 KB），TDesign 从全量插件注册改为 32 个实际使用组件按需注册，JS 入口从约 1,330 KB 降到 601 KB，TDesign CSS 从约 482 KB 降到约 300 KB；各业务页面与 Widget Studio 仍按路由动态加载。
 
 > 安全边界：浏览器内 `new Function` 不是沙箱，动态组件仍拥有当前页面权限。现阶段用「社区组件点击预览后才执行」和发布审核降低风险；若未来要运行不可信第三方代码，应迁移到独立 iframe/Worker + 消息桥，而不是继续扩展字符串过滤。
 
@@ -308,7 +308,8 @@ defineWidget('also-my-widget', MyWidget)
 
 ### 6.1 版本规则
 
-- 服务端为每次上传分配 `latest_version + 1`，客户端不能自选版本号；
+- 服务端为每次内容变化分配 `latest_version + 1`，客户端不能自选版本号；
+- 同一份源码 + 同一份 manifest 不会重复生成版本：保存草稿直接复用最新草稿，点发布则把该草稿转为 `published`，接口返回 `reused: true`；
 - 版本一旦发布不可修改，只能发新版本；
 - 前端卡片的 `widgetVersion` 是整数；云同步只同步这个整数与 `data`，不同步脚本。
 
@@ -349,11 +350,12 @@ defineWidget('also-my-widget', MyWidget)
 2. 左侧选择已有组件包，或直接编辑新草稿；
 3. 在 `.widget` 源码区写 `template / script / config / manifest / style`；
 4. 停止输入约 350ms 后自动编译预览（也可以点「刷新预览」强制重跑）；
-5. 「保存为草稿版本」→ 本地校验并预编译通过后生成 vN，仅自己可见；
-6. 「保存并发布」→ 本地校验并预编译通过后生成 vN 并标记 published；任一编译错误、manifest 非法、超限或产物语法错误都会阻止上传；
-7. 左侧版本列表可「载入」历史源码、「发布」草稿版本；
-8. 可见性改为 `public` 后，组件包进入公开目录（`GET /v1/widgets/catalog/`）；
-9. 右上角可切换亮色/暗色主题，首次进入默认亮色；预览区与新插入的脚手架会跟随主题。
+5. 底部「校验」按钮可单独执行本地校验，不创建包也不上传；结果和耗时写入预览日志；
+6. 「保存为草稿版本」→ 本地校验并预编译通过后生成 vN，仅自己可见；内容与最新草稿完全一致时直接复用，不生成新版本；
+7. 「保存并发布」→ 本地校验并预编译通过后生成 vN 并标记 published；源码和 manifest 都没变时不会重复生成版本；
+8. 左侧版本列表可「载入」历史源码、「发布」草稿版本；
+9. 可见性改为 `public` 后，组件包进入公开目录（`GET /v1/widgets/catalog/`）；
+10. 右上角可切换亮色/暗色主题，首次进入默认亮色；预览区与新插入的脚手架会跟随主题。
 
 发布给别人用：
 
@@ -405,7 +407,7 @@ defineWidget('also-my-widget', MyWidget)
 | GET | `/v1/widgets/{id}/` | 我的包详情 + 版本列表 |
 | PATCH | `/v1/widgets/{id}/` | 改名/简介/可见性/状态 |
 | DELETE | `/v1/widgets/{id}/` | 删除包与全部版本 |
-| POST | `/v1/widgets/{id}/versions/` | 上传版本（`manifest` + `script` + 可选 `compiled` + `publish`） |
+| POST | `/v1/widgets/{id}/versions/` | 上传版本（`manifest` + `script` + 可选 `compiled` + `publish`）；内容未变返回 `reused: true` 不建新版本 |
 | POST | `/v1/widgets/{id}/versions/{version}/publish/` | 发布指定版本（可补交 `compiled`；已有不同产物返回 `409 COMPILED_CONFLICT`） |
 | GET | `/v1/widgets/{id}/versions/{version}/script/` | 读取源码（作者或公开已发布） |
 | GET | `/v1/widgets/{id}/versions/{version}/runtime/` | 读取运行时产物：有 `compiled` 返回函数体，否则回退源码 |

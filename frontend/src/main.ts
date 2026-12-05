@@ -4,14 +4,25 @@ import router from './router'
 import { initAuth } from '@/services/auth/logto.ts'
 import { hasRestoreIntent, sessionRestoreStore, shouldRestoreRoute } from '@/services/auth/restoreIntent.ts'
 
-// TDesign Vue Next：全量注册 + 全局基础样式（组件外观为未分层 CSS，不受 Tailwind preflight 影响）
-import TDesign from 'tdesign-vue-next'
+// TDesign Vue Next：按实际使用的组件按需注册，避免全量组件 + 全量 CSS 进入首屏。
+// 每个组件入口自带样式，因此下面只额外引入全局设计令牌。
+import {
+  Alert, Avatar, Badge, Button, Card, Checkbox, Col, Dialog, Divider, Drawer,
+  Dropdown, FormItem, Input, InputNumber, Link, Loading, Option, Pagination, Progress,
+  Row, Select, StepItem, Steps, Switch, TabPanel, Table, Tabs, Tag, Textarea, Tooltip,
+} from 'tdesign-vue-next'
 import 'tdesign-vue-next/es/style/index.css'
 
 // 主题与工具样式：顺序敏感——先令牌覆盖，再 Tailwind 工具类与少量复用样式
 import './styles/theme.css'
 import './styles/global.css'
 import './styles/navigation.css'
+
+const TDESIGN_COMPONENTS = [
+  Alert, Avatar, Badge, Button, Card, Checkbox, Col, Dialog, Divider, Drawer,
+  Dropdown, FormItem, Input, InputNumber, Link, Loading, Option, Pagination, Progress,
+  Row, Select, StepItem, Steps, Switch, TabPanel, Table, Tabs, Tag, Textarea, Tooltip,
+]
 
 /**
  * 挂载前先处理 Logto OAuth 回调：
@@ -43,7 +54,9 @@ async function boot(): Promise<void> {
     hasRestoreIntent(sessionRestoreStore()) &&
     shouldRestoreRoute(window.location.hash)
 
-  createApp(App).use(router).use(TDesign).mount('#app')
+  const app = createApp(App).use(router)
+  for (const component of TDESIGN_COMPONENTS) app.use(component)
+  app.mount('#app')
 
   void router.isReady().then(() => {
     // 等 router 完成初始导航后再 replace，避免与初始导航竞争

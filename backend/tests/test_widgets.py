@@ -46,6 +46,32 @@ class TestWidgetPublish(unittest.TestCase):
             self.assertTrue(draft.json()["item"]["compiled_sha256"])
             self.assertGreater(draft.json()["item"]["compiled_size"], 0)
 
+            # 完全相同的源码 + manifest 不重复生成版本
+            same_draft = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
+                "manifest": {"name": "演示组件", "tag": "x-demo-widget", "defaultSize": "small",
+                             "permissions": ["storage", "clipboard"]},
+                "script": SCRIPT, "publish": False,
+                "compiled": COMPILED,
+            })
+            self.assertEqual(same_draft.status_code, 200, same_draft.text)
+            self.assertTrue(same_draft.json()["reused"])
+            self.assertTrue(same_draft.json()["unchanged"])
+            self.assertEqual(same_draft.json()["item"]["version"], 1)
+
+            # 同一草稿点击发布：复用该版本，不额外生成 v2
+            publish_same = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
+                "manifest": {"name": "演示组件", "tag": "x-demo-widget", "defaultSize": "small",
+                             "permissions": ["storage", "clipboard"]},
+                "script": SCRIPT, "publish": True,
+                "compiled": COMPILED,
+            })
+            self.assertEqual(publish_same.status_code, 200, publish_same.text)
+            self.assertTrue(publish_same.json()["reused"])
+            self.assertFalse(publish_same.json()["unchanged"])
+            self.assertEqual(publish_same.json()["item"]["version"], 1)
+            self.assertEqual(publish_same.json()["item"]["status"], "published")
+            self.assertEqual(publish_same.json()["package"]["latest_version"], 1)
+
             # 连续保存草稿：版本号必须递增，不能撞 (widget_id, version) 唯一约束
             draft2 = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
                 "manifest": {"name": "演示组件", "tag": "x-demo-widget-v2"},

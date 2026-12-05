@@ -53,6 +53,9 @@ export interface WidgetDetail {
 export interface CreateVersionResult {
   item: WidgetVersion
   package: WidgetPackage
+  /** 源码与 manifest 和最新版本完全一致时复用旧版本，不再生成新版本号。 */
+  reused?: boolean
+  unchanged?: boolean
 }
 
 export async function listMyWidgets(): Promise<WidgetPackage[]> {

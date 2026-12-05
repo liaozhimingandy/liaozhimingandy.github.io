@@ -332,13 +332,51 @@ async def create_version(
         raise _api_error(413, "SCRIPT_TOO_LARGE", "脚本超过 1.5MB 上限")
     if "</script" in script.lower() and not _looks_like_widget_sfc(script):
         raise _api_error(422, "INVALID_SCRIPT", "请发布自包含 ESM/JS 脚本；.widget SFC 源码需包含 template/manifest 块")
-    version = row.latest_version + 1
-    # latest_version 只表示「最高已发布版本」，草稿版本可能已经更高；
-    # 新版本号必须取全部版本的最大值 +1，否则重复保存草稿会撞唯一约束。
+    script_sha = hashlib.sha256(script.encode("utf-8")).hexdigest()
     last = (await session.exec(
         select(WidgetVersion).where(WidgetVersion.widget_id == row.id)
         .order_by(WidgetVersion.version.desc()).limit(1)
     )).first()
+
+    # 幂等：同一份源码 + 同一份 manifest 不重复生成版本。
+    # 如果最新版本还是草稿，用户点「发布」时直接把它转为 published。
+    if last is not None and last.sha256 == script_sha:
+        incoming_manifest = _normalize_manifest(
+            payload.manifest, slug=row.slug, version=last.version, fallback_name=row.name,
+        )
+        if incoming_manifest == last.manifest:
+            changed = False
+            if compiled and last.status != "published":
+                if not last.compiled or last.compiled != compiled:
+                    last.compiled = compiled
+                    last.compiled_sha256 = hashlib.sha256(compiled.encode("utf-8")).hexdigest()
+                    last.compiled_size = len(compiled.encode("utf-8"))
+                    changed = True
+            if payload.publish and last.status != "published":
+                last.status = "published"
+                last.published_at = utcnow()
+                changed = True
+            if payload.publish and row.status != "published":
+                row.status = "published"
+                changed = True
+            if payload.publish:
+                row.latest_version = max(row.latest_version, last.version)
+                row.manifest = last.manifest
+            if changed:
+                row.updated_at = utcnow()
+                await session.commit()
+                await session.refresh(last)
+                await session.refresh(row)
+            return {
+                "item": last.to_public(),
+                "package": row.to_public(),
+                "reused": True,
+                "unchanged": not changed,
+            }
+
+    version = row.latest_version + 1
+    # latest_version 只表示「最高已发布版本」，草稿版本可能已经更高；
+    # 新版本号必须取全部版本的最大值 +1，否则重复保存草稿会撞唯一约束。
     if last is not None:
         version = max(version, last.version + 1)
     manifest = _normalize_manifest(

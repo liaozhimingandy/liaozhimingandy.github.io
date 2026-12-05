@@ -350,6 +350,31 @@ function utf8Size(value: string): number {
   return new TextEncoder().encode(value).length
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) return ''
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function manifestSignature(value: Partial<WidgetManifest>): string {
+  return JSON.stringify({
+    slug: value.slug ?? '',
+    name: value.name ?? '',
+    description: value.description ?? '',
+    tag: value.tag ?? '',
+    defaultSize: value.defaultSize ?? 'medium',
+    permissions: [...(value.permissions ?? [])].sort(),
+    author: value.author ?? '',
+  })
+}
+
+/** 内容完全一致时复用旧版本，避免“没改任何东西却连点出 v2/v3”。 */
+async function sameAsVersion(version: WidgetVersion): Promise<boolean> {
+  if (manifestSignature(currentManifest()) !== manifestSignature(version.manifest)) return false
+  const digest = await sha256Hex(code.value.trim())
+  return Boolean(digest) && digest === version.sha256
+}
+
 function validate(): string {
   const slug = form.slug.trim()
   if (!SLUG_RE.test(slug)) return 'slug 只能是小写字母/数字/连字符，3~64 位，首尾不能是连字符'
@@ -391,6 +416,29 @@ function compileForPublish(source = code.value, tag = manifest.tag.trim(), slug 
     throw new Error(`编译产物无法通过语法解析：${err instanceof Error ? err.message : '未知错误'}`)
   }
   return compiled
+}
+
+function runValidation(): void {
+  error.value = ''
+  notice.value = ''
+  logs.value = []
+  const problem = validate()
+  if (problem) {
+    error.value = `本地校验未通过：${problem}`
+    pushLog('error', `本地校验未通过：${problem}`)
+    return
+  }
+  try {
+    const started = performance.now()
+    const compiled = compileForPublish()
+    pushLog('ok', `manifest / 源码大小 / 编译产物 / 语法解析 全部通过（${Math.round(performance.now() - started)}ms）`)
+    pushLog('info', `源码 ${Math.round(utf8Size(code.value) / 1024)}KB → 编译产物 ${Math.round(utf8Size(compiled) / 1024)}KB`)
+    notice.value = '本地校验通过，可以保存或发布'
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '编译失败'
+    error.value = `本地校验未通过：${reason}`
+    pushLog('error', `本地校验未通过：${reason}`)
+  }
 }
 
 async function savePackageMeta(): Promise<WidgetPackage | null> {
@@ -454,6 +502,27 @@ async function upload(publish: boolean): Promise<void> {
     return
   }
   try {
+    const latest = versions.value[0]
+    if (latest && selected.value && await sameAsVersion(latest)) {
+      if (!publish) {
+        notice.value = `内容与最新草稿 v${latest.version} 完全相同，未生成新版本`
+        return
+      }
+      if (latest.status !== 'published' || selected.value.status !== 'published') {
+        const published = await publishVersion(
+          selected.value.id,
+          latest.version,
+          latest.has_compiled ? undefined : compiled,
+        )
+        selected.value = published.package
+        versions.value = versions.value.map((v) => v.id === published.item.id ? published.item : v)
+        await refreshPackages()
+        notice.value = `已发布 v${latest.version}（复用相同内容，未生成新版本）`
+        return
+      }
+      notice.value = `内容与已发布 v${latest.version} 完全相同，未生成新版本`
+      return
+    }
     const pkg = await ensurePackage()
     if (!pkg) return
     const result = await createVersion(pkg.id, {
@@ -466,11 +535,17 @@ async function upload(publish: boolean): Promise<void> {
     versions.value = [result.item, ...versions.value.filter((v) => v.version !== result.item.version)]
     await refreshPackages()
     const archive = result.item.has_compiled
-      ? `，编译产物 ${Math.round((result.item.compiled_size ?? compiled.length) / 1024)}KB`
+      ? `，编译产物 ${Math.round((result.item.compiled_size ?? utf8Size(compiled)) / 1024)}KB`
       : ''
-    notice.value = publish
-      ? `已发布 v${result.item.version}（源码 ${Math.round(result.item.size / 1024)}KB${archive}）`
-      : `已保存草稿 v${result.item.version}${archive}`
+    if (result.reused) {
+      notice.value = result.unchanged
+        ? `内容与 v${result.item.version} 完全相同，未生成新版本`
+        : `已${publish ? '发布' : '保存'} v${result.item.version}（复用相同内容，未生成新版本）`
+    } else {
+      notice.value = publish
+        ? `已发布 v${result.item.version}（源码 ${Math.round(result.item.size / 1024)}KB${archive}）`
+        : `已保存草稿 v${result.item.version}${archive}`
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : '上传失败'
   } finally {
@@ -730,6 +805,9 @@ onBeforeUnmount(() => {
 
           <div class="actions">
             <button class="secondary" type="button" @click="code = starter()">插入脚手架</button>
+            <button class="secondary" type="button" :disabled="Boolean(busy)" @click="runValidation">
+              校验
+            </button>
             <span class="spacer" />
             <button class="secondary" type="button" :disabled="Boolean(busy)" @click="upload(false)">
               {{ busy === 'upload-draft' ? '保存中…' : '保存为草稿版本' }}
