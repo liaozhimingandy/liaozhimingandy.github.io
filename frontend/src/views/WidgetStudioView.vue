@@ -18,6 +18,7 @@ import StudioSfcPreview from '@/views/StudioSfcPreview.vue'
 import { compileWidgetSfc } from '@/widget-sfc/compiler.ts'
 import clockExample from '@/widget-studio/examples/clock.widget?raw'
 import todoExample from '@/widget-studio/examples/todo.widget?raw'
+import { buildWidgetAiPrompt } from '@/widget-studio/ai-prompt.ts'
 import {
   createVersion, createWidget, deleteWidget, downloadScript, getWidget,
   listMyWidgets, patchWidget, publishVersion,
@@ -56,14 +57,19 @@ const previewSrc = ref('')
 const previewKey = ref(0)
 const logs = ref<string[]>([])
 const previewReady = ref(false)
+const validationState = ref<{ ok: boolean; text: string } | null>(null)
+const aiPromptCopied = ref(false)
 type SfcPreviewHandle = { run(): void; cleanup(): void }
 const sfcPreview = ref<SfcPreviewHandle | null>(null)
 const isSfc = computed(() => /<template[\s>]/.test(code.value) && /<manifest[\s>]/.test(code.value))
 let logTimer: ReturnType<typeof setTimeout> | null = null
 let autoPreviewTimer: ReturnType<typeof setTimeout> | null = null
+let aiPromptTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 编辑 .widget 后自动预览：350ms 防抖，避免每个键都重编译。 */
 watch(code, () => {
+  validationState.value = null
+  aiPromptCopied.value = false
   if (!isSfc.value) return
   if (autoPreviewTimer) clearTimeout(autoPreviewTimer)
   autoPreviewTimer = setTimeout(() => {
@@ -424,6 +430,7 @@ function runValidation(): void {
   logs.value = []
   const problem = validate()
   if (problem) {
+    validationState.value = { ok: false, text: problem }
     error.value = `本地校验未通过：${problem}`
     pushLog('error', `本地校验未通过：${problem}`)
     return
@@ -431,13 +438,49 @@ function runValidation(): void {
   try {
     const started = performance.now()
     const compiled = compileForPublish()
-    pushLog('ok', `manifest / 源码大小 / 编译产物 / 语法解析 全部通过（${Math.round(performance.now() - started)}ms）`)
+    const elapsed = Math.round(performance.now() - started)
+    validationState.value = { ok: true, text: `校验通过 · 源码 ${Math.round(utf8Size(code.value) / 1024)}KB → 产物 ${Math.round(utf8Size(compiled) / 1024)}KB · ${elapsed}ms` }
+    pushLog('ok', `manifest / 源码大小 / 编译产物 / 语法解析 全部通过（${elapsed}ms）`)
     pushLog('info', `源码 ${Math.round(utf8Size(code.value) / 1024)}KB → 编译产物 ${Math.round(utf8Size(compiled) / 1024)}KB`)
     notice.value = '本地校验通过，可以保存或发布'
   } catch (err) {
     const reason = err instanceof Error ? err.message : '编译失败'
+    validationState.value = { ok: false, text: `校验失败 · ${reason}` }
     error.value = `本地校验未通过：${reason}`
     pushLog('error', `本地校验未通过：${reason}`)
+  }
+}
+
+/** 复制完整 AI 提示词（含当前 slug/tag 与编辑器源码），供用户直接发给大模型。 */
+async function copyAiPrompt(): Promise<void> {
+  const prompt = buildWidgetAiPrompt({
+    slug: form.slug.trim(),
+    tag: manifest.tag.trim(),
+    source: code.value,
+  })
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(prompt)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = prompt
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(textarea)
+      if (!ok) throw new Error('浏览器拒绝了剪贴板写入')
+    }
+    aiPromptCopied.value = true
+    notice.value = `AI 提示词已复制（${Math.round(utf8Size(prompt) / 1024)}KB），粘贴给大模型并在末尾补充需求`
+    pushLog('ok', 'AI 提示词已复制到剪贴板')
+    if (aiPromptTimer) clearTimeout(aiPromptTimer)
+    aiPromptTimer = setTimeout(() => { aiPromptCopied.value = false }, 4000)
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '剪贴板不可用'
+    error.value = `复制失败：${reason}`
+    pushLog('error', `复制 AI 提示词失败：${reason}`)
   }
 }
 
@@ -640,6 +683,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', onPreviewMessage)
   if (logTimer) clearTimeout(logTimer)
   if (autoPreviewTimer) clearTimeout(autoPreviewTimer)
+  if (aiPromptTimer) clearTimeout(aiPromptTimer)
 })
 </script>
 
@@ -805,9 +849,19 @@ onBeforeUnmount(() => {
 
           <div class="actions">
             <button class="secondary" type="button" @click="code = starter()">插入脚手架</button>
+            <button class="secondary" type="button" :disabled="Boolean(busy)" title="复制完整规范与当前源码，可直接发给大模型生成 .widget" @click="copyAiPrompt">
+              {{ aiPromptCopied ? '已复制提示词' : '复制 AI 提示词' }}
+            </button>
             <button class="secondary" type="button" :disabled="Boolean(busy)" @click="runValidation">
               校验
             </button>
+            <span
+              v-if="validationState"
+              class="validation-status"
+              :class="validationState.ok ? 'ok' : 'fail'"
+              role="status"
+              aria-live="polite"
+            >{{ validationState.text }}</span>
             <span class="spacer" />
             <button class="secondary" type="button" :disabled="Boolean(busy)" @click="upload(false)">
               {{ busy === 'upload-draft' ? '保存中…' : '保存为草稿版本' }}
@@ -894,6 +948,9 @@ input:disabled { opacity: .55; }
 .code { margin-top: 8px; min-height: 380px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.55; tab-size: 2; white-space: pre; }
 .manifest { margin: 8px 0 0; min-height: 380px; max-height: 560px; overflow: auto; padding: 12px; border: 1px solid rgba(148,163,184,.2); border-radius: 8px; background: rgba(2,6,23,.44); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.55; color: #cbd5e1; }
 .actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.validation-status { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 7px; padding: 5px 9px; font-size: 11px; line-height: 1.4; }
+.validation-status.ok { color: #86efac; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.28); }
+.validation-status.fail { color: #fca5a5; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.28); }
 button.primary { border: 0; border-radius: 8px; background: #2563eb; color: #fff; padding: 8px 14px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }
 button.primary:hover { background: #1d4ed8; }
 button.secondary { border: 1px solid rgba(148,163,184,.24); border-radius: 8px; background: rgba(255,255,255,.06); color: #dbe4ef; padding: 7px 13px; cursor: pointer; font: inherit; font-size: 12px; }
@@ -953,6 +1010,8 @@ button:disabled { opacity: .55; cursor: default; }
 .studio[data-theme='light'] .tabs button { color: #64748b; }
 .studio[data-theme='light'] .tabs button.active { color: #0f172a; border-bottom-color: #027aff; }
 .studio[data-theme='light'] .manifest { border-color: #dbe3ee; background: #f8fafc; color: #334155; }
+.studio[data-theme='light'] .validation-status.ok { color: #15803d; background: #ecfdf3; border-color: #bbf7d0; }
+.studio[data-theme='light'] .validation-status.fail { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 .studio[data-theme='light'] button.secondary { border-color: #d6deea; background: rgba(255,255,255,.9); color: #334155; }
 .studio[data-theme='light'] button.secondary:hover { background: #eef4ff; }
 .studio[data-theme='light'] .theme-switch { border-color: #d6deea; background: #fff; }

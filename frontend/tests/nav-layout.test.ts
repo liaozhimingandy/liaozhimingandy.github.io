@@ -1331,3 +1331,28 @@ test('第四十五轮：Studio 主题选择 + 组件中心搜索已发布组件'
   assert.match(market, /社区已发布/, '展示社区已发布分组')
   assert.match(market, /搜索内置组件、社区组件名称/, '搜索框覆盖内置与社区组件')
 })
+
+test('第四十六轮：AI 提示词文档 + Studio 复制按钮 + 校验内联反馈', () => {
+  const prompt = read('widget-studio/ai-prompt.ts')
+  assert.match(prompt, /export function buildWidgetAiPrompt/, '提供可复用的提示词构建函数')
+  assert.match(prompt, /只输出一个/, '提示词约束只输出一个 .widget')
+  assert.match(prompt, /禁止 import|禁止.*import/, '提示词禁止顶层 import')
+  assert.match(prompt, /emitUpdate/, '提示词说明数据回传')
+  assert.match(prompt, /manifest\.permissions|permissions 只能从/, '提示词说明权限声明')
+  assert.match(prompt, /tag 必须包含连字符/, '提示词说明 tag 规则')
+  assert.match(prompt, /slug: \$\{slug\}|用户需求/, '提示词附带当前 Studio 上下文和需求占位')
+
+  const studio = read('views/WidgetStudioView.vue')
+  assert.match(studio, /buildWidgetAiPrompt/, 'Studio 复用提示词构建函数')
+  assert.match(studio, /复制 AI 提示词/, 'Studio 提供复制提示词按钮')
+  assert.match(studio, /navigator\.clipboard\?\.writeText/, '优先使用 Clipboard API 复制')
+  assert.match(studio, /aiPromptCopied/, '复制后按钮有可见状态')
+  assert.match(studio, /validationState/, '校验结果写入内联状态')
+  assert.match(studio, /class="validation-status"/, '校验状态显示在按钮附近')
+  assert.match(studio, /校验通过 · 源码/, '成功状态包含体积与耗时')
+
+  const doc = readSource('docs/widget-llm-prompt.md')
+  assert.match(doc, /给大模型的小组件生成提示词/, '提示词文档存在')
+  assert.match(doc, /推荐使用流程/, '文档说明复制后交给大模型的流程')
+  assert.match(doc, /复制 AI 提示词/, '文档与 Studio 按钮对应')
+})
