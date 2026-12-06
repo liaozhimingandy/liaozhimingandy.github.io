@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import hashlib
 import re
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import delete, select
@@ -44,9 +46,59 @@ router = APIRouter()
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 _TAG_RE = re.compile(r"^[a-z][a-z0-9]*-[a-z0-9-]+$")
-_PERMISSIONS = {"storage", "http", "location", "router", "clipboard", "fullscreen"}
+_PERMISSIONS = {"storage", "http", "location", "router", "clipboard", "fullscreen", "auth"}
 _MAX_SCRIPT_BYTES = 1_500_000
 _MAX_COMPILED_BYTES = 2_000_000
+
+# AI 提示词模板（服务端缓存）：与前端动态加载的 fallback 共用同一份 Markdown。
+# 文件在镜像构建时随 backend 源码一起 COPY，进程启动时读一次，之后只读内存。
+_PROMPT_TEMPLATE_PATH = Path(__file__).with_name("prompt_template.md")
+_PROMPT_TEMPLATE = _PROMPT_TEMPLATE_PATH.read_text(encoding="utf-8").strip()
+_PROMPT_TEMPLATE_SHA256 = hashlib.sha256(_PROMPT_TEMPLATE.encode("utf-8")).hexdigest()
+
+
+class WidgetPromptRequest(BaseModel):
+    slug: str = Field(default="my-widget", max_length=64)
+    tag: str = Field(default="also-my-widget", max_length=80)
+    source: str = Field(default="", max_length=_MAX_SCRIPT_BYTES)
+
+
+def _prompt_slug(value: str) -> str:
+    slug = (value or "my-widget").strip()
+    return slug if _SLUG_RE.match(slug) else "my-widget"
+
+
+def _prompt_tag(value: str, slug: str) -> str:
+    tag = (value or f"also-{slug}").strip().lower()
+    return tag if _TAG_RE.match(tag) else f"also-{slug}"
+
+
+@router.post("/v1/widgets/prompt/", tags=["widgets-public"])
+async def build_widget_prompt(payload: WidgetPromptRequest) -> PlainTextResponse:
+    """复制到聊天大模型前的完整规范。
+
+    模板由服务端缓存（启动读一次 + 进程内常量），客户端不必把 6KB 规范
+    打进首屏/Studio 路由包；后端仍按请求参数拼上当前 Studio 上下文。
+    """
+    slug = _prompt_slug(payload.slug)
+    tag = _prompt_tag(payload.tag, slug)
+    source = payload.source.strip() or "（当前没有源码；收到需求后从零生成）"
+    context = (
+        "\n\n## 当前 Studio 上下文（生成时请沿用）\n"
+        f"- slug: {slug}\n- tag: {tag}\n\n"
+        "## 用户需求\n"
+        "[尚未填写。请在这里补充具体需求；如果为空，请先向用户提问，不要直接生成代码。]\n\n"
+        "## 当前 .widget 源码（可选参考）\n"
+        f"````widget\n{source}\n````"
+    )
+    return PlainTextResponse(
+        content=_PROMPT_TEMPLATE + context,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "X-Prompt-Template-SHA256": _PROMPT_TEMPLATE_SHA256,
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def _looks_like_widget_sfc(source: str) -> bool:

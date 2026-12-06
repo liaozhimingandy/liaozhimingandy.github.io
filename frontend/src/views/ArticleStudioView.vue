@@ -17,7 +17,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 import MarkdownIt from 'markdown-it'
 import {
   RefreshIcon, ChevronRightIcon, CheckCircleIcon, TimeIcon,

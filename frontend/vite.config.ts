@@ -3,6 +3,8 @@ import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
+import Components from 'unplugin-vue-components/vite'
+import { TDesignResolver } from 'unplugin-vue-components/resolvers'
 import { widgetSfcPlugin } from './src/widget-sfc/vite-plugin.ts'
 
 // 构建版本信息（官网页脚展示）：git 不可用时降级，不阻塞构建
@@ -31,6 +33,12 @@ export default defineConfig({
       },
     }),
     tailwindcss(),
+    // TDesign 按 SFC 使用情况自动导入：谁用 t-button 就只给那个 chunk 打包按钮，
+    // 不再把全部组件注册进首屏 index.js。
+    Components({
+      dts: 'src/components.d.ts',
+      resolvers: [TDesignResolver({ library: 'vue-next', esm: true })],
+    }),
     widgetSfcPlugin(),
   ],
   define: {

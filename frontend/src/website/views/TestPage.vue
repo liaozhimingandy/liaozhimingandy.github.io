@@ -94,7 +94,8 @@
 
 <script setup>
 import {computed, ref} from "vue";
-import {DialogPlugin, MessagePlugin} from 'tdesign-vue-next';
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 import {EllipsisIcon, CloseIcon, ThumbUpIcon} from 'tdesign-icons-vue-next';
 
 import MainTopNav from "@/website/components/MainTopNav.vue";

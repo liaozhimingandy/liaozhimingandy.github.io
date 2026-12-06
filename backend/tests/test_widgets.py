@@ -211,5 +211,42 @@ class TestWidgetPublish(unittest.TestCase):
             self.assertEqual(c.get(f"/v1/widgets/{widget_id}/", headers=user_headers(USER_A)).status_code, 404)
 
 
+class TestWidgetPrompt(unittest.TestCase):
+    def test_prompt_endpoint_uses_cached_template_and_context(self) -> None:
+        with api_client() as c:
+            resp = c.post("/v1/widgets/prompt/", json={
+                "slug": "demo-widget", "tag": "also-demo-widget",
+                "source": "<template><div>hi</div></template>",
+            })
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertIn("先等需求，不要立即写代码", resp.text)
+            self.assertIn("slug: demo-widget", resp.text)
+            self.assertIn("tag: also-demo-widget", resp.text)
+            self.assertIn("<template><div>hi</div></template>", resp.text)
+            self.assertTrue(resp.headers["X-Prompt-Template-SHA256"])
+            self.assertEqual(resp.headers["Cache-Control"], "no-store")
+
+            # 非法 slug/tag 不报错，收敛为可用默认值（提示词不是写接口）
+            fallback = c.post("/v1/widgets/prompt/", json={"slug": "BAD SLUG", "tag": "Bad Tag"})
+            self.assertEqual(fallback.status_code, 200, fallback.text)
+            self.assertIn("slug: my-widget", fallback.text)
+            self.assertIn("tag: also-my-widget", fallback.text)
+
+    def test_auth_permission_is_accepted_in_manifest(self) -> None:
+        with api_client() as c:
+            widget_id = c.post("/v1/widgets/", headers=user_headers(USER_A), json={
+                "slug": "auth-demo", "name": "登录态组件",
+            }).json()["item"]["id"]
+            resp = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
+                "manifest": {
+                    "name": "登录态组件", "tag": "also-auth-demo", "defaultSize": "medium",
+                    "permissions": ["auth", "storage"],
+                },
+                "script": SCRIPT, "publish": False,
+            })
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertIn("auth", resp.json()["item"]["manifest"]["permissions"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ import {
 } from '@/services/portal/api.ts'
 import { useAppLaunch } from '@/services/portal/useAppLaunch.ts'
 import { isAuthenticated } from '@/services/auth/logto.ts'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 
 const route = useRoute()
 const code = String(route.params.code ?? '').toUpperCase()

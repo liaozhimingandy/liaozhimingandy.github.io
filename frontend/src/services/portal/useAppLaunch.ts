@@ -8,7 +8,7 @@
  *   4. NOT_DEPLOYED / APP_FORBIDDEN → 明确提示，不静默失败。
  */
 
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 import { useRouter } from 'vue-router'
 import {
   checkLaunch,

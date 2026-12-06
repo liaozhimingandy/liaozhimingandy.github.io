@@ -18,7 +18,7 @@ import StudioSfcPreview from '@/views/StudioSfcPreview.vue'
 import { compileWidgetSfc } from '@/widget-sfc/compiler.ts'
 import clockExample from '@/widget-studio/examples/clock.widget?raw'
 import todoExample from '@/widget-studio/examples/todo.widget?raw'
-import { buildWidgetAiPrompt } from '@/widget-studio/ai-prompt.ts'
+import { cloudConfig } from '@/config.ts'
 import {
   createVersion, createWidget, deleteWidget, downloadScript, getWidget,
   listMyWidgets, patchWidget, publishVersion,
@@ -452,13 +452,45 @@ function runValidation(): void {
   }
 }
 
-/** 复制完整 AI 提示词（含当前 slug/tag 与编辑器源码），供用户直接发给大模型。 */
-async function copyAiPrompt(): Promise<void> {
-  const prompt = buildWidgetAiPrompt({
+/**
+ * 提示词按需生成：优先走后端 /v1/widgets/prompt/（模板在服务端常驻缓存），
+ * 后端不可用时才动态加载本地 ai-prompt 模块兜底。
+ * 提示词正文约 6KB，不进入 Studio 首屏包。
+ */
+async function buildAiPrompt(): Promise<string> {
+  const payload = {
     slug: form.slug.trim(),
     tag: manifest.tag.trim(),
     source: code.value,
-  })
+  }
+  try {
+    const resp = await fetch(`${cloudConfig().apiBase}/v1/widgets/prompt/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (!resp.ok) throw new Error(`后端 ${resp.status}`)
+    const text = await resp.text()
+    if (text.trim()) return text
+    throw new Error('后端返回空提示词')
+  } catch (remoteError) {
+    console.warn('[widget-studio] 后端提示词不可用，改用本地动态模块:', remoteError)
+    const { buildWidgetAiPrompt } = await import('@/widget-studio/ai-prompt.ts')
+    return buildWidgetAiPrompt(payload)
+  }
+}
+
+/** 复制完整 AI 提示词（含当前 slug/tag 与编辑器源码），供用户直接发给大模型。 */
+async function copyAiPrompt(): Promise<void> {
+  let prompt: string
+  try {
+    prompt = await buildAiPrompt()
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '提示词生成失败'
+    error.value = `复制失败：${reason}`
+    pushLog('error', `生成 AI 提示词失败：${reason}`)
+    return
+  }
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(prompt)

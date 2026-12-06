@@ -297,6 +297,10 @@ function normalizeSettings(raw: unknown): NavSettings {
     layout: raw.layout === 'simple' ? 'simple' : 'full',
     mode: raw.mode === 'dark' || raw.mode === 'system' ? raw.mode : 'light',
     wallpaperId: str(raw.wallpaperId, DEFAULT_SETTINGS.wallpaperId),
+    // 旧存储无该字段：当前是 Bing 的视为自动每日；选了内置/自定义的保持固定
+    wallpaperAutoDaily: typeof raw.wallpaperAutoDaily === 'boolean'
+      ? raw.wallpaperAutoDaily
+      : str(raw.wallpaperId, DEFAULT_SETTINGS.wallpaperId) === 'bing',
     overlay: clamp(num(raw.overlay, DEFAULT_SETTINGS.overlay), 0, 1),
     wallpaperBlur: Math.round(clamp(num(raw.wallpaperBlur, DEFAULT_SETTINGS.wallpaperBlur), 0, 16)),
     cardOpacity: clamp(num(raw.cardOpacity, DEFAULT_SETTINGS.cardOpacity), 0.35, 1),
@@ -361,6 +365,9 @@ function normalizeSettings(raw: unknown): NavSettings {
   if (typeof raw.customWallpaper === 'string') settings.customWallpaper = raw.customWallpaper
   const bingUrl = safeHttpUrl(raw.bingWallpaper)
   if (bingUrl) settings.bingWallpaper = bingUrl
+  if (typeof raw.bingWallpaperDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.bingWallpaperDate)) {
+    settings.bingWallpaperDate = raw.bingWallpaperDate
+  }
   return settings
 }
 

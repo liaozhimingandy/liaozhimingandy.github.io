@@ -77,7 +77,7 @@
 
 <script setup>
 import {ref, h, computed, onMounted} from "vue";
-import {MessagePlugin} from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 import {LogoutIcon} from 'tdesign-icons-vue-next';
 import BrandMark from '@/components/BrandMark.vue';
 import {logtoEnabled} from '@/config.ts';

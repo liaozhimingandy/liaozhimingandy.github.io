@@ -98,7 +98,7 @@ function onWallpaperFile(e: Event): void {
       if (!ctx) return
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
       const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
-      emit('update-settings', { wallpaperId: 'custom', customWallpaper: dataUrl })
+      emit('update-settings', { wallpaperId: 'custom', customWallpaper: dataUrl, wallpaperAutoDaily: false })
       feedback.value = '自定义壁纸已应用'
     }
     img.src = String(reader.result)
@@ -147,17 +147,37 @@ async function loadBingList(): Promise<void> {
 }
 watch(onlineOpen, (open) => { if (open) void loadBingList() })
 
-/** 应用指定日期的 Bing 壁纸（缺省 = 当日 / 列表首项，刷新按钮走这里）。 */
-function applyBingWallpaper(index = 0): void {
+/** 应用指定日期的 Bing 壁纸；autoDaily=true 才开启每日自动更新。 */
+function applyBingWallpaper(index = 0, autoDaily = false): void {
   const bing = bingList.value[index]
-  if (!bing) { void loadBingList().then(() => applyBingWallpaper(index)); return }
-  emit('update-settings', { wallpaperId: 'bing', bingWallpaper: bing.url })
-  feedback.value = index === 0 ? `Bing 每日壁纸已应用：${bing.title}` : `已应用 ${bing.date} 壁纸：${bing.title}`
+  if (!bing) { void loadBingList().then(() => applyBingWallpaper(index, autoDaily)); return }
+  emit('update-settings', {
+    wallpaperId: 'bing',
+    bingWallpaper: bing.url,
+    bingWallpaperDate: bing.date,
+    wallpaperAutoDaily: autoDaily,
+  })
+  feedback.value = autoDaily
+    ? '已开启每天自动更新 Bing 壁纸'
+    : index === 0 ? `已固定今天的 Bing 壁纸：${bing.title}` : `已固定 ${bing.date} 壁纸：${bing.title}`
 }
-/** 恢复默认壁纸与蒙层参数。 */
+
+/** 开关每日自动壁纸：开启后立即拉当日图；关闭则保留当前图片。 */
+function toggleAutoDaily(): void {
+  if (props.settings.wallpaperAutoDaily) {
+    emit('update-settings', { wallpaperAutoDaily: false })
+    feedback.value = '已关闭自动更新，当前壁纸保持不变'
+    return
+  }
+  applyBingWallpaper(0, true)
+}
+
+/** 恢复默认：每天自动更新 Bing 壁纸 + 默认蒙层参数。 */
 function resetWallpaper(): void {
-  emit('update-settings', { wallpaperId: 'mist', wallpaperBlur: 0, overlay: 0.2 })
-  feedback.value = '已恢复默认壁纸'
+  emit('update-settings', {
+    wallpaperId: 'bing', wallpaperAutoDaily: true, wallpaperBlur: 0, overlay: 0.2,
+  })
+  feedback.value = '已恢复默认：每天自动更新 Bing 壁纸'
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -496,6 +516,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <button class="wallpaper-btn" @click="resetWallpaper">恢复默认</button>
                   </div>
 
+                  <div class="set-row set-row--switch">
+                    <span class="switch-label">每天自动换 Bing 壁纸</span>
+                    <button
+                      class="ios-switch"
+                      :class="{ 'ios-switch--on': settings.wallpaperAutoDaily }"
+                      title="开启后每天自动应用 Bing 当日图；选择固定或上传壁纸会自动关闭"
+                      @click="toggleAutoDaily"
+                    />
+                  </div>
+                  <div class="layout-hint">
+                    默认每天自动更新；点选内置渐变、某一天的 Bing 图或上传自定义壁纸后，自动关闭并保持你的选择。
+                  </div>
+
                   <template v-if="onlineOpen">
                     <div class="wallpaper-grid">
                       <button
@@ -505,7 +538,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         :class="{ 'wallpaper-item--active': settings.wallpaperId === w.id }"
                         :style="{ background: w.thumb }"
                         :title="w.name"
-                        @click="emit('update-settings', { wallpaperId: w.id })"
+                        @click="emit('update-settings', { wallpaperId: w.id, wallpaperAutoDaily: false })"
                       >
                         <span>{{ w.name }}</span>
                       </button>
@@ -513,15 +546,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <div class="set-row">
                       <button
                         class="ghost-btn"
-                        :class="{ 'ghost-btn--active': settings.wallpaperId === 'bing' }"
+                        :class="{ 'ghost-btn--active': settings.wallpaperAutoDaily }"
                         :disabled="bingLoading"
-                        title="Bing 每日一图（官方 HPImageArchive 接口，后端代理）"
-                        @click="applyBingWallpaper(0)"
-                      ><ImageIcon size="14px" /> {{ bingLoading ? '获取中…' : settings.wallpaperId === 'bing' ? '刷新 Bing 每日壁纸' : 'Bing 每日壁纸' }}</button>
+                        title="开启后每天自动应用 Bing 当日一图（后端代理 + 内存缓存）"
+                        @click="applyBingWallpaper(0, true)"
+                      ><ImageIcon size="14px" /> {{ bingLoading ? '获取中…' : settings.wallpaperAutoDaily ? '每日自动更新中' : '开启 Bing 每日壁纸' }}</button>
                       <button class="ghost-btn" @click="fileInput?.click()"><UploadIcon size="14px" /> 上传自定义壁纸</button>
                       <input ref="fileInput" type="file" accept="image/*" hidden @change="onWallpaperFile" />
                     </div>
-                    <!-- Bing 近 8 天壁纸网格：点选应用对应日期（官方接口 n=8，后端代理归一化） -->
+                    <!-- Bing 近 8 天壁纸网格：点选即固定该日期，不再自动换 -->
                     <div v-if="bingList.length" class="wallpaper-grid wallpaper-grid--bing">
                       <button
                         v-for="(w, i) in bingList"
@@ -530,7 +563,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         :class="{ 'wallpaper-item--active': settings.wallpaperId === 'bing' && settings.bingWallpaper === w.url }"
                         :style="{ backgroundImage: `url('${w.thumb}')` }"
                         :title="`${w.date} ${w.title}（${w.copyright}）`"
-                        @click="applyBingWallpaper(i)"
+                        @click="applyBingWallpaper(i, false)"
                       >
                         <span>{{ i === 0 ? '今天' : w.date.slice(5) }}</span>
                       </button>

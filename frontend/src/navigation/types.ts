@@ -300,6 +300,14 @@ export interface NavSettings {
   customWallpaper?: string
   /** Bing 每日壁纸远程 URL（wallpaperId === 'bing' 时生效，60s.viki.moe 接口获取） */
   bingWallpaper?: string
+  /** 最近一次自动检查/应用 Bing 壁纸的本地日期（YYYY-MM-DD），用于避免同一天重复请求 */
+  bingWallpaperDate?: string
+  /**
+   * 每天自动更新 Bing 壁纸（默认 true）。
+   * 用户选择任一内置壁纸、指定某天的 Bing 图、或上传自定义壁纸后置为 false，
+   * 之后启动/跨天都不会覆盖用户的选择。
+   */
+  wallpaperAutoDaily: boolean
   /** 壁纸蒙层透明度 0~1（越大越遮罩，保证卡片可读） */
   overlay: number
   /** 壁纸模糊度 0~16 px（TabPlus 风格柔化背景） */

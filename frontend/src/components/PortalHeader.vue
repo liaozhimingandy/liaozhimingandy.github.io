@@ -37,7 +37,7 @@ onMounted(async () => {
   }
 })
 
-function onAccountClick(item: { value: string }): void {
+function onAccountClick(item: import('tdesign-vue-next/es/dropdown/type').DropdownOption): void {
   if (item.value === 'logout') void logout()
 }
 

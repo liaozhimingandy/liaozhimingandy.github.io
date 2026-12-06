@@ -29,7 +29,6 @@ import {
   type OfficialWidgetKey,
 } from '../../widgets/official-widgets.ts'
 import { sfcWidgetByKey, sfcWidgetById } from '../../widget-sfc/sfc-widgets.ts'
-import { ensureCommunityWidget } from '../../widget-sfc/community-runtime.ts'
 import { hostWidgetAuth } from '../../widgets/host-auth.ts'
 import {
   WIDGET_EVENTS,
@@ -208,6 +207,8 @@ async function reload(): Promise<void> {
   const community = props.card.community
   if (community) {
     try {
+      // 社区组件才需要 SFC 编译器：动态加载，首页没有社区组件时不必下载 600KB 编译器。
+      const { ensureCommunityWidget } = await import('../../widget-sfc/community-runtime.ts')
       const runtime = await ensureCommunityWidget(community)
       if (current !== generation) return
       tag.value = runtime.tag

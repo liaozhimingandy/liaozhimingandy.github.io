@@ -1,6 +1,6 @@
 <script setup>
 import {ref} from "vue";
-import {MessagePlugin} from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next/es/message';
 
 const loginModel = ref({
   "username": '',

@@ -123,6 +123,8 @@ export const DEFAULT_SETTINGS: NavSettings = {
   // 默认 Bing 每日壁纸（用户要求）：壁纸地址由 NavHomeView 启动时自动拉取；
   // 地址未就绪时 wallpaperCss 回落内置渐变，不白屏
   wallpaperId: 'bing',
+  /** 默认每天自动换 Bing 当日壁纸；用户选定固定/自定义壁纸后关闭 */
+  wallpaperAutoDaily: true,
   overlay: 0.2,
   wallpaperBlur: 0,
   cardOpacity: 0.88,

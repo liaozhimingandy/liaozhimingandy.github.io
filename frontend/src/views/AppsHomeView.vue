@@ -15,7 +15,7 @@ import { usePortalStore } from '@/services/portal/store.ts'
 import { addFavorite, removeFavorite } from '@/services/portal/api.ts'
 import { useAppLaunch } from '@/services/portal/useAppLaunch.ts'
 import { isAuthenticated } from '@/services/auth/logto.ts'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 import type { PortalApp } from '@/services/portal/api.ts'
 
 const router = useRouter()

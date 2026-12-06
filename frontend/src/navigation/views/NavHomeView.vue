@@ -8,7 +8,8 @@
  * 简洁模式（layout === 'simple'）为用户单独要求的极简布局，仅渲染时钟+搜索+一言。
  */
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
 import NavCanvas from '../components/NavCanvas.vue'
 import NavDock from '../components/NavDock.vue'
 import TopBar from '../components/TopBar.vue'
@@ -85,6 +86,45 @@ const menuCardValue = computed<NavCard | null>(() => {
   return id ? nav.cards.value.find((c) => c.id === id) ?? null : null
 })
 
+/**
+ * 每日自动壁纸：
+ *  - 只在 wallpaperAutoDaily=true 时生效；
+ *  - 同一天只拉一次（bingWallpaperDate），跨天或首次进入才换图；
+ *  - 用户选择内置渐变 / 指定某天 Bing 图 / 上传自定义后，设置层已把 auto 置 false。
+ */
+let wallpaperTimer: ReturnType<typeof setInterval> | null = null
+let wallpaperFetching = false
+function localDateKey(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+async function ensureDailyWallpaper(force = false): Promise<void> {
+  const s = nav.settings.value
+  if (!s.wallpaperAutoDaily || wallpaperFetching) return
+  const today = localDateKey()
+  if (!force && s.wallpaperId === 'bing' && s.bingWallpaper && s.bingWallpaperDate === today) return
+  wallpaperFetching = true
+  try {
+    const bing = await fetchBingWallpaper()
+    // 请求期间用户可能已选固定/自定义壁纸：以最新的 auto 开关为准，绝不覆盖
+    if (!nav.settings.value.wallpaperAutoDaily) return
+    nav.updateSettings({
+      wallpaperId: 'bing',
+      bingWallpaper: bing.url,
+      bingWallpaperDate: today,
+      wallpaperAutoDaily: true,
+    })
+  } catch (e) {
+    // 失败保留当前图（内置渐变兜底），下次启动/跨天再试
+    console.warn('[nav-wallpaper] Bing 每日壁纸拉取失败，保留当前壁纸:', e)
+  } finally {
+    wallpaperFetching = false
+  }
+}
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') void ensureDailyWallpaper()
+}
+
 onMounted(async () => {
   cloudStatus.value = await cloud.describe()
   // 自动登录：账户中心（Logto）会话仍有效则免密续登；无会话静默保持未登录
@@ -109,13 +149,12 @@ onMounted(async () => {
   }
   // 图标修复：缺 favicon 的卡片/Dock 后台探测并持久化（维护期落定，不再渲染时碰运气）
   void nav.repairMissingFavicons()
-  // 壁纸默认 Bing：选了 bing 但还没有壁纸地址（首次使用/新账号）时自动拉取当日壁纸；
-  // 拉取失败静默回落内置渐变（wallpaperCss 已兜底），不白屏
-  if (nav.settings.value.wallpaperId === 'bing' && !nav.settings.value.bingWallpaper) {
-    void fetchBingWallpaper()
-      .then((bing) => { nav.updateSettings({ bingWallpaper: bing.url }) })
-      .catch((e) => { console.warn('[nav-wallpaper] Bing 壁纸拉取失败，回落内置渐变:', e) })
-  }
+  // 壁纸默认 Bing：开启了「每天自动更新」才自动拉当日图；固定/自定义壁纸绝不覆盖。
+  // 同一天已有图不重复请求（bingWallpaperDate 记录日期），跨天/首次进入自动换。
+  void ensureDailyWallpaper()
+  // 跨天/长时间挂机也能换图：每 30 分钟检查一次日期，回到前台时再查一次
+  wallpaperTimer = setInterval(() => { void ensureDailyWallpaper() }, 30 * 60_000)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   // 进入程序自动聚焦搜索（设置-常规）；移动端不自动聚焦（避免弹出键盘遮挡页面）
   if (nav.settings.value.autoFocusSearch && !isTouch.value) {
     setTimeout(() => {
@@ -189,6 +228,8 @@ onBeforeUnmount(() => {
   nav.dispose()
   if (pushTimer) clearTimeout(pushTimer)
   if (syncTimer) clearInterval(syncTimer)
+  if (wallpaperTimer) clearInterval(wallpaperTimer)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
 /**

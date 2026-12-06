@@ -9,7 +9,8 @@ import {
   SearchIcon, AddIcon, EditIcon, DeleteIcon,
   StarIcon, ChevronUpIcon, ChevronDownIcon,
 } from 'tdesign-icons-vue-next'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next/es/message'
+import { DialogPlugin } from 'tdesign-vue-next/es/dialog'
 import PortalHeader from '@/components/PortalHeader.vue'
 import CopyRight from '@/components/CopyRight.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
