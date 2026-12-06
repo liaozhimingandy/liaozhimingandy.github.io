@@ -1412,8 +1412,20 @@ test('第四十八轮：体积按需加载 + 每日自动壁纸锁定策略', ()
   assert.match(vite, /library: 'vue-next'/, 'TDesign Vue Next 解析器配置')
 
   const host = read('navigation/components/LitWidgetCell.vue')
-  assert.match(host, /await import\('\.\.\/\.\.\/widget-sfc\/community-runtime\.ts'\)/, '社区组件编译器按需加载')
+  assert.match(host, /await import\('\.\.\/\.\.\/widget-sfc\/community-runtime\.ts'\)/, '社区运行时装载器按需加载')
   assert.doesNotMatch(host, /^import \{ ensureCommunityWidget \}/m, '首页不静态引入 SFC 编译器')
+
+  const community = read('widget-sfc/community-runtime.ts')
+  assert.doesNotMatch(community, /compileWidgetSfc|import\('\.\/compiler\.ts'\)/, '导航运行时不再加载 SFC 编译器')
+  assert.match(community, /缺少预编译运行时/, '旧版无 compiled 提示重装而不是编译')
+  assert.match(community, /listPublishedWidgets/, '旧版卡片自动找最新已发布版本')
+  const system = read('navigation/system-widgets.ts')
+  assert.match(system, /最新已发布版本/, '社区卡片迁移到最新版本')
+  assert.match(system, /pkg\.latest_version/, '按 latest_version 升级')
+  const navSrc = read('navigation/views/NavHomeView.vue')
+  assert.match(navSrc, /listPublishedWidgets\(\)/, '启动迁移拉公开组件目录')
+  const backendRouter = readSource('backend/src/app/widgets/router.py')
+  assert.match(backendRouter, /COMPILED_REQUIRED/, '后端禁止发布无预编译产物的版本')
 
   const prompt = read('widget-studio/ai-prompt.ts')
   assert.match(prompt, /prompt_template\.md\?raw/, '提示词正文拆分到独立 chunk')
@@ -1443,4 +1455,26 @@ test('第四十八轮：体积按需加载 + 每日自动壁纸锁定策略', ()
   assert.match(dialog, /wallpaperId: w\.id, wallpaperAutoDaily: false/, '选内置壁纸即锁定')
   assert.match(dialog, /wallpaperId: 'custom'.*wallpaperAutoDaily: false/s, '上传自定义壁纸即锁定')
   assert.match(dialog, /applyBingWallpaper\(i, false\)/, '选指定日期 Bing 图即锁定')
+})
+
+test('第四十九轮：已安装社区组件跟随公开目录最新版本', async () => {
+  const { migrateSystemWidgetCards } = await import('../src/navigation/system-widgets.ts')
+  const boards = [{
+    id: 'b1', name: '首页', cards: [{
+      id: 'w1', kind: 'widget', title: '旧时钟', w: 2, h: 2, data: { clicks: 3 }, size: 'large',
+      community: {
+        packageId: 'pkg-1', version: 1, slug: 'clock', name: '旧时钟', tag: 'also-clock',
+      },
+    }],
+  }] as unknown as Parameters<typeof migrateSystemWidgetCards>[0]
+  const pkg = {
+    id: 'pkg-1', slug: 'clock', name: '新时钟', description: '新版本', icon: '', author_name: 'A',
+    visibility: 'public', status: 'published', latest_version: 4,
+    manifest: { tag: 'also-clock', permissions: ['storage'] },
+    created_at: '', updated_at: '',
+  } as Parameters<typeof migrateSystemWidgetCards>[1][number]
+  const changed = migrateSystemWidgetCards(boards, [pkg])
+  assert.equal(changed, 1, '检测到旧版本')
+  assert.equal(boards[0].cards[0].community?.version, 4, '升级到最新已发布版本')
+  assert.deepEqual(boards[0].cards[0].data, { clicks: 3 }, '保留业务数据')
 })

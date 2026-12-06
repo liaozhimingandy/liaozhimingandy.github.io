@@ -41,7 +41,7 @@ import { buildSearchUrl } from '../search.ts'
 import { withUtmSource } from '../metadata.ts'
 import { wallpaperDataUrl } from '../defaults.ts'
 import { fetchBingWallpaper } from '../bing.ts'
-import { listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
+import { listPublishedWidgets, listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
 import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.ts'
 
 const nav = useNavigation()
@@ -163,11 +163,16 @@ onMounted(async () => {
   }
 })
 
-/** 历史内置组件迁移：从后端系统目录取 packageId/version，旧卡片不再依赖前端 Registry。 */
+/** 历史内置组件迁移 + 社区组件升级到最新预编译版本。 */
 async function migrateLegacySystemWidgets(): Promise<void> {
   try {
-    const packages = await listSystemWidgets()
-    const moved = nav.migrateSystemWidgets(packages)
+    // 系统目录给内置组件迁移；公开目录让已安装社区组件跟到最新已发布版本，
+    // 确保 runtime 接口返回发布时预编译的函数体，而不是旧版源码。
+    const [systemPackages, publishedPackages] = await Promise.all([
+      listSystemWidgets(),
+      listPublishedWidgets(),
+    ])
+    const moved = nav.migrateSystemWidgets([...systemPackages, ...publishedPackages])
     if (moved) console.info(`[widget-system] ${moved} 张组件卡片已同步到最新后台动态组件版本`)
   } catch (error) {
     console.warn('[widget-system] 系统组件目录加载失败，历史卡片暂按内置实现渲染', error)

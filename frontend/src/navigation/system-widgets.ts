@@ -4,8 +4,11 @@ import type { WidgetPackage } from '../services/widgets.ts'
 import { isBuiltinWidgetKind, type NavBoard } from './types.ts'
 
 /**
- * 只迁移非内置组件：时钟 / 下班倒计时 / 天气预报继续走前端 Registry。
- * 源码不写入卡片；运行时由 `LitWidgetCell` 按 packageId + version 拉取。
+ * 社区组件版本迁移：
+ *  - 历史系统组件卡片：转成后台系统包引用；
+ *  - 已安装的社区组件：升级到最新已发布版本，确保拿到发布时预编译的
+ *    `runtime/` 函数体，导航页不再为了旧版本源码加载 SFC 编译器；
+ *  - 保留卡片 data 与配置，只更新版本和 manifest 元信息。
  */
 export function migrateSystemWidgetCards(boards: NavBoard[], packages: WidgetPackage[]): number {
   const bySlug = new Map(packages.map((pkg) => [pkg.slug, pkg]))
@@ -13,10 +16,10 @@ export function migrateSystemWidgetCards(boards: NavBoard[], packages: WidgetPac
   let changed = 0
   for (const board of boards) {
     for (const card of board.cards) {
-      // 已是后台系统组件：随系统包发布的新版本（例如新增预编译产物）平滑升级，保留 data。
+      // 已安装社区组件：有更新的已发布版本就跟随，保留 data。
       if (card.community) {
         const pkg = byId.get(card.community.packageId)
-        if (!pkg || !pkg.slug.startsWith('system-') || pkg.latest_version <= 0) continue
+        if (!pkg || pkg.latest_version <= 0) continue
         if (card.community.version === pkg.latest_version) continue
         card.community = {
           ...card.community,

@@ -207,7 +207,7 @@ async function reload(): Promise<void> {
   const community = props.card.community
   if (community) {
     try {
-      // 社区组件才需要 SFC 编译器：动态加载，首页没有社区组件时不必下载 600KB 编译器。
+      // 社区组件只加载预编译运行时；SFC 编译器仅存在于 Widget Studio。
       const { ensureCommunityWidget } = await import('../../widget-sfc/community-runtime.ts')
       const runtime = await ensureCommunityWidget(community)
       if (current !== generation) return

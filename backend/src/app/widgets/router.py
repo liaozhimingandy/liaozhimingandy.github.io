@@ -404,6 +404,11 @@ async def create_version(
                     last.compiled_sha256 = hashlib.sha256(compiled.encode("utf-8")).hexdigest()
                     last.compiled_size = len(compiled.encode("utf-8"))
                     changed = True
+            if payload.publish and not (last.compiled or compiled).strip():
+                raise _api_error(
+                    422, "COMPILED_REQUIRED",
+                    "发布前必须提交预编译产物；SFC 编译器只在 Widget Studio 运行",
+                )
             if payload.publish and last.status != "published":
                 last.status = "published"
                 last.published_at = utcnow()
@@ -447,6 +452,11 @@ async def create_version(
         status="published" if payload.publish else "draft",
     )
     if payload.publish:
+        if not compiled.strip():
+            raise _api_error(
+                422, "COMPILED_REQUIRED",
+                "发布前必须提交预编译产物；SFC 编译器只在 Widget Studio 运行",
+            )
         ver.published_at = utcnow()
         row.latest_version = version
         row.manifest = manifest
@@ -486,6 +496,11 @@ async def publish_version(
             ver.compiled = compiled
             ver.compiled_sha256 = hashlib.sha256(compiled.encode("utf-8")).hexdigest()
             ver.compiled_size = len(compiled.encode("utf-8"))
+    if not (ver.compiled or compiled).strip():
+        raise _api_error(
+            422, "COMPILED_REQUIRED",
+            "发布前必须提交预编译产物；SFC 编译器只在 Widget Studio 运行",
+        )
     if ver.status != "published":
         ver.status = "published"
         ver.published_at = utcnow()
@@ -526,7 +541,10 @@ async def download_runtime(
     principal: Principal | None = Depends(optional_principal),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    """运行时产物：优先返回发布时预编译的函数体，历史版本回退到源码现场编译。"""
+    """运行时产物：发布版本只返回发布时预编译的函数体；草稿可返回源码供作者调试。
+
+    正式组件不依赖客户端编译器：没有 compiled 的发布版本由前端提示升级/重装。
+    """
     row, ver = await _get_readable_version(session, widget_id, version, principal)
     compiled = ver.compiled.strip()
     content = compiled or ver.script

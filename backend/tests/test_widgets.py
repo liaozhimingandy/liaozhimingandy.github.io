@@ -115,13 +115,20 @@ class TestWidgetPublish(unittest.TestCase):
             self.assertEqual(runtime.text, COMPILED)
             self.assertTrue(runtime.headers["X-Widget-Source-SHA256"])
 
-            # 没有 compiled 的版本回退到源码，由前端 Runtime 现场编译
+            # 草稿（未发布）可返回源码供作者调试；正式组件不在客户端编译
             fallback = c.get(f"/v1/widgets/{widget_id}/versions/2/runtime/", headers=user_headers(USER_A))
             self.assertEqual(fallback.status_code, 200)
             self.assertEqual(fallback.headers["X-Widget-Format"], "sfc")
             self.assertIn("connectedCallback", fallback.text)
 
-            # 草稿后补发布时可由前端补交编译产物
+            # 没有预编译产物禁止发布，编译器只存在于 Widget Studio
+            rejected_publish = c.post(
+                f"/v1/widgets/{widget_id}/versions/2/publish/", headers=user_headers(USER_A),
+            )
+            self.assertEqual(rejected_publish.status_code, 422)
+            self.assertEqual(rejected_publish.json()["error"], "COMPILED_REQUIRED")
+
+            # 草稿后补交编译产物再发布
             published2 = c.post(
                 f"/v1/widgets/{widget_id}/versions/2/publish/",
                 headers=user_headers(USER_A),
@@ -146,10 +153,25 @@ class TestWidgetPublish(unittest.TestCase):
             })
             self.assertEqual(created.status_code, 200, created.text)
             widget_id = created.json()["item"]["id"]
-            accepted = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
+            no_compiled = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
                 "manifest": {"tag": "also-sfc-demo", "defaultSize": "medium"},
                 "script": sfc, "publish": True,
             })
+            self.assertEqual(no_compiled.status_code, 422, no_compiled.text)
+            self.assertEqual(no_compiled.json()["error"], "COMPILED_REQUIRED")
+
+            draft = c.post(f"/v1/widgets/{widget_id}/versions/", headers=user_headers(USER_A), json={
+                "manifest": {"tag": "also-sfc-demo", "defaultSize": "medium"},
+                "script": sfc, "publish": False,
+            })
+            self.assertEqual(draft.status_code, 200, draft.text)
+            draft_version = draft.json()["item"]["version"]
+
+            accepted = c.post(
+                f"/v1/widgets/{widget_id}/versions/{draft_version}/publish/",
+                headers=user_headers(USER_A),
+                json={"compiled": COMPILED},
+            )
             self.assertEqual(accepted.status_code, 200, accepted.text)
             self.assertEqual(accepted.json()["item"]["status"], "published")
 

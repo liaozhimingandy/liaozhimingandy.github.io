@@ -1,11 +1,11 @@
 /**
- * 社区 `.widget` 的运行时加载与注册。
+ * 社区 `.widget` 的运行时装载与注册。
  *
- * 卡片只保存 packageId + version + 配置；运行时优先从 `/runtime/` 读取发布时
- * 已编译好的函数体，历史版本没有 compiled 时才回退到源码并动态引入 compiler：
- *  1. 读取 `{ code, format }`：format=function 直接用，format=sfc 才编译；
- *  2. 生成本安装唯一 tag（同包多版本可共存，避免 customElements 重复注册）；
- *  3. 用 `new Function('createWidgetComponent','tag', code)` 注入运行时并注册。
+ * 卡片只保存 packageId + version + 配置；正式运行时必须是发布时由 Studio
+ * 预编译好的函数体（`format=function`）。这里不引入 SFC 编译器：
+ *  - 编译只发生在开发工具 Widget Studio，不进导航首页；
+ *  - 历史版本若只有源码没有 compiled，说明缺预编译产物，直接提示升级/重装；
+ *  - 生成本安装唯一 tag 后执行 `new Function(...)` 并注册 customElement。
  *
  * 约束：社区组件必须是自包含 SFC，不允许 `<script>` 顶层 import 裸模块。
  */
@@ -43,8 +43,18 @@ function installKey(ref: CommunityWidgetRef): string {
 async function loadCommunitySource(ref: CommunityWidgetRef): Promise<CommunityRuntimePayload> {
   try {
     // 运行时按需加载，避免纯编译测试/Node 环境静态解析前端服务层别名。
-    const { downloadRuntime } = await import('../services/widgets.ts')
-    return await downloadRuntime(ref.packageId, ref.version)
+    const { downloadRuntime, listPublishedWidgets } = await import('../services/widgets.ts')
+    const payload = await downloadRuntime(ref.packageId, ref.version)
+    if (payload.format !== 'sfc') return payload
+
+    // 历史安装卡片可能指向旧版源码。优先跟到最新已发布版本（Studio 发布时
+    // 已预编译），仍然拿不到函数体时由上层给出“重装组件”提示，不加载编译器。
+    const catalog = await listPublishedWidgets()
+    const pkg = catalog.find((item) => item.id === ref.packageId)
+    if (pkg && pkg.latest_version > ref.version) {
+      return await downloadRuntime(pkg.id, pkg.latest_version)
+    }
+    return payload
   } catch (error) {
     const reason = error instanceof Error ? error.message : '网络请求失败'
     throw new Error(`组件运行时产物加载失败：${reason}`)
@@ -107,26 +117,15 @@ async function compileAndRegister(
     throw new Error(`组件 tag 冲突：<${tag}> 已由其他实现注册，请刷新页面后重试`)
   }
 
-  let manifest: WidgetManifest | undefined
-  let executable = code
+  const executable = code
   if (payload.format === 'sfc') {
-    const { compileWidgetSfc } = await import('./compiler.ts')
-    const result = compileWidgetSfc(code, {
-      filename: `${ref.slug}-v${ref.version}.widget`,
-      runtimeImport: '',
-      format: 'function',
-      tag,
-    })
-    const issue = result.issues[0]
-    if (issue) throw new Error(`[${issue.block}] ${issue.message}`)
-    if (!result.manifest) throw new Error('组件 Manifest 解析失败')
-    if (!result.code) throw new Error('组件编译结果为空')
-    manifest = result.manifest
-    executable = result.code
+    // 旧版本只有源码、没有发布时预编译产物。导航页不承担编译职责，
+    // 编译器只在 Widget Studio 里按需加载；这里提示版本过旧即可。
+    throw new Error('该组件版本缺少预编译运行时，请到组件中心重新安装最新版本')
   }
 
   const executed = executeWidgetModule(executable, tag)
-  const runtimeManifest = executed.manifest ?? manifest
+  const runtimeManifest = executed.manifest
   if (!runtimeManifest) throw new Error('编译产物缺少 Manifest')
   if (!customElements.get(tag)) throw new Error(`组件注册失败：<${tag}> 不存在`)
   const runtime = { tag, manifest: runtimeManifest, version: String(ref.version) }

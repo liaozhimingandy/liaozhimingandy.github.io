@@ -96,9 +96,17 @@ test('官方 SFC 产物与 .widget 源文件同步', async () => {
   assert.equal(OFFICIAL_WIDGETS.length, 12)
 })
 
-test('社区组件可从 .widget 源码动态编译、注册并挂载', async () => {
+test('社区组件从发布时预编译产物注册并挂载，旧源码版本不再现场编译', async () => {
   const { ensureCommunityWidget, communityRuntimeTag } = await import('../src/widget-sfc/community-runtime.ts') as typeof import('../src/widget-sfc/community-runtime.ts')
+  const { compileWidgetSfc } = await import('../src/widget-sfc/compiler.ts') as typeof import('../src/widget-sfc/compiler.ts')
   const source = await readFile(new URL('official/quote.widget', root), 'utf8')
+  const compiled = compileWidgetSfc(source, {
+    filename: 'community-quote.widget',
+    runtimeImport: '',
+    format: 'function',
+    tag: 'also-community-quote',
+  })
+  assert.ok(compiled.code, '发布前由 Studio 编译出函数体')
   const ref = {
     packageId: 'test-package',
     version: 3,
@@ -107,9 +115,19 @@ test('社区组件可从 .widget 源码动态编译、注册并挂载', async ()
     tag: 'also-community-quote',
     permissions: [] as string[],
   }
-  const runtime = await ensureCommunityWidget(ref, async () => source)
+  const runtime = await ensureCommunityWidget(ref, async () => ({
+    code: compiled.code,
+    format: 'function',
+    sourceSha256: 'aa11bb22cc33',
+  }))
   assert.ok(runtime.tag.startsWith('also-community-community-quote-v3-'))
   assert.ok(win.customElements.get(runtime.tag), '动态注册了自定义元素')
+
+  await assert.rejects(
+    () => ensureCommunityWidget({ ...ref, version: 4 }, async () => source),
+    /缺少预编译运行时/,
+    '只有源码的旧版本不得在导航运行时现场编译',
+  )
 
   const element = win.document.createElement(runtime.tag) as unknown as {
     context?: unknown

@@ -30,9 +30,8 @@
   ensureCommunityWidget(ref)
        ├─ 命中已安装缓存 → 直接复用 runtime
        ├─ GET /v1/widgets/{id}/versions/{version}/runtime/（公开版本 immutable 缓存）
-       ├─ 有 compiled → 直接执行预编译函数体，不加载编译器
-       ├─ 无 compiled → 回退 GET .../script/，首次编译时才 import('./compiler.ts')  ← 独立 chunk，不进入导航首屏
-       │     └─ compileWidgetSfc(source, { format: 'function' })
+       ├─ format=function（发布时预编译）→ 直接执行，不加载编译器
+       ├─ format=sfc（旧版无产物）→ 拉公开目录找最新版本；仍没有 compiled 就提示重装
        ├─ new Function('createWidgetComponent', 'tag', code)(createWidgetComponent, tag)
        ├─ customElements.define(安装级唯一 tag, LitElement 子类)
        └─ LitWidgetCell 挂载 <also-community-...>，注入 context/config
@@ -40,12 +39,14 @@
 
 运行时的职责只做四件事：
 
-1. **注册**：同一个 `packageId@version` 只编译一次，同一 tag 只 define 一次；同包多版本用 tag 后缀共存。
+1. **注册**：同一个 `packageId@version` 只注册一次，同一 tag 只 define 一次；同包多版本用 tag 后缀共存。
 2. **驱动**：`.widget` 的 `state` 被轻量 Proxy 包一层，赋值后调用 `requestUpdate()`；模板渲染函数在组件定义时只 `new Function` 一次，不再每个实例重复编译。
 3. **求值**：`computed` 在一次 render 内缓存，模板多次引用同一 computed 不会重复计算；模板通过 `with(__ctx)` 读取 state/props/computed/methods。
 4. **回传**：组件调用 `emitUpdate` 发出带 `instanceId/cardId/widgetId/version` 的 `widget-update`；Host 校验来源后按 `merge/replace/remove` 合并，再持久化卡片 `data`。
 
-当前拆包结果：动态运行时公共 chunk 约 25 KB（gzip 约 9.6 KB），Vue SFC 编译器单独成 chunk（约 636 KB，gzip 约 200 KB），只在真正需要编译社区/系统动态组件时下载；不再随导航页首屏加载。入口 `index` chunk 约 601 KB（gzip 约 162 KB），TDesign 从全量插件注册改为 32 个实际使用组件按需注册，JS 入口从约 1,330 KB 降到 601 KB，TDesign CSS 从约 482 KB 降到约 300 KB；各业务页面与 Widget Studio 仍按路由动态加载。
+编译边界：SFC 编译器（约 636 KB）只存在于 Widget Studio 的校验/预览路径。发布接口强制要求 `compiled`，社区运行时永远不 `import('./compiler.ts')`；导航首页、组件市场和卡片渲染都不承担编译职责。
+
+当前拆包结果：运行时公共 chunk 约 25 KB（gzip 约 9.6 KB）；社区装载器约 2.75 KB、AI 提示词约 10.8 KB，均为交互时按需加载。入口 `index` chunk 约 108 KB（gzip 约 38 KB），TDesign 改为按 SFC 自动导入后入口 CSS 约 38.5 KB（gzip 约 8 KB）；编译器只在 Widget Studio 路由下载。各业务页面仍按路由动态加载。
 
 > 安全边界：浏览器内 `new Function` 不是沙箱，动态组件仍拥有当前页面权限。现阶段用「社区组件点击预览后才执行」和发布审核降低风险；若未来要运行不可信第三方代码，应迁移到独立 iframe/Worker + 消息桥，而不是继续扩展字符串过滤。
 
@@ -394,8 +395,9 @@ defineWidget('also-my-widget', MyWidget)
 - `public + published` 后会出现在「组件中心 → 添加小组件 → 社区已发布」。
 - 社区卡片和内置组件一样使用「添加」按钮；添加时只把组件包 `packageId`、`version`、名称/尺寸等配置写入画布卡片，**不把源码或编译产物写入 localStorage 或云端 JSON**。
 - 画布渲染该卡片时，`community-runtime.ts` 按 `packageId + version` 调用 `GET /v1/widgets/{id}/versions/{version}/runtime/`；有预编译产物就直接 `new Function` 执行，不再下载或运行 Vue 编译器。
-- 旧版本或历史草稿没有 `compiled` 时，`/runtime/` 自动回退返回 `.widget` 源码，前端才按需动态引入编译器现场编译；「发布」旧草稿时 Studio 也会先补编译并回填后端。
-- 预编译与源码现场编译共用 `X-Widget-Source-SHA256` 生成安装级 tag，同一版本在两种加载路径下不会注册成两个 Web Component。
+- 旧版本没有 `compiled` 时：运行时先查公开目录，自动换到该组件最新的已发布版本（发布时已预编译）；仍取不到函数体则不编译，直接提示“请重新安装最新版本”。
+- 启动迁移也会把所有已安装社区卡片升级到公开目录里的最新版本，避免长期停留在无预编译产物的旧版本。
+- 预编译与源码共用 `X-Widget-Source-SHA256` 生成安装级 tag，同一版本在同一加载路径下不会注册成两个 Web Component。
 - 内置组件不受影响，仍直接走 Registry。历史卡片如果曾内嵌 `community.source`，加载时会被自动剥离并回写无源码版本。
 
 仓库内置示例：`frontend/src/widget-studio/examples/clock.widget`、`todo.widget`，可直接点 Studio 顶部「示例 · 时钟 / 示例 · 待办」载入。
@@ -440,7 +442,7 @@ defineWidget('also-my-widget', MyWidget)
 | POST | `/v1/widgets/{id}/versions/` | 上传版本（`manifest` + `script` + 可选 `compiled` + `publish`）；内容未变返回 `reused: true` 不建新版本 |
 | POST | `/v1/widgets/{id}/versions/{version}/publish/` | 发布指定版本（可补交 `compiled`；已有不同产物返回 `409 COMPILED_CONFLICT`） |
 | GET | `/v1/widgets/{id}/versions/{version}/script/` | 读取源码（作者或公开已发布） |
-| GET | `/v1/widgets/{id}/versions/{version}/runtime/` | 读取运行时产物：有 `compiled` 返回函数体，否则回退源码 |
+| GET | `/v1/widgets/{id}/versions/{version}/runtime/` | 读取运行时产物：发布版本必须返回预编译函数体；只有草稿可能返回源码调试 |
 
 所有接口采用 Django 风格，路径以 `/` 结尾；不要省略末尾斜杠。
 

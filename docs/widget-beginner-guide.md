@@ -405,6 +405,6 @@ onWidgetUpdate(changes) {
 - 完整 SDK 与工程规范：[`widget-sdk.md`](./widget-sdk.md)
 - 让大模型直接写组件：[`给大模型的小组件生成提示词`](./widget-llm-prompt.md)
 - 组件市场接口：`GET /v1/widgets/system/`、`GET /v1/widgets/catalog/`
-- 运行时读取：`GET /v1/widgets/{id}/versions/{version}/runtime/`（优先预编译函数体）
+- 运行时读取：`GET /v1/widgets/{id}/versions/{version}/runtime/`（发布版本必须带预编译函数体；旧版缺产物会提示重装，不在浏览器编译）
 
 如果只想做一个小东西，看到这里就够了：复制第 3 节模板，改文字和颜色，点预览，再点发布。
