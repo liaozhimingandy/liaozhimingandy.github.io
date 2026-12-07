@@ -1,76 +1,50 @@
-name: Release Workflow
+name: Publish Release
 
 on:
   push:
     tags:
-      - 'v*' # 当推送标签时触发，比如 v1.0.0
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # 如果未启用 lastUpdated，则不需要
-      # - uses: pnpm/action-setup@v3 # 如果使用 pnpm，请取消注释
-      # - uses: oven-sh/setup-bun@v1 # 如果使用 Bun，请取消注释
 
+      # 与 frontend/package.json 的 engines（>=22.12.0）保持一致。
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm # 或 pnpm / yarn
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci # 或 pnpm install / yarn install / bun install
+        run: npm ci
 
-      - name: Build with npm
-        run: | # 或 pnpm build / yarn build / bun run build
-          npm run build 
-          cp dist/index.html dist/404.html
+      # 配置读 frontend/.env.production，工作流不传 VITE_*，避免多处配置漂移。
+      - name: Build
+        run: npm run build
 
+      # history 路由深路径兜底：GitHub Pages 用 404.html 返回首页。
+      - name: Generate 404.html
+        run: cp dist/index.html dist/404.html
 
       - name: Archive build artifacts
-        run: |  
-          mkdir release  
-          cp -r dist/* release/  
-          tar -czvf release.tar.gz release/
+        run: tar -czf release.tar.gz -C dist .
 
-
-      - name: Extract version from tag
-        id: extract_version
-        run: echo ::set-output name=version::${GITHUB_REF#refs/tags/v}
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref }} # 使用推送的标签作为发布名
-          release_name: Release ${{ steps.extract_version.outputs.version }}
-          body: |
-            Changes in this Release:
-            - auto release.
-          draft: false
-          prerelease: false
-
-      - name: Display structure of downloaded files
-        run: ls
-
-      - name: Upload Release Asset
-        id: upload-release-asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./release.tar.gz
-          asset_name: vue3-release-${{ steps.extract_version.outputs.version }}.tar.gz
-          asset_content_type: application/octet-stream
-
+          name: Release ${{ github.ref_name }}
+          generate_release_notes: true
+          files: frontend/release.tar.gz
+          fail_on_unmatched_files: true

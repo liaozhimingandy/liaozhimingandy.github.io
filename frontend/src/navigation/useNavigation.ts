@@ -19,14 +19,6 @@ import { stateFingerprint } from './syncFingerprint.ts'
 import { officialWidgetByKey } from '../widgets/official-widgets.ts'
 import type { WidgetPackage } from '../services/widgets.ts'
 
-/** 数据变动记录的一条快照（最多保留 20 个时间节点）。 */
-export interface HistoryEntry {
-  time: number
-  boards: number
-  cards: number
-  snapshot: string
-}
-
 export function useNavigation() {
   // 存储作用域（千人千面）：默认匿名全局 key，登录后 setUserScope 切到用户专属 key
   let scopeKey = STORAGE_KEY
@@ -101,54 +93,9 @@ export function useNavigation() {
       persistedFingerprint = stateFingerprint(state.value)
       lastSavedAt.value = state.value.savedAt ?? Date.now()
       saveError.value = ''
-      pushHistory()
       return true
     } catch (e) {
       saveError.value = e instanceof Error ? e.message : '保存失败'
-      return false
-    }
-  }
-
-  // ---- 数据变动记录（对齐 TabPlus：恢复到历史变更时间节点）----
-  const HISTORY_KEY = 'nav_change_history'
-  const HISTORY_LIMIT = 20
-  const changeHistory = ref<HistoryEntry[]>(loadHistory())
-
-  function loadHistory(): HistoryEntry[] {
-    try {
-      const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as HistoryEntry[]
-      return Array.isArray(raw) ? raw.slice(0, HISTORY_LIMIT) : []
-    } catch {
-      return []
-    }
-  }
-
-  /** 每次落盘前快照一份（内容无变化则跳去重），最多保留 20 个时间节点。 */
-  function pushHistory(): void {
-    try {
-      const snapshot = JSON.stringify(state.value)
-      if (changeHistory.value[0]?.snapshot === snapshot) return
-      const cards = state.value.boards.reduce((sum, b) => sum + b.cards.length, 0)
-      changeHistory.value = [
-        { time: Date.now(), boards: state.value.boards.length, cards, snapshot },
-        ...changeHistory.value,
-      ].slice(0, HISTORY_LIMIT)
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(changeHistory.value))
-    } catch { /* 历史记录失败不影响主流程 */ }
-  }
-
-  /** 恢复到某个历史时间节点（恢复动作本身也会生成一条新记录，可撤销）。 */
-  function restoreHistory(time: number): boolean {
-    const hit = changeHistory.value.find((h) => h.time === time)
-    if (!hit) return false
-    try {
-      const parsed = JSON.parse(hit.snapshot) as unknown
-      const next = normalizeState(parsed)
-      if (!next.settings.rememberBoard && next.boards[0]) next.activeBoardId = next.boards[0].id
-      state.value = next
-      persist()
-      return true
-    } catch {
       return false
     }
   }
@@ -598,7 +545,6 @@ export function useNavigation() {
     addLinkCard, addWidgetCard, addCommunityWidget, migrateSystemWidgets, updateCard, updateCardData, removeCard, duplicateCard,
     repairMissingFavicons,
     reorderCards, resizeCardSpan, arrangeAppleStyle, moveCardIntoFolder, moveLinkOutOfFolder,
-    changeHistory, restoreHistory,
     updateSettings, addDockLink, removeDockLink, reorderDockLinks, dispose,
     downloadBackup, restoreBackup, applyRemoteState, resetAll, initLayout, persist,
     setUserScope, currentScopeKey,

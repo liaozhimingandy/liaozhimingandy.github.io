@@ -4,7 +4,7 @@
 #   docker build -f langgraph/Dockerfile.aegra -t aegra-article:latest .
 #
 # 注意构建上下文是 backend/，这样才能拿到 src/app/article/graph 图包源码。
-# 容器内布局：/app/graph/article（图包+入口）、/app/langgraph（aegra.json）。
+# 容器内布局：/app/agent/article（图包+入口）、/app/aegra.json（Aegra 配置）。
 # =============================================================================
 
 FROM python:3.14-slim
@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_ROOT_USER_ACTION=ignore \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=on \
-    PYTHONPATH=/app/graph
+    PYTHONPATH=/app/agent
 
 WORKDIR /app
 
@@ -32,9 +32,9 @@ COPY langgraph/requirements.aegra.txt /app/requirements.aegra.txt
 RUN pip install --index-url "$PIP_INDEX_URL" -r /app/requirements.aegra.txt
 
 # 图包目标布局（容器内）：
-#   /app/graph/article/                  article 包（builder/nodes/settings/prompts…）
-#   /app/graph/article/article_graph.py  Aegra 薄入口
-#   /app/langgraph/aegra.json            依赖 ../graph，图路径 ../graph/article/…
+#   /app/agent/article/                  article 包（builder/nodes/settings/prompts…）
+#   /app/agent/article/article_graph.py  Aegra 薄入口
+#   /app/aegra.json                      dependencies: ["./agent"]，图路径 ./agent/article/…
 # 只复制图包源码与提示词，不把业务 API / portal / collector / 数据库模型带进镜像；
 # 显式按 *.py + prompts/ 复制，避免带入 __pycache__（可能含已删除模块的旧 pyc）。
 COPY src/app/article/graph/*.py /app/agent/article/

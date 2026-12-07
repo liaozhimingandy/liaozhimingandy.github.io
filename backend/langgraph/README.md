@@ -5,7 +5,6 @@
 | 方式 | 入口 | 用途 |
 | --- | --- | --- |
 | FastAPI + 自建 worker 容器 | `python -m app.article.worker` / `Dockerfile.worker` | 生产业务链路：`/v1/*` API、DB 任务队列、采集/聚合调度 |
-| 官方 `langgraph dev`（可选） | `langgraph dev --config langgraph/langgraph.json` | 本地快速调试图、Studio 可视化审核（需保留该配置文件） |
 | **Aegra 私有部署（本文重点）** | `docker compose up -d --build` | 自有 Postgres + Redis 上跑标准 Agent Protocol API，**不需要许可证 key** |
 
 Aegra（<https://github.com/aegra/aegra>，文档 <https://docs.aegra.dev/guides/deployment>）
@@ -17,7 +16,6 @@ Aegra（<https://github.com/aegra/aegra>，文档 <https://docs.aegra.dev/guides
 
 ```
 backend/langgraph/
-├── langgraph.json                # 官方 CLI 本地调试配置
 ├── aegra.json                    # Aegra 部署配置（唯一部署配置源）
 ├── article_graph.py              # Aegra 图入口：复用 server_graph()
 ├── Dockerfile.aegra              # Aegra 私有部署镜像
@@ -34,9 +32,9 @@ backend/langgraph/
 
 ```json
 {
-  "dependencies": ["../graph"],
+  "dependencies": ["./agent"],
   "graphs": {
-    "article": "../graph/article/article_graph.py:server_graph"
+    "article": "./agent/article/article_graph.py:server_graph"
   }
 }
 ```
@@ -44,48 +42,29 @@ backend/langgraph/
 容器内目录约定：
 
 ```
-/app/graph/article/                  # article 图包（builder/nodes/settings/prompts…）
-/app/graph/article/article_graph.py  # 薄入口：from article.builder import server_graph
-/app/langgraph/aegra.json            # 配置
+/app/agent/article/                  # article 图包（builder/nodes/settings/prompts…）
+/app/agent/article/article_graph.py  # 薄入口：from article.builder import server_graph
+/app/aegra.json                      # 配置
 ```
 
-- `dependencies: ["../graph"]`：Aegra 按**配置文件目录**解析并插入 `sys.path`，
-  即把 `/app/graph` 加进路径，使 `article` 成为可导入包；镜像同时设
-  `PYTHONPATH=/app/graph` 兜底。
-- `graphs` 路径相对配置文件目录：`../graph/article/article_graph.py`。
+- `dependencies: ["./agent"]`：Aegra 按**配置文件目录**解析并插入 `sys.path`，
+  即把 `/app/agent` 加进路径，使 `article` 成为可导入包；镜像同时设
+  `PYTHONPATH=/app/agent` 兜底。
+- `graphs` 路径相对配置文件目录：`./agent/article/article_graph.py`。
 - 图入口在 `article` 包内，但被 Aegra 以**文件方式**加载，因此入口必须用
   绝对包导入 `from article.builder import server_graph`（包内模块之间仍可用相对导入）。
 - `server_graph()` 返回**未编译**的 `StateGraph`，由 Aegra 注入自己的 checkpointer 并编译。
   不要改成 `get_graph()`——后者会调用业务侧 `get_checkpointer()`，在部署环境连错数据库并建表。
   **已被守卫测试锁定**。
-- `langgraph.json`（如保留）仅供本地 `langgraph dev` 使用；当前部署链路只依赖 `aegra.json`。
 
 Aegra 配置解析顺序：`AEGRA_CONFIG` 环境变量 → `aegra.json` → `langgraph.json`。
-镜像 CMD 显式传 `--config aegra.json`，不会误读调试配置。
+镜像 CMD 显式传 `--config aegra.json`，不会误读其它调试配置。
 
-## 2. 本地开发 CLI（可选）
+## 2. 官方 CLI 调试（可选）
 
-在本项目虚拟环境内安装（图依赖只在这里）：
-
-```bash
-cd backend
-uv pip install --python .venv/Scripts/python.exe "langgraph-cli[inmem]"
-uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/simple \
-  "langgraph-api[inmem]==0.19.1"
-uv pip install --python .venv/Scripts/python.exe -e .
-```
-
-启动：
-
-```bash
-cd backend
-./.venv/Scripts/langgraph.exe dev --config langgraph/langgraph.json --no-browser --allow-blocking
-```
-
-- API：`http://127.0.0.1:2024`，Docs：`/docs`
-- Studio：`https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024`
-- `--allow-blocking`：官方 dev server 会拦截同步节点；Aegra 没有这个限制，CMD 无需该参数。
-- 进程内状态落在 `backend/.langgraph_api/`，不要当生产存储。
+仓库只维护 `aegra.json` 作为唯一部署配置源，不保留 `langgraph.json`。如需用官方
+`langgraph dev` 做单步调试，请基于当前 `agent/article` 包布局自行生成配置并本地验证，
+不要把它当作部署配置。
 
 ## 3. 镜像依赖边界
 
@@ -109,8 +88,8 @@ langchain-openai>=1.8.5
 > 官方最新为 0.13.x。升级时两个版本必须一起改，并把 `PIP_INDEX_URL` 指向官方源
 > （或等镜像同步），否则 CLI/API 版本错配会导致启动失败。
 
-镜像只复制图包源码与提示词到 `/app/graph/article/`，并把薄入口复制为
-`/app/graph/article/article_graph.py`；不复制 `.env`、采集图片和业务 API 层。
+镜像只复制图包源码与提示词到 `/app/agent/article/`，并把薄入口复制为
+`/app/agent/article/article_graph.py`；不复制 `.env`、采集图片和业务 API 层。
 
 ## 4. 构建镜像
 

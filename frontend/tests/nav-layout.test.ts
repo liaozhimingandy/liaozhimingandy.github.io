@@ -607,13 +607,9 @@ test('设置对齐 TabPlus：Dock栏和侧栏/图标和字体 全量接线', () 
   assert.match(clock, /ganzhiText/, '干支文本')
 })
 
-test('数据变动记录：快照历史 + 恢复到时间节点', () => {
+test('数据变动记录已彻底移除：不再保存 20 份全量状态快照', () => {
   const nav = read('navigation/useNavigation.ts')
-  assert.match(nav, /nav_change_history/, '历史快照 localStorage key')
-  assert.match(nav, /HISTORY_LIMIT = 20/, '最多 20 条')
-  assert.match(nav, /pushHistory/, '落盘时生成快照')
-  assert.match(nav, /restoreHistory/, '恢复方法')
-  assert.match(nav, /normalizeState\(parsed\)/, '恢复走 normalize 兜底')
+  assert.doesNotMatch(nav, /nav_change_history|changeHistory|restoreHistory/, '历史快照代码应删除，避免自定义壁纸撑爆 localStorage')
 })
 
 test('滚轮翻页切换分类：下=下一个 上=上一个，支持首尾循环；侧栏滚动不触发翻页', () => {

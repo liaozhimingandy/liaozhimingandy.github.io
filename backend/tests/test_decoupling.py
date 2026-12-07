@@ -328,12 +328,12 @@ class TestSingleGraphAssembly(unittest.TestCase):
         for legacy in ("Dockerfile.langhost", "requirements.langhost.txt"):
             self.assertFalse((langgraph_dir / legacy).exists(), f"残留旧文件 {legacy}")
 
-        # Aegra 只接受文件路径；图包目标目录 /app/graph/article，配置基准是 langgraph/。
+        # Aegra 只接受文件路径；图包目标目录 /app/agent/article，配置是 /app/aegra.json。
         aegra_cfg = json.loads((langgraph_dir / "aegra.json").read_text(encoding="utf-8"))
-        self.assertEqual(aegra_cfg["dependencies"], ["../graph"])
+        self.assertEqual(aegra_cfg["dependencies"], ["./agent"])
         self.assertEqual(
             aegra_cfg["graphs"]["article"],
-            "../graph/article/article_graph.py:server_graph",
+            "./agent/article/article_graph.py:server_graph",
         )
         entry = (langgraph_dir / "article_graph.py").read_text(encoding="utf-8")
         self.assertIn("from article.builder import server_graph", entry)
@@ -359,21 +359,24 @@ class TestSingleGraphAssembly(unittest.TestCase):
         self.assertIn("aegra", dockerfile)
         self.assertIn("serve", dockerfile)
         self.assertNotIn("--allow-blocking", dockerfile)
-        # 只复制自包含图包到 /app/graph/article，不再整包 COPY src/。
+        # 只复制自包含图包到 /app/agent/article，不再整包 COPY src/。
         self.assertIn(
-            "COPY src/app/article/graph/*.py /app/graph/article/", dockerfile,
-            "Aegra 镜像应把图包复制到 /app/graph/article",
+            "COPY src/app/article/graph/*.py /app/agent/article/", dockerfile,
+            "Aegra 镜像应把图包复制到 /app/agent/article",
         )
         self.assertIn(
-            "COPY src/app/article/graph/prompts/ /app/graph/article/prompts/",
+            "COPY src/app/article/graph/prompts/ /app/agent/article/prompts/",
             dockerfile,
             "提示词必须随图包进镜像",
         )
         self.assertIn(
-            "COPY langgraph/article_graph.py /app/graph/article/article_graph.py",
+            "COPY langgraph/article_graph.py /app/agent/article/article_graph.py",
             dockerfile,
             "薄入口必须位于 article 包内",
         )
+        self.assertIn("PYTHONPATH=/app/agent", dockerfile, "PYTHONPATH 必须与图包目录一致")
+        self.assertNotIn("PYTHONPATH=/app/graph", dockerfile, "不得残留旧 /app/graph 布局")
+        self.assertNotIn("/app/graph", dockerfile, "Dockerfile 不得残留旧图包路径")
         self.assertNotIn("COPY src/ /app/src/", dockerfile)
         self.assertNotIn("/app/src/app/article/graph", dockerfile)
 
