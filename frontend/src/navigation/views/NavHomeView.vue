@@ -1336,11 +1336,30 @@ function onPageOverflow(dir: 1 | -1): void {
 @media (max-width: 768px) {
   /* 整页允许纵向滚动（画布卡片多时正常翻页浏览）；壁纸 fixed 不受影响 */
   .nav-page { height: 100dvh; overflow-y: auto; overflow-x: hidden; }
+  /* 分类切换条与右上角工具簇同排：不再占一行把时钟整体压低 */
+  .mobile-boards {
+    position: absolute;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 236px; /* 避开右上角悬浮工具簇（编辑态最多 5 枚按钮） */
+    width: auto;
+    max-width: none;
+    padding: 0;
+    z-index: 45;
+  }
+  .mobile-boards__row { min-height: 46px; }
+  /* 展开的分类面板跳出窄条宽度，按整屏宽度铺开 */
+  .mobile-boards__sheet {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: calc(100vw - 24px);
+  }
   .nav-canvas-area {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    padding: calc(56px + env(safe-area-inset-top, 0px)) 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 顶部给悬浮工具簇留位，底部给 Dock + 备案留位 */
+    padding: calc(64px + env(safe-area-inset-top, 0px)) 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 顶部给悬浮工具簇留位，底部给 Dock + 备案留位 */
     gap: 10px;
   }
   .nav-canvas-area--no-rail { padding-left: 12px; }
