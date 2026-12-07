@@ -87,6 +87,20 @@ const userSub = ref('')
 const menu = ref<{ x: number; y: number; cardId: string | null } | null>(null)
 /** 首次使用引导：本地（当前作用域）无任何布局数据且云端未恢复时弹出，选择初始模式。 */
 const setupOpen = ref(false)
+/**
+ * 首启待选择标记：首次进入后即便后台维护任务提前落盘默认布局，
+ * 刷新/重开仍应继续显示欢迎引导，直到用户明确选择一种模式。
+ */
+const FIRST_RUN_PENDING_KEY = 'ap-nav-first-run-pending:v1'
+function hasPendingFirstRun(): boolean {
+  try { return localStorage.getItem(FIRST_RUN_PENDING_KEY) === '1' } catch { return false }
+}
+function markPendingFirstRun(): void {
+  try { localStorage.setItem(FIRST_RUN_PENDING_KEY, '1') } catch { /* 隐私模式：仅影响重开后的引导 */ }
+}
+function clearPendingFirstRun(): void {
+  try { localStorage.removeItem(FIRST_RUN_PENDING_KEY) } catch { /* ignore */ }
+}
 /** 壁纸明暗（时钟等壁纸上的文字自适应颜色）：light = 亮壁纸 → 深色文字。 */
 const wallpaperTone = ref<WallpaperTone>('dark')
 /** 双布局：完整模式（WeTab 五区骨架）与简洁模式（纯壁纸极简）。 */
@@ -152,15 +166,19 @@ onMounted(async () => {
     cloudStatus.value = `已登录（${user.email || user.sub.slice(0, 8)}）· 云端同步已开启`
   }
   // 云端同步：本地（当前作用域）无数据（新设备首次进入）时从 tool_configs 恢复，随后双向静默同步
-  await syncOnBoot()
+  const scopeEmpty = !hasStoredState(undefined, nav.currentScopeKey())
+  if (scopeEmpty || hasPendingFirstRun()) markPendingFirstRun()
+  const restoredFromCloud = await syncOnBoot()
+  if (restoredFromCloud) clearPendingFirstRun()
+  // 首次使用引导：本地无数据且云端也没有恢复 → 弹出初始模式选择；
+  // 待选择标记跨刷新保留，避免后台维护任务提前落盘默认布局后引导消失。
+  if (hasPendingFirstRun()) {
+    setupOpen.value = true
+  }
   // 组件分层迁移：时钟/下班/天气保留内置，其余历史组件切换为后台系统包引用
   void migrateLegacySystemWidgets()
   // 定时同步：每 30 秒对比 revision，云端更新就以最新版本覆盖本地（跨设备维护布局）
   syncTimer = setInterval(() => { void syncFromCloud() }, SYNC_INTERVAL_MS)
-  // 首次使用引导：同步后本地仍无任何布局数据（云端也没有）→ 弹出初始模式选择
-  if (!hasStoredState(undefined, nav.currentScopeKey())) {
-    setupOpen.value = true
-  }
   // 图标修复：缺 favicon 的卡片/Dock 后台探测并持久化（维护期落定，不再渲染时碰运气）
   void nav.repairMissingFavicons()
   // 壁纸默认 Bing：开启了「每天自动更新」才自动拉当日图；固定/自定义壁纸绝不覆盖。
@@ -262,9 +280,9 @@ onBeforeUnmount(() => {
  *  - 定时：每 30 秒拉取云端配置，按后端 revision 比较，云端版本更高就以云端为准覆盖本地；
  *  - 未登录/失败静默降级为纯本地模式，只更新状态文案，不弹错误。
  */
-async function syncOnBoot(): Promise<void> {
+async function syncOnBoot(): Promise<boolean> {
   try {
-    if (!(await cloud.available())) return
+    if (!(await cloud.available())) return false
     const localEmpty = !localStorage.getItem(nav.currentScopeKey())
     if (localEmpty) {
       const pulled = await cloud.pull()
@@ -274,21 +292,23 @@ async function syncOnBoot(): Promise<void> {
         nav.applyRemoteState(pulled.payload) // 保留云端 syncVersion/savedAt，不自增
         await cloud.markSynced(pulled.payload, pulled.revision ?? 0) // 恢复内容登记为同步基线
         cloudStatus.value = `已从云端恢复布局（v${pulled.revision ?? 0}）`
-        return
+        return true
       }
       if (!pulled.ok) {
         // 恢复失败可见化：CORS 拦截 / 后端不可达时用户能立刻看到原因（此前完全静默）
         cloudStatus.value = `云端恢复失败：${pulled.message}`
         console.warn('[nav-sync] boot pull failed:', pulled.message)
       }
-      return // 云端也无数据：保留本地默认，等用户操作后再推送
+      return false // 云端也无数据：保留本地默认，等用户操作后再推送
     }
     // 本地已有数据：绝不在启动时盲目推送（旧设备会把过期布局覆盖到云端），
     // 统一走版本比较，由 revision 决定谁是最新的。
     await syncFromCloud()
+    return false
   } catch (e) {
     cloudStatus.value = '云端同步不可用（网络/跨域被拦截），当前仅本地存储'
     console.warn('[nav-sync] boot sync failed:', e)
+    return false
   }
 }
 
@@ -770,6 +790,7 @@ function onReset(mode: 'default' | 'empty' = 'default'): void {
 
 /** 首次使用引导选择：极简 / 默认，落盘当前作用域后不再弹出。 */
 function onChooseSetup(mode: 'empty' | 'default'): void {
+  clearPendingFirstRun()
   nav.initLayout(mode)
   setupOpen.value = false
   MessagePlugin.success(mode === 'empty' ? '已启用极简单模式，点击右上角「编辑」添加图标' : '已加载默认分类与常用网址，可自由自定义')
@@ -908,6 +929,7 @@ function onPageOverflow(dir: 1 | -1): void {
       'nav-page--rail-right': nav.settings.value.sidebarPosition === 'right',
       'nav-page--rail-autohide': nav.settings.value.sidebarAutoHide && nav.settings.value.sidebarExpanded,
       'nav-page--mobile': isMobile,
+      'nav-page--first-run': setupOpen,
     }"
     :style="{
       '--app-icon-size': `${nav.settings.value.iconSize}px`,
@@ -1192,6 +1214,9 @@ function onPageOverflow(dir: 1 | -1): void {
   display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
 .nav-canvas-area--no-rail { padding-left: var(--desk-margin, 72px); } /* 关闭左侧栏时两侧对称留白 */
+/* 首启选择前隐藏默认布局：避免新用户误以为这些图标已经属于自己 */
+.nav-page--first-run .nav-canvas-area { opacity: 0; pointer-events: none; }
+.nav-page--first-run :deep(.wt-dock-group) { opacity: 0; pointer-events: none; }
 /* 侧栏位置（设置-主题标签）：右侧时主区让位到右缘（备案始终水平居中，无需跟随调整） */
 .nav-page--rail-right .nav-canvas-area { padding-left: var(--desk-margin, 72px); padding-right: calc(80px + var(--desk-margin, 72px)); }
 .nav-canvas-area :deep(.nav-canvas) { width: 100%; }

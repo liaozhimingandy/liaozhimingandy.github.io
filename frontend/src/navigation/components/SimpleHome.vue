@@ -122,4 +122,9 @@ function onSearch(query: string): void {
   .simple-clock { bottom: calc(50% + 44px); }
   .simple-quote { bottom: 5vh; }
 }
+
+/* 触屏设备没有悬停：工具条常显，否则切到简洁模式后无法找回完整模式入口 */
+@media (hover: none) {
+  .simple-tools { opacity: 1; }
+}
 </style>

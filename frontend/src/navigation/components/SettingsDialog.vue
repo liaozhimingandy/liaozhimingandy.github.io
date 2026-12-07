@@ -66,7 +66,7 @@ const ICON_COLORS = ['', '#ffffff', '#027aff', '#0a8756', '#e34d59', '#f5c542', 
 /** 图标背景色候选。 */
 const ICON_BG_COLORS = ['', '#ffffff', '#e8f1ff', '#e6f7ef', '#fdeaea', '#fff7dc', '#eef0f4']
 
-const activeTab = ref<SettingsTab>('general')
+const activeTab = ref<SettingsTab>(props.initialTab ?? 'general')
 watch(() => props.visible, (on) => { if (on) activeTab.value = props.initialTab ?? 'general' })
 
 // mac 窗口：绿点 = 放大 / 还原

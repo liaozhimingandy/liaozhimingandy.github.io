@@ -58,6 +58,7 @@ test('简洁模式与完整模式组件已接入主视图', () => {
   assert.match(simple, /dailyQuote/)
   // 简洁模式不得渲染卡片画布与 Dock
   assert.doesNotMatch(simple, /NavCanvas|NavDock/)
+  assert.match(simple, /@media \(hover: none\)[\s\S]{0,80}opacity: 1/, '触屏设备常显退出工具条')
 
   const clock = read('navigation/components/PageClock.vue')
   assert.match(clock, /lunarText/)

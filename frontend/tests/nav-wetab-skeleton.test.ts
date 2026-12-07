@@ -84,6 +84,7 @@ test('设置弹窗为左侧菜单布局：常规/主题/壁纸/时间日期/关�
   }
   assert.doesNotMatch(settings, /数据变动记录/, '数据变动记录菜单已移除')
   assert.match(settings, /initialTab/, '支持指定初始 Tab（壁纸快捷入口）')
+  assert.match(settings, /ref<SettingsTab>\(props\.initialTab \?\? 'general'\)/, '懒加载首次挂载即落到指定 Tab')
   assert.match(settings, /sidebarExpanded/, '侧边栏状态可设置')
   assert.match(settings, /set-menu/, '左侧菜单布局')
   assert.match(settings, /clockShow/, '时间日期设置项')

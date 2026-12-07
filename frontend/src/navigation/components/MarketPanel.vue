@@ -227,6 +227,7 @@ function saveManual(continueAdding: boolean): void {
   } else {
     resetForm(true)
     hint.value = '已添加到画布'
+    emit('close')
   }
 }
 
