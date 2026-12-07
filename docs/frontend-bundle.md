@@ -9,10 +9,10 @@
 | 资源 | 优化前 | 现在 | 说明 |
 |---|---:|---:|---|
 | `assets/index-*.js` | 601 KB / 162 KB | **108 KB / 38 KB** | 入口只留 Vue、Router、Logto、页面壳 |
-| `assets/index-*.css` | 300 KB / 42 KB | **38.5 KB / 8 KB** | TDesign 改为按 SFC 引入组件样式 |
-| `assets/compiler-*.js` | 首屏静态引入 | **635 KB / 200 KB，按需** | 只有渲染社区 `.widget` 时才加载 |
+| `assets/index-*.css` | 300 KB / 42 KB | **55.1 KB / 10.7 KB** | TDesign 组件样式按 SFC 引入 + 19KB 全局设计令牌 |
+| `assets/compiler-*.js` | 首屏静态引入 | **并入 WidgetStudioView，仅 Studio 路由加载** | 导航运行时只执行发布时的预编译函数体 |
 | `assets/ai-prompt-*.js` | 在 Studio 路由内 | **10.8 KB，按需** | 点“复制 AI 提示词”时才加载 |
-| `assets/community-runtime-*.js` | 在 NavHomeView 内 | **2.75 KB，按需** | 社区组件运行时装载器 |
+| `assets/community-runtime-*.js` | 在 NavHomeView 内 | **2.51 KB，按需** | 社区组件运行时装载器 |
 
 `index.html` 初始只预加载入口、Vue runtime、Router 和入口 CSS；`compiler`、`WidgetStudioView`、文章、保险箱、后台管理等都在路由/交互时再取。
 
@@ -21,10 +21,12 @@
 1. **禁止从 `tdesign-vue-next` 包根导入组件或插件。**
    - 模板里的 `<t-button>` 等由 `unplugin-vue-components` 的 `TDesignResolver` 自动按 SFC 导入；
    - JS 中需要插件时深导入：`tdesign-vue-next/es/message`、`tdesign-vue-next/es/dialog`；
-   - 新增 TDesign 组件不需要改 `main.ts`，构建时会自动生成 `src/components.d.ts`。
+   - 新增 TDesign 组件不需要改 `main.ts`，构建时会自动生成 `src/components.d.ts`；
+   - **例外：`main.ts` 必须静态引入 `tdesign-vue-next/es/style/index.css`。** 按需解析器只带单组件 CSS，不会带 `--td-bg-color-container` / `--td-mask-active` 等全局设计令牌；缺了它弹窗、抽屉会变成透明贴层。
 
 2. **低频大模块必须动态 `import()`。**
-   - SFC 编译器 / 社区组件运行时：仅在卡片 `source: 'community'` 时加载；
+   - SFC 编译器：只在 Widget Studio 路由内加载，导航运行时永不加载；
+   - 社区组件运行时：仅在卡片 `community` 存在时加载；
    - AI 提示词：仅在点击复制时加载；
    - 后续新增“打开一次就好”的编辑器、导入导出、图表、Markdown 渲染等，一律先路由拆分或交互时 `import()`。
 

@@ -4,6 +4,10 @@ import router from './router'
 import { initAuth } from '@/services/auth/logto.ts'
 import { hasRestoreIntent, sessionRestoreStore, shouldRestoreRoute } from '@/services/auth/restoreIntent.ts'
 
+// TDesign 基础设计令牌（19KB，仅变量与重置，不含组件样式）：
+// 按需解析器只引入单组件 CSS，不会自动带全局变量；缺了它 t-dialog 的
+// --td-bg-color-container / --td-mask-active 为空，弹窗会透明叠在页面上。
+import 'tdesign-vue-next/es/style/index.css'
 // 主题与工具样式：顺序敏感——先令牌覆盖，再 Tailwind 工具类与少量复用样式
 import './styles/theme.css'
 import './styles/global.css'

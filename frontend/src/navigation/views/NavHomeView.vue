@@ -52,6 +52,18 @@ const syncConflictOpen = ref(false)
 const syncResolving = ref(false)
 /** 移动端（≤768px）：侧栏隐藏改分类条、画布转栅格滚动布局（NavCanvas 内部同步感知）。 */
 const { isMobile, isTouch } = useViewport()
+/** 移动端分类默认只露出首页与当前分类，其余折叠；点「全部分类」再展开。 */
+const mobileBoardsExpanded = ref(false)
+const mobileHomeBoard = computed(() =>
+  nav.state.value.boards.find((b) => b.name === '首页') ?? nav.state.value.boards[0] ?? null,
+)
+const mobileActiveBoard = computed(() =>
+  nav.state.value.boards.find((b) => b.id === nav.state.value.activeBoardId) ?? null,
+)
+function selectMobileBoard(id: string): void {
+  nav.setActiveBoard(id)
+  mobileBoardsExpanded.value = false
+}
 /** 一键整理（苹果风格）：大件前置排序，密集流自动装箱成 mac 桌面布局。 */
 function onArrange(): void { nav.arrangeAppleStyle() }
 const settingsOpen = ref(false)
@@ -908,17 +920,42 @@ function onPageOverflow(dir: 1 | -1): void {
         class="nav-canvas-area"
         :class="{ 'nav-canvas-area--no-rail': !nav.settings.value.sidebarExpanded }"
       >
-        <!-- 移动端分类切换条：横向滚动的分类 chips（替代贴边侧栏，触屏友好） -->
-        <nav v-if="isMobile && nav.state.value.boards.length" class="mobile-boards">
-          <button
-            v-for="b in nav.state.value.boards"
-            :key="b.id"
-            type="button"
-            class="mobile-boards__chip"
-            :class="{ 'mobile-boards__chip--active': b.id === nav.state.value.activeBoardId }"
-            @click="nav.setActiveBoard(b.id)"
-          >{{ b.name }}</button>
-          <button type="button" class="mobile-boards__chip mobile-boards__chip--add" @click="openMarket()">＋</button>
+        <!-- 移动端分类条：默认只显示首页与当前分类，其余折叠；点「全部分类」展开完整分类网格 -->
+        <nav v-if="isMobile && nav.state.value.boards.length" class="mobile-boards" :class="{ 'mobile-boards--open': mobileBoardsExpanded }">
+          <div class="mobile-boards__row">
+            <button
+              v-if="mobileHomeBoard"
+              type="button"
+              class="mobile-boards__chip"
+              :class="{ 'mobile-boards__chip--active': mobileHomeBoard.id === nav.state.value.activeBoardId }"
+              @click="selectMobileBoard(mobileHomeBoard.id)"
+            >{{ mobileHomeBoard.name }}</button>
+            <button
+              v-if="mobileActiveBoard && mobileActiveBoard.id !== mobileHomeBoard?.id"
+              type="button"
+              class="mobile-boards__chip mobile-boards__chip--active"
+              @click="selectMobileBoard(mobileActiveBoard.id)"
+            >{{ mobileActiveBoard.name }}</button>
+            <button
+              v-if="nav.state.value.boards.length > 1"
+              type="button"
+              class="mobile-boards__chip mobile-boards__toggle"
+              :aria-expanded="mobileBoardsExpanded"
+              :aria-label="mobileBoardsExpanded ? '收起分类菜单' : '展开全部分类'"
+              @click="mobileBoardsExpanded = !mobileBoardsExpanded"
+            >{{ mobileBoardsExpanded ? '收起分类' : `全部分类 ${nav.state.value.boards.length}` }}<span class="mobile-boards__chevron">{{ mobileBoardsExpanded ? '▴' : '▾' }}</span></button>
+          </div>
+          <div v-if="mobileBoardsExpanded" class="mobile-boards__sheet">
+            <button
+              v-for="b in nav.state.value.boards"
+              :key="b.id"
+              type="button"
+              class="mobile-boards__chip mobile-boards__sheet-chip"
+              :class="{ 'mobile-boards__chip--active': b.id === nav.state.value.activeBoardId }"
+              @click="selectMobileBoard(b.id)"
+            >{{ b.name }}</button>
+            <button type="button" class="mobile-boards__chip mobile-boards__chip--add mobile-boards__sheet-chip" @click="openMarket()">＋ 添加</button>
+          </div>
         </nav>
 
         <PageClock
@@ -1126,15 +1163,21 @@ function onPageOverflow(dir: 1 | -1): void {
 .mobile-boards {
   flex: none;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
   width: 100%;
   max-width: 100vw;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px 2px 4px;
 }
-.mobile-boards::-webkit-scrollbar { display: none; }
+.mobile-boards__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile-boards__row::-webkit-scrollbar { display: none; }
 .mobile-boards__chip {
   flex: none;
   border: 1px solid rgba(255, 255, 255, 0.28);
@@ -1153,7 +1196,38 @@ function onPageOverflow(dir: 1 | -1): void {
   color: #fff;
   box-shadow: 0 4px 12px rgba(2, 122, 255, 0.35);
 }
-.mobile-boards__chip--add { padding: 6px 11px; font-size: 15px; line-height: 1; }
+.mobile-boards__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(17, 24, 38, 0.52);
+  color: rgba(255, 255, 255, 0.94);
+}
+.mobile-boards__chevron { font-size: 10px; line-height: 1; opacity: 0.9; }
+.mobile-boards__sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(17, 24, 38, 0.5);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  animation: mobile-boards-in 0.18s ease;
+}
+.mobile-boards__sheet-chip {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-boards__chip--add { padding: 6px 11px; font-size: 13px; line-height: 1.4; }
+@keyframes mobile-boards-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
 /* 深色模式分类条描边弱化 */
 :global(.nav-page--dark) .mobile-boards__chip { border-color: rgba(255, 255, 255, 0.22); }
 
@@ -1164,7 +1238,7 @@ function onPageOverflow(dir: 1 | -1): void {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
-    padding: 0 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 底部给 Dock + 备案留位 */
+    padding: calc(56px + env(safe-area-inset-top, 0px)) 12px calc(72px + env(safe-area-inset-bottom, 0px)); /* 顶部给悬浮工具簇留位，底部给 Dock + 备案留位 */
     gap: 10px;
   }
   .nav-canvas-area--no-rail { padding-left: 12px; }
