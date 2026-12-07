@@ -264,6 +264,21 @@ const folderTarget = ref<string | null>(null)
 
 function onItemDragStart(e: DragEvent, card: NavCardType, index: number): void {
   // 全部卡片（链接/文件夹/小组件）浏览态与编辑态都可拖拽换位（TabPlus 同款桌面拖拽排序）
+  // 文件夹编辑态里按住的如果是内部图标，则拖出图标本身，不移动整张文件夹。
+  const folderCell = e.composedPath().find(
+    (node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains('folder-cell'),
+  )
+  const folderUrl = folderCell?.dataset.url
+  if (folderUrl && props.editing && card.kind === 'widget' && card.widget === 'folder') {
+    e.dataTransfer?.setData('application/x-nav-folder-item', JSON.stringify({
+      folderId: card.id,
+      url: folderUrl,
+      title: folderCell.dataset.title || folderUrl,
+      favicon: folderCell.dataset.favicon || undefined,
+    }))
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove'
+    return
+  }
   dragId.value = card.id
   dragIndex.value = index
   dragSource.value = card

@@ -19,6 +19,8 @@ backend/src/app/article/images/
 
 # 后端运行日志（ERROR+ 按天轮转，保留 7 天）
 backend/logs/
+# Vite dev server 本地日志
+frontend/logs/
 
 # LangGraph CLI 本地 dev 状态（checkpoint/thread 持久化，非源码）
 backend/.langgraph_api/

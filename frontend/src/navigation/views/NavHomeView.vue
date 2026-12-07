@@ -25,6 +25,7 @@ const CardEditorDialog = defineAsyncComponent(() => import('../components/CardEd
 const SettingsDialog = defineAsyncComponent(() => import('../components/SettingsDialog.vue'))
 const FirstRunDialog = defineAsyncComponent(() => import('../components/FirstRunDialog.vue'))
 const SyncConflictDialog = defineAsyncComponent(() => import('../components/SyncConflictDialog.vue'))
+const FolderDialog = defineAsyncComponent(() => import('../components/FolderDialog.vue'))
 import type { SettingsTab } from '../components/SettingsDialog.vue'
 import type { MarketTab } from '../components/MarketPanel.vue'
 import { useNavigation } from '../useNavigation.ts'
@@ -42,7 +43,7 @@ import { withUtmSource } from '../metadata.ts'
 import { wallpaperDataUrl } from '../defaults.ts'
 import { fetchBingWallpaper } from '../bing.ts'
 import { listPublishedWidgets, listSystemWidgets, type WidgetPackage } from '@/services/widgets.ts'
-import type { CardData, LinkCardData, NavCard, SearchEngineId } from '../types.ts'
+import type { CardData, FolderCardData, LinkCardData, NavCard, SearchEngineId } from '../types.ts'
 
 const nav = useNavigation()
 const cloud = createNavCloudAdapter()
@@ -138,6 +139,7 @@ function onVisibilityChange(): void {
 }
 
 onMounted(async () => {
+  window.addEventListener('also-folder-open', onFolderOpenEvent)
   cloudStatus.value = await cloud.describe()
   // 自动登录：账户中心（Logto）会话仍有效则免密续登；无会话静默保持未登录
   void autoSignIn()
@@ -177,6 +179,7 @@ onMounted(async () => {
 
 /** 历史内置组件迁移 + 社区组件升级到最新预编译版本。 */
 async function migrateLegacySystemWidgets(): Promise<void> {
+  let packages: Awaited<ReturnType<typeof listSystemWidgets>> = []
   try {
     // 系统目录给内置组件迁移；公开目录让已安装社区组件跟到最新已发布版本，
     // 确保 runtime 接口返回发布时预编译的函数体，而不是旧版源码。
@@ -184,11 +187,13 @@ async function migrateLegacySystemWidgets(): Promise<void> {
       listSystemWidgets(),
       listPublishedWidgets(),
     ])
-    const moved = nav.migrateSystemWidgets([...systemPackages, ...publishedPackages])
-    if (moved) console.info(`[widget-system] ${moved} 张组件卡片已同步到最新后台动态组件版本`)
+    packages = [...systemPackages, ...publishedPackages]
   } catch (error) {
+    // 目录接口失败时仍执行本地内置组件归一（尤其是高频文件夹），不阻塞启动。
     console.warn('[widget-system] 系统组件目录加载失败，历史卡片暂按内置实现渲染', error)
   }
+  const moved = nav.migrateSystemWidgets(packages)
+  if (moved) console.info(`[widget-system] ${moved} 张组件卡片已同步到最新后台动态组件版本`)
 }
 
 /**
@@ -243,6 +248,7 @@ async function onSignOut(): Promise<void> {
 }
 onBeforeUnmount(() => {
   nav.dispose()
+  window.removeEventListener('also-folder-open', onFolderOpenEvent)
   if (pushTimer) clearTimeout(pushTimer)
   if (syncTimer) clearInterval(syncTimer)
   if (wallpaperTimer) clearInterval(wallpaperTimer)
@@ -521,6 +527,14 @@ function restoreMinimized(): void {
   minimized.value = null
 }
 
+/** Dock 可用时最小化图标停靠 Dock 右侧；简洁模式/关闭 Dock 时保留左下角还原胶囊兜底。 */
+const showRestorePill = computed(() => {
+  if (!minimized.value) return false
+  const s = nav.settings.value
+  return isSimple.value || s.dockMode === 'off' || !s.bottomDockEnabled
+})
+const minimizedLabel = computed(() => minimized.value ? MINIMIZED_LABEL[minimized.value] : '')
+
 /**
  * 页面级长按兜底（用户要求：整页任意空白处长按都弹全局菜单）：
  *  - 画布/侧栏/Dock/flyout/小菜单/市场面板等区域有自己的长按或菜单逻辑，交给它们处理；
@@ -645,6 +659,31 @@ function onFolderItemOut(payload: { folderId: string; url: string; title?: strin
   }
 }
 
+// ---- iPhone 风格文件夹弹层：点击文件夹卡片打开，图标可拖出到画布 ----
+const openFolderId = ref<string | null>(null)
+const openFolderCard = computed<NavCard | null>(() => {
+  if (!openFolderId.value) return null
+  for (const b of nav.state.value.boards) {
+    const card = b.cards.find((c) => c.id === openFolderId.value)
+    if (card?.kind === 'widget' && (card.widget === 'folder' || card.widgetId === 'also.folder')) return card
+  }
+  return null
+})
+const openFolderLinks = computed<FolderCardData['links']>(() => {
+  const data = openFolderCard.value?.data as FolderCardData | undefined
+  return data?.links ?? []
+})
+function onFolderOpenEvent(e: Event): void {
+  const cardId = (e as CustomEvent<{ cardId?: unknown }>).detail?.cardId
+  if (typeof cardId !== 'string') return
+  // 再次点击同一文件夹 = 收起，符合 iPhone 文件夹的开关手感。
+  openFolderId.value = openFolderId.value === cardId ? null : cardId
+}
+function onFolderOpenLink(url: string): void {
+  openFolderId.value = null
+  openExternal(withUtmSource(url))
+}
+
 /** 组件市场「已添加」判断：全部画布的链接 URL + Dock 链接。 */
 const existingUrls = computed<string[]>(() => {
   const urls = new Set<string>()
@@ -747,9 +786,34 @@ watch(
   { immediate: true },
 )
 
+function findCardById(id: string): NavCard | null {
+  for (const b of nav.state.value.boards) {
+    const card = b.cards.find((c) => c.id === id)
+    if (card) return card
+  }
+  return null
+}
+
 function onRemoveCard(id: string): void {
-  nav.removeCard(id)
-  MessagePlugin.success('卡片已删除')
+  const card = findCardById(id)
+  const isFolder = card?.kind === 'widget' && (card.widget === 'folder' || card.widgetId === 'also.folder')
+  const links = isFolder ? ((card?.data as FolderCardData | undefined)?.links ?? []) : []
+  if (!isFolder || links.length === 0) {
+    nav.removeCard(id)
+    MessagePlugin.success(isFolder ? '空文件夹已删除' : '卡片已删除')
+    return
+  }
+  const dlg = DialogPlugin.confirm({
+    header: '删除这个文件夹？',
+    body: `文件夹里还收纳了 ${links.length} 个图标。删除文件夹后，这些图标会全部一起删除，且无法恢复。`,
+    confirmBtn: { theme: 'danger', content: '删除文件夹和全部图标' },
+    cancelBtn: '取消',
+    onConfirm: () => {
+      nav.removeCard(id)
+      MessagePlugin.success(`文件夹及 ${links.length} 个图标已删除`)
+      dlg.hide()
+    },
+  })
 }
 
 function onAddLink(payload: {
@@ -1007,10 +1071,13 @@ function onPageOverflow(dir: 1 | -1): void {
       <NavDock
         :settings="nav.settings.value"
         :editing="nav.editing.value"
+        :minimized="minimized"
         @open="(url: string) => openExternal(withUtmSource(url))"
         @drop-card="onDropToDock"
         @remove-dock="(url: string) => nav.removeDockLink(url)"
         @remove-card="onRemoveCard"
+        @reorder-dock="nav.reorderDockLinks"
+        @restore-minimized="restoreMinimized"
       />
 
       <!-- 区域5：组件市场（右侧滑出） -->
@@ -1030,6 +1097,16 @@ function onPageOverflow(dir: 1 | -1): void {
       <!-- 底部居中备案（公安备案 + ICP 备案齐全，复用 site 页脚 BeianInfo；窄条不遮挡 Dock） -->
       <div class="nav-icp"><BeianInfo /></div>
     </template>
+
+    <!-- iPhone 风格文件夹弹层 -->
+    <FolderDialog
+      v-if="openFolderCard"
+      :folder-id="openFolderCard.id"
+      :title="openFolderCard.title"
+      :links="openFolderLinks"
+      @close="openFolderId = null"
+      @open-link="onFolderOpenLink"
+    />
 
     <!-- 全局浮层：右键菜单 / 卡片编辑弹窗 / 设置弹窗（简单与完整模式共用） -->
     <ContextMenu
@@ -1073,13 +1150,13 @@ function onPageOverflow(dir: 1 | -1): void {
       @minimize="minimizeDialog('settings')"
     />
 
-    <!-- mac 最小化还原胶囊：黄点收起后显示在左下角，点击恢复 -->
+    <!-- mac 最小化兜底：仅简洁模式/关闭 Dock 时显示在左下角；正常模式停靠 Dock 右侧 -->
     <button
-      v-if="minimized"
+      v-if="showRestorePill"
       class="restore-pill"
-      :title="`恢复 ${MINIMIZED_LABEL[minimized]}`"
+      :title="`恢复 ${minimizedLabel}`"
       @click="restoreMinimized"
-    >{{ MINIMIZED_LABEL[minimized] }}（已最小化）</button>
+    >{{ minimizedLabel }}（已最小化）</button>
 
     <!-- 云端与本机都有改动：合并/取舍提示，确认后才继续上传 -->
     <SyncConflictDialog

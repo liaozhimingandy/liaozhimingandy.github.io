@@ -486,6 +486,16 @@ export function useNavigation() {
     updateSettings({ dockLinks: state.value.settings.dockLinks.filter((l) => l.url !== url) })
   }
 
+  /** Dock 图标拖拽排序：按索引移动并持久化，URL 唯一，不影响图标修复逻辑。 */
+  function reorderDockLinks(from: number, to: number): void {
+    const links = [...state.value.settings.dockLinks]
+    if (from === to || from < 0 || to < 0 || from >= links.length || to >= links.length) return
+    const [moved] = links.splice(from, 1)
+    if (!moved) return
+    links.splice(to, 0, moved)
+    updateSettings({ dockLinks: links })
+  }
+
   /** 离开导航页时解绑系统主题监听。 */
   function dispose(): void {
     schemeQuery?.removeEventListener?.('change', onSchemeChange)
@@ -589,7 +599,7 @@ export function useNavigation() {
     repairMissingFavicons,
     reorderCards, resizeCardSpan, arrangeAppleStyle, moveCardIntoFolder, moveLinkOutOfFolder,
     changeHistory, restoreHistory,
-    updateSettings, addDockLink, removeDockLink, dispose,
+    updateSettings, addDockLink, removeDockLink, reorderDockLinks, dispose,
     downloadBackup, restoreBackup, applyRemoteState, resetAll, initLayout, persist,
     setUserScope, currentScopeKey,
   }

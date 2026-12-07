@@ -5,6 +5,7 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ChevronDownIcon, SearchIcon } from 'tdesign-icons-vue-next'
+import SearchEngineLogo from './SearchEngineLogo.vue'
 import { SEARCH_ENGINES } from '../search.ts'
 import type { SearchEngineId } from '../types.ts'
 
@@ -42,7 +43,7 @@ function submit(): void {
 
 <template>
   <form ref="rootRef" class="wt-search" role="search" @submit.prevent="submit">
-    <span class="wt-search__engine" :style="{ background: active.color }" :title="active.name">{{ active.mark }}</span>
+    <SearchEngineLogo class="wt-search__engine" :engine="active" :size="30" />
     <input
       v-model="query"
       class="wt-search__input"
@@ -71,7 +72,7 @@ function submit(): void {
           :class="{ 'wt-search__option--active': eng.id === engine }"
           @click.stop="pickEngine(eng.id)"
         >
-          <span class="option-mark" :style="{ background: eng.color }">{{ eng.mark }}</span>
+          <SearchEngineLogo :engine="eng" :size="20" />
           <span>{{ eng.name }}</span>
         </button>
       </div>
@@ -93,11 +94,6 @@ function submit(): void {
   transition: box-shadow 0.2s ease, transform 0.2s ease;
 }
 .wt-search:focus-within { box-shadow: 0 14px 38px rgba(15, 23, 42, 0.22); transform: translateY(-1px); }
-.wt-search__engine {
-  width: 30px; height: 30px; flex: none; border-radius: 9px;
-  color: #fff; font-size: 14px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center;
-}
 .wt-search__input {
   flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
   font-size: 13.5px; color: #1f2329;
@@ -123,11 +119,6 @@ function submit(): void {
 }
 .wt-search__option:hover { background: rgba(2, 122, 255, 0.08); }
 .wt-search__option--active { color: #027aff; font-weight: 600; }
-.option-mark {
-  width: 20px; height: 20px; border-radius: 6px; flex: none;
-  color: #fff; font-size: 10px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center;
-}
 
 :global(.nav-page--dark) .wt-search {
   background: rgba(24, 29, 38, 0.78);

@@ -2,6 +2,35 @@
 
 import type { WidgetPackage } from '../services/widgets.ts'
 import { isBuiltinWidgetKind, type NavBoard } from './types.ts'
+import { officialWidgetByKey } from '../widgets/official-widgets.ts'
+
+const FOLDER_WIDGET_VERSION = officialWidgetByKey('folder')?.version ?? '1.0.0'
+
+/**
+ * 文件夹是高频内置组件：历史卡片即使来自早期社区包，也统一迁回本地
+ * `also.folder` 实现，避免继续加载带旧样式的远端运行时。
+ */
+function migrateBuiltinFolderCards(boards: NavBoard[]): number {
+  let changed = 0
+  for (const board of boards) {
+    for (const card of board.cards) {
+      if (card.kind !== 'widget') continue
+      const fromLegacyFolder = card.widget === 'folder' || card.widgetId === 'also.folder'
+      const communityDesc = card.community
+        ? `${card.community.tag ?? ''} ${card.community.slug ?? ''} ${card.community.name ?? ''}`
+        : ''
+      const fromCommunityFolder = Boolean(card.community && /folder|文件夹/i.test(communityDesc))
+      if (!fromLegacyFolder && !fromCommunityFolder) continue
+      let dirty = false
+      if (card.community) { delete card.community; dirty = true }
+      if (card.widget !== 'folder') { card.widget = 'folder'; dirty = true }
+      if (card.widgetId !== 'also.folder') { card.widgetId = 'also.folder'; dirty = true }
+      if (card.widgetVersion !== FOLDER_WIDGET_VERSION) { card.widgetVersion = FOLDER_WIDGET_VERSION; dirty = true }
+      if (dirty) changed += 1
+    }
+  }
+  return changed
+}
 
 /**
  * 社区组件版本迁移：
@@ -13,7 +42,7 @@ import { isBuiltinWidgetKind, type NavBoard } from './types.ts'
 export function migrateSystemWidgetCards(boards: NavBoard[], packages: WidgetPackage[]): number {
   const bySlug = new Map(packages.map((pkg) => [pkg.slug, pkg]))
   const byId = new Map(packages.map((pkg) => [pkg.id, pkg]))
-  let changed = 0
+  let changed = migrateBuiltinFolderCards(boards)
   for (const board of boards) {
     for (const card of board.cards) {
       // 已安装社区组件：有更新的已发布版本就跟随，保留 data。

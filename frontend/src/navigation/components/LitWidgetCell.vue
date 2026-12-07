@@ -53,8 +53,17 @@ const emit = defineEmits<{
   (e: 'update-data', data: Record<string, unknown>): void
 }>()
 
+/** 文件夹是高频内置组件：历史 system-folder 社区包一律让位给本地 also.folder。 */
+const isBuiltinFolder = computed(() => {
+  if (props.card.widget === 'folder' || props.card.widgetId === 'also.folder') return true
+  const c = props.card.community
+  if (!c) return false
+  return /folder|文件夹/i.test(`${c.tag ?? ''} ${c.slug ?? ''} ${c.name ?? ''}`)
+})
+
 const widgetKey = computed<WidgetKey | null>(() => {
   // SFC 示例通过显式 widgetId 接入同一 Host；普通卡片仍按 12 个官方 kind 路由。
+  if (isBuiltinFolder.value) return 'folder'
   const explicitId = props.card.widgetId
   if (explicitId) {
     const sfc = sfcWidgetById(explicitId)
@@ -65,6 +74,7 @@ const widgetKey = computed<WidgetKey | null>(() => {
 })
 
 const widgetId = computed(() => {
+  if (isBuiltinFolder.value) return 'also.folder'
   if (props.card.community) return props.card.community.packageId
   if (props.card.widgetId) return props.card.widgetId
   const key = widgetKey.value
@@ -205,7 +215,7 @@ async function reload(): Promise<void> {
   widgetEl.value = null
 
   const community = props.card.community
-  if (community) {
+  if (community && !isBuiltinFolder.value) {
     try {
       // 社区组件只加载预编译运行时；SFC 编译器仅存在于 Widget Studio。
       const { ensureCommunityWidget } = await import('../../widget-sfc/community-runtime.ts')

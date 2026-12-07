@@ -15,8 +15,25 @@ test('多引擎搜索 URL 正确编码且空词不打开页面', () => {
   assert.match(buildSearchUrl('google', 'vue')!, /^https:\/\/www\.google\.com\/search\?q=vue/)
   assert.match(buildSearchUrl('bing', 'ts')!, /^https:\/\/www\.bing\.com\/search\?q=ts/)
   assert.match(buildSearchUrl('sogou', 'a')!, /^https:\/\/www\.sogou\.com\/web\?query=a/)
+  for (const engine of ['baidu', 'google', 'bing', 'sogou']) {
+    assert.match(buildSearchUrl(engine, 'utm')!, /[?&]utm_source=alsoapp\.com/, `${engine} 搜索跳转带 utm_source`)
+  }
   assert.equal(buildSearchUrl('baidu', '   '), null)
   assert.equal(SEARCH_ENGINES.length, 4)
+})
+
+test('搜索引擎使用真实品牌 logo，失败回退短字', () => {
+  for (const engine of SEARCH_ENGINES) {
+    assert.match(engine.home, /^https:\/\//, `${engine.id} 配置官网首页供 favicon 固化`)
+  }
+  const bar = read('navigation/components/SearchBar.vue')
+  assert.match(bar, /SearchEngineLogo/, '搜索框接入品牌图标组件')
+  assert.doesNotMatch(bar, /active\.mark/, '主图标不再直接显示文字')
+  const logo = read('navigation/components/SearchEngineLogo.vue')
+  assert.match(logo, /useFaviconFallback/, '复用 favicon 多源回退')
+  assert.match(logo, /engine\.home/, '按官网抓取真实 logo')
+  assert.match(logo, /logo\.phase !== 'text'/, '加载阶段也渲染 img，避免永远停在小字')
+  assert.match(logo, /engine-logo__mark/, '加载失败回退短字')
 })
 
 test('默认设置包含 WeTab 风格搜索引擎与 Dock 配置', () => {

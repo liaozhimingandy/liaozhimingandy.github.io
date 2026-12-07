@@ -396,15 +396,19 @@ test('拖拽收纳进文件夹：图标拖到文件夹卡片松手即收入', ()
   assert.match(view, /onMoveIntoFolder/, '处理函数存在')
 })
 
-test('文件夹卡片 iOS 风格：迷你图标方阵 + 底部文件夹名（对齐截图）', () => {
-  const w = read('widgets/also-folder.ts')
+test('文件夹卡片 iOS 风格：迷你图标方阵，内部不再重复显示文件夹名', () => {
+  const w = read('widget-sfc/official/folder.widget')
   assert.match(w, /folder-grid/, '迷你图标方阵容器')
   assert.match(w, /folder-cell/, '迷你图标格')
-  assert.match(w, /folder-name/, '底部文件夹名')
+  assert.doesNotMatch(w, /folder-name/, '内部不显示重复的文件夹标签（外层卡片已有）')
   assert.match(w, /capacity/, '按卡片大小限制展示数量（小格 4 / 大格 9）')
   assert.match(w, /folder-cell--more/, '超出容量 +N 提示')
   assert.match(w, /空文件夹/, '空态引导拖入')
+  assert.match(w, /gap: 2px/, '文件夹内图标间距收紧')
+  assert.match(w, /compact \? 20 : tall \? 38 : 28/, '常规 2x1 图标增至 28px')
   assert.doesNotMatch(w, /folder-row|folder-list/, '不再使用旧的列表样式')
+  const loaders = read('widget-sfc/official-sfc-widgets.ts')
+  assert.match(loaders, /folder: \(\) => import\('\.\/official\/folder-sfc\.ts'\)/, '文件夹走内置 SFC 产物')
 })
 
 test('在线标签仓库：TabPlus LinkStore 数据源 + 分类映射 + 缓存', () => {
@@ -447,14 +451,24 @@ test('画布「添加标签」加号格子：常驻末尾、点击打开组件�
   assert.match(c, /desk-add__icon \{[\s\S]*?display: grid;\s*place-items: center/, '加号在白块内 grid 双轴精确居中')
 })
 
-test('文件夹图标可拖出：迷你图标任意模式 draggable，画布放回新建链接卡片', () => {
-  const w = read('widgets/also-folder.ts')
-  assert.match(w, /draggable="true"/, '迷你图标任意模式可拖拽（浏览态也要能拖出）')
-  assert.match(w, /application\/x-nav-folder-item/, '拖拽数据标记')
-  assert.match(w, /folderId: this\.config\?\.cardId/, '携带来源文件夹')
-  assert.match(w, /e\.stopPropagation\(\)/, '阻止整卡拖拽误触发')
-  assert.match(w, /dragging/, '拖出中视觉反馈')
+test('文件夹 iPhone 交互：桌面编辑态直接拖出，查看层不锁页面', () => {
+  const w = read('widget-sfc/official/folder.widget')
+  assert.match(w, /@click="openFolder"/, '点击文件夹卡片打开弹层')
+  assert.match(w, /dispatchEvent\(new CustomEvent\('also-folder-open'/, '通知宿主打开文件夹')
+  assert.match(w, /:draggable="editing \? 'true' : 'false'"/, '仅桌面编辑态让图标可拖出')
+  assert.match(w, /application\/x-nav-folder-item/, '卡片图标直接复用拖出协议')
+  assert.match(w, /event\.stopPropagation\(\)/, '图标拖出时不让整卡抢走 dragstart')
+  assert.match(w, /:data-url="link\.url"/, '图标携带拖出 URL')
+  assert.match(w, /if \(this\.editing\) return/, '编辑态点击不弹查看层')
+  const dialog = read('navigation/components/FolderDialog.vue')
+  assert.match(dialog, /draggable="true"/, '弹层内图标可拖出')
+  assert.match(dialog, /application\/x-nav-folder-item/, '复用文件夹拖出协议')
+  assert.match(dialog, /folderId: props\.folderId/, '拖出负载携带来源文件夹')
+  assert.match(dialog, /pointer-events: none/, '浮层不拦截画布落点')
+  assert.doesNotMatch(dialog, /aria-modal="true"/, '查看层不是模态对话框')
+  assert.match(dialog, /document\.addEventListener\('pointerdown'/, '点外部关闭但页面仍可操作')
   const c = read('navigation/components/NavCanvas.vue')
+  assert.match(c, /folderCell\?\.dataset\.url/, '画布优先识别文件夹内图标拖出')
   assert.match(c, /readFolderItem/, '画布读取拖出负载')
   assert.match(c, /folder-item-out/, '画布转发拖出事件')
   const nav = read('navigation/useNavigation.ts')
@@ -463,6 +477,18 @@ test('文件夹图标可拖出：迷你图标任意模式 draggable，画布放�
   assert.match(nav, /addLinkCard\(\{ url: link\.url/, '画布新建链接卡片')
   const view = read('navigation/views/NavHomeView.vue')
   assert.match(view, /@folder-item-out="onFolderItemOut"/, '事件接线')
+  assert.match(view, /addEventListener\('also-folder-open'/, '监听文件夹点击')
+  assert.match(view, /<FolderDialog/, '文件夹弹层挂载')
+})
+
+test('文件夹删除：空文件夹直接删，有内容先确认并提示连带删除', () => {
+  const view = read('navigation/views/NavHomeView.vue')
+  assert.match(view, /const isFolder = card\?\.kind === 'widget'/, '识别文件夹卡片')
+  assert.match(view, /if \(!isFolder \|\| links\.length === 0\)/, '空文件夹直接删除')
+  assert.match(view, /文件夹里还收纳了 \$\{links\.length\} 个图标/, '提示收纳数量')
+  assert.match(view, /全部一起删除，且无法恢复/, '明确连带删除风险')
+  assert.match(view, /DialogPlugin\.confirm/, '非空文件夹二次确认')
+  assert.match(view, /content: '删除文件夹和全部图标'/, '危险操作按钮文案')
 })
 
 test('mac 红绿灯：设置/卡片编辑/组件市场均支持 关闭/最小化/放大', () => {
@@ -474,8 +500,19 @@ test('mac 红绿灯：设置/卡片编辑/组件市场均支持 关闭/最小化
   assert.match(view, /minimizeDialog\('settings'\)/, '设置弹窗最小化接线')
   assert.match(view, /minimizeDialog\('editor'\)/, '卡片编辑弹窗最小化接线')
   assert.match(view, /minimizeDialog\('market'\)/, '组件市场最小化接线')
-  assert.match(view, /restoreMinimized/, '还原胶囊')
-  assert.match(view, /restore-pill/, '还原胶囊样式')
+  assert.match(view, /restoreMinimized/, '还原动作')
+  assert.match(view, /showRestorePill/, '简洁/关闭 Dock 时保留左下角还原胶囊兜底')
+  const dock = read('navigation/components/NavDock.vue')
+  assert.match(dock, /wt-dock-group/, '收藏 Dock 与最小化 Dock 分组排列')
+  assert.match(dock, /wt-dock--solo/, '最小化菜单使用独立 Dock')
+  assert.match(dock, /aria-label="最小化菜单 Dock"/, '第二个 Dock 独立语义')
+  assert.match(dock, /wt-dock__minimized/, '最小化菜单停靠 Dock 右侧')
+  assert.match(dock, /restore-minimized/, '点击 Dock 最小化图标还原')
+  assert.match(dock, /reorder-dock/, 'Dock 图标拖拽排序事件')
+  assert.match(dock, /onItemDragOver|onItemDrop/, '同栏拖拽落点与排序')
+  const nav = read('navigation/useNavigation.ts')
+  assert.match(nav, /function reorderDockLinks/, 'Dock 排序写回状态')
+  assert.match(nav, /reorderDockLinks, dispose/, 'Dock 排序对外暴露')
   const editor = read('navigation/components/CardEditorDialog.vue')
   assert.match(editor, /MacTrafficLights/, '卡片编辑弹窗接入红绿灯')
   const market = read('navigation/components/MarketPanel.vue')
@@ -986,8 +1023,9 @@ test('第三十五轮：图标格透明无毛玻璃 + 跳转带 utm_source（间
   assert.match(meta, /currentUtmSource\(\)/, '来源参数取当前部署域名')
   const home = read('navigation/views/NavHomeView.vue')
   assert.match(home, /withUtmSource\(url\)/, '卡片/Dock 跳转带来源')
-  const folder = read('widgets/also-folder.ts')
-  assert.match(folder, /withUtmSource\(link\.url\)/, '文件夹链接跳转带来源')
+  const folderDialog = read('navigation/components/FolderDialog.vue')
+  assert.match(folderDialog, /emit\('open-link'/, '文件夹弹层点击图标交给宿主打开')
+  assert.match(home, /function onFolderOpenLink[\s\S]*?withUtmSource\(url\)/, '文件夹链接跳转带来源')
 })
 
 test('第三十六轮：红绿灯顺序 黄(缩)-绿(放)-红(关) + 服务端固化源为主、占位假图由后端过滤', () => {
@@ -1026,7 +1064,7 @@ test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧�
   assert.match(card, /naturalWidth/, '卡片 img 传入 naturalWidth')
   const dock = read('navigation/components/NavDock.vue')
   assert.match(dock, /naturalWidth/, 'Dock img 传入 naturalWidth')
-  const folder = read('widgets/also-folder.ts')
+  const folder = read('widget-sfc/official/folder.widget')
   assert.match(folder, /naturalWidth/, '文件夹 img 传入 naturalWidth')
   const sidebar = read('navigation/components/SideBar.vue')
   assert.match(sidebar, /font-size: 16px/, '分类名称 16px 字体')
@@ -1484,4 +1522,27 @@ test('第四十九轮：已安装社区组件跟随公开目录最新版本', as
   assert.equal(changed, 1, '检测到旧版本')
   assert.equal(boards[0].cards[0].community?.version, 4, '升级到最新已发布版本')
   assert.deepEqual(boards[0].cards[0].data, { clicks: 3 }, '保留业务数据')
+})
+
+test('文件夹卡片强制回归内置 also.folder（不再加载旧社区运行时）', async () => {
+  const { migrateSystemWidgetCards } = await import('../src/navigation/system-widgets.ts')
+  const boards = [{
+    id: 'b1', name: '首页', cards: [{
+      id: 'w-folder', kind: 'widget', title: '文件夹', w: 2, h: 1, data: { links: [{ title: 'A', url: 'https://a.com' }] },
+      community: {
+        packageId: 'pkg-folder', version: 2, slug: 'folder', name: '文件夹', tag: 'also-folder',
+      },
+    }],
+  }] as unknown as Parameters<typeof migrateSystemWidgetCards>[0]
+  const changed = migrateSystemWidgetCards(boards, [])
+  assert.equal(changed, 1, '识别旧社区文件夹')
+  assert.equal(boards[0].cards[0].community, undefined, '移除社区运行时引用')
+  assert.equal(boards[0].cards[0].widget, 'folder', '回归内置文件夹 kind')
+  assert.equal(boards[0].cards[0].widgetId, 'also.folder', '指向内置 SFC 包')
+  assert.deepEqual(boards[0].cards[0].data, { links: [{ title: 'A', url: 'https://a.com' }] }, '保留收纳的图标')
+  assert.equal(migrateSystemWidgetCards(boards, []), 0, '已是内置文件夹时不重复迁移')
+  const cell = read('navigation/components/LitWidgetCell.vue')
+  assert.match(cell, /const isBuiltinFolder/, '文件夹卡片识别为内置组件')
+  assert.match(cell, /if \(community && !isBuiltinFolder\.value\)/, '旧社区文件夹不再走远端运行时')
+  assert.match(cell, /if \(isBuiltinFolder\.value\) return 'also\.folder'/, '强制使用内置 also.folder')
 })
