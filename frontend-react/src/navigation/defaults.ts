@@ -3,7 +3,7 @@ import { SIZE_TO_GRID } from './types'
 
 export const STATE_VERSION = 3
 export const STORAGE_KEY = 'ap-nav-home:v1'
-export const DESK_GAP = 10
+export const DESK_GAP = 30
 
 export const BUILTIN_WALLPAPERS = [
   { id: 'mist', name: '雾粉', css: 'linear-gradient(135deg,#7e8d9e,#a89a9e 48%,#dfbfc2)' },
@@ -18,18 +18,18 @@ export const BUILTIN_WALLPAPERS = [
 
 export const DEFAULT_SETTINGS: NavSettings = {
   layout: 'full',
-  mode: 'system',
-  wallpaperId: 'lake',
-  wallpaperAutoDaily: false,
-  overlay: 0.18,
+  mode: 'light',
+  wallpaperId: 'bing',
+  wallpaperAutoDaily: true,
+  overlay: 0.2,
   wallpaperBlur: 0,
-  cardOpacity: 0.9,
+  cardOpacity: 0.88,
   cardRadius: 20,
   deskColumns: 0,
   deskGap: DESK_GAP,
   deskMargin: 72,
-  iconSize: 56,
-  clockOffset: 18,
+  iconSize: 60,
+  clockOffset: 24,
   clockShow: true,
   clockBold: false,
   clockDateColor: '',
@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: NavSettings = {
   clockShowSeconds: true,
   clockUse24h: true,
   clockShowWeek: true,
-  clockShowLunar: false,
+  clockShowLunar: true,
   clockShowGanzhi: false,
   openLinkNewTab: true,
   autoFocusSearch: false,
@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS: NavSettings = {
   loopScroll: true,
   iconFontColor: '',
   iconBgColor: '',
-  iconRadius: 14,
+  iconRadius: 12,
   showTooltip: true,
   searchEngine: 'baidu',
   leftDockEnabled: true,
@@ -90,7 +90,6 @@ export function createDefaultState(): NavState {
     icon: 'home',
     cards: [
       widget('weather', '天气', 'large'),
-      widget('clock', '时钟', 'medium'),
       ...[
         ['抖音', 'https://www.douyin.com/'], ['淘宝', 'https://www.taobao.com/'], ['京东', 'https://www.jd.com/'],
         ['腾讯视频', 'https://v.qq.com/'], ['爱奇艺', 'https://www.iqiyi.com/'], ['12306', 'https://www.12306.cn/'],
@@ -101,10 +100,10 @@ export function createDefaultState(): NavState {
   }
   const boards = [
     home,
-    board('AI', [['DeepSeek', 'https://chat.deepseek.com/'], ['豆包', 'https://www.doubao.com/'], ['Kimi', 'https://www.kimi.com/']], 'auto_awesome'),
-    board('娱乐', [['哔哩哔哩', 'https://www.bilibili.com/'], ['抖音', 'https://www.douyin.com/'], ['爱奇艺', 'https://www.iqiyi.com/'], ['网易云音乐', 'https://music.163.com/'], ['优酷', 'https://www.youku.com/']], 'sports_esports'),
-    board('办公', [['飞书', 'https://www.feishu.cn/'], ['腾讯会议', 'https://meeting.tencent.com/'], ['钉钉', 'https://www.dingtalk.com/'], ['QQ邮箱', 'https://mail.qq.com/'], ['WPS', 'https://www.wps.cn/']], 'work'),
-    board('游戏', [['王者荣耀', 'https://pvp.qq.com/']], 'stadia_controller'),
+    board('AI', [['DeepSeek', 'https://chat.deepseek.com/'], ['豆包', 'https://www.doubao.com/']], 'ai'),
+    board('娱乐', [['哔哩哔哩', 'https://www.bilibili.com/'], ['抖音', 'https://www.douyin.com/'], ['爱奇艺', 'https://www.iqiyi.com/'], ['腾讯视频', 'https://v.qq.com/'], ['网易云音乐', 'https://music.163.com/'], ['优酷', 'https://www.youku.com/'], ['斗鱼', 'https://www.douyu.com/']], 'ent'),
+    board('办公', [['腾讯会议', 'https://meeting.tencent.com/'], ['企业微信', 'https://work.weixin.qq.com/'], ['飞书', 'https://www.feishu.cn/'], ['钉钉', 'https://www.dingtalk.com/'], ['QQ邮箱', 'https://mail.qq.com/'], ['WPS', 'https://www.wps.cn/']], 'office'),
+    board('游戏', [['王者荣耀', 'https://pvp.qq.com/']], 'game'),
   ]
   return {
     version: STATE_VERSION,

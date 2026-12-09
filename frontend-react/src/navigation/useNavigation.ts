@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DockLink, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types'
-import { SIZE_TO_GRID } from './types'
+import { SIZE_TO_GRID, WIDGET_LABEL } from './types'
 import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults'
 import { exportJson, importJson, loadState, saveState, scopedKey } from './storage'
 
@@ -54,10 +54,10 @@ export function useNavigation() {
     })
   }
 
-  function renameBoard(id: string, name: string) {
+  function renameBoard(id: string, name: string, icon?: string) {
     mutate((d) => {
       const b = d.boards.find((x) => x.id === id)
-      if (b && name.trim()) b.name = name.trim()
+      if (b && name.trim()) { b.name = name.trim(); if (icon !== undefined) b.icon = icon }
     })
   }
 
@@ -86,13 +86,84 @@ export function useNavigation() {
     mutate((d) => {
       const b = d.boards.find((x) => x.id === d.activeBoardId)
       if (!b) return
-      const size = kind === 'weather' || kind === 'offwork' ? 'large' : 'medium'
+      const size = kind === 'weather' || kind === 'offwork' || kind === 'folder' ? 'large' : 'medium'
       const grid = SIZE_TO_GRID[size]
+      const data = kind === 'offwork'
+        ? { workStartTime: '09:00', offworkTime: '18:00', workDays: [1, 2, 3, 4, 5] }
+        : kind === 'folder' ? { links: [] } : {}
       b.cards.push({
-        id: uid('w'), kind: 'widget', widget: kind, title: kind, w: grid.w, h: grid.h, size,
-        data: kind === 'offwork' ? { workStartTime: '09:00', offworkTime: '18:00', workDays: [1, 2, 3, 4, 5] } : {},
+        id: uid('w'), kind: 'widget', widget: kind, title: WIDGET_LABEL[kind], w: grid.w, h: grid.h, size, data,
       })
     })
+  }
+
+  function resizeCardSpan(id: string, w: number, h: number) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      const card = b?.cards.find((c) => c.id === id)
+      if (card) { card.w = Math.max(1, Math.round(w)); card.h = Math.max(1, Math.round(h)) }
+    })
+  }
+
+  /** 文件夹收纳：把链接卡片移入文件夹，源卡片从画布移除。 */
+  function moveIntoFolder(sourceId: string, folderId: string) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (!b) return
+      const source = b.cards.find((c) => c.id === sourceId)
+      const folder = b.cards.find((c) => c.id === folderId)
+      if (!source || !folder || source.kind !== 'link' || folder.widget !== 'folder') return
+      const url = String(source.data?.url ?? '')
+      if (!url) return
+      const data = folder.data ?? {}
+      const links = Array.isArray(data.links) ? data.links as Array<{ title: string; url: string; favicon?: string }> : []
+      folder.data = { ...data, links: links.filter((l) => l.url !== url).concat({ title: source.title, url, favicon: String(source.data?.favicon ?? '') }) }
+      b.cards = b.cards.filter((c) => c.id !== sourceId)
+    })
+  }
+
+  /** 文件夹拖出：从文件夹移除并作为链接卡片放回画布。 */
+  function moveOutOfFolder(folderId: string, url: string) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      const folder = b?.cards.find((c) => c.id === folderId)
+      if (!b || !folder || folder.widget !== 'folder') return
+      const data = folder.data ?? {}
+      const links = Array.isArray(data.links) ? data.links as Array<{ title: string; url: string; favicon?: string }> : []
+      const found = links.find((l) => l.url === url)
+      if (!found) return
+      folder.data = { ...data, links: links.filter((l) => l.url !== url) }
+      b.cards.push({ id: uid('link'), kind: 'link', title: found.title, w: 1, h: 1, size: 'small', data: { url: found.url, favicon: found.favicon, siteTitle: found.title } })
+    })
+  }
+
+  function updateCardData(id: string, data: Record<string, unknown>) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      const card = b?.cards.find((c) => c.id === id)
+      if (card) card.data = { ...(card.data ?? {}), ...data }
+    })
+  }
+
+  /** 一键整理：大卡前置，其余链接按当前顺序形成紧凑方阵。 */
+  function arrangeAppleStyle() {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (!b) return
+      b.cards = [...b.cards].sort((a, c) => {
+        const area = (x: NavCard) => x.w * x.h
+        return area(c) - area(a)
+      })
+    })
+  }
+
+  function reorderDock(from: number, to: number) {
+    const links = [...settings.dockLinks]
+    if (from === to || from < 0 || to < 0) return
+    const [moved] = links.splice(from, 1)
+    if (!moved) return
+    links.splice(to, 0, moved)
+    updateSettings({ dockLinks: links })
   }
 
   function updateCard(id: string, patch: Partial<NavCard>) {
@@ -190,6 +261,7 @@ export function useNavigation() {
     setEditing, setActiveBoard, setUserScope,
     addBoard, renameBoard, removeBoard,
     addLink, addWidget, updateCard, removeCard, duplicateCard, reorderCards,
+    resizeCardSpan, moveIntoFolder, moveOutOfFolder, updateCardData, arrangeAppleStyle, reorderDock,
     updateSettings, addDock, removeDock, resetAll, clearAll, backup, restore, persist,
   }
 }

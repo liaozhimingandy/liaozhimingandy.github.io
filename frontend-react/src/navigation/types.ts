@@ -26,6 +26,9 @@ export interface NavCard {
   w: number
   h: number
   size?: 'small' | 'medium' | 'large'
+  community?: boolean
+  widgetId?: string
+  widgetVersion?: number
   data?: Record<string, unknown>
 }
 
