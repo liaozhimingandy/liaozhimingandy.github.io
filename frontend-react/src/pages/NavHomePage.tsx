@@ -181,6 +181,7 @@ export function NavHomePage() {
     ? (folderCard.data as { links: Array<{ title: string; url: string; favicon?: string }> }).links
     : []
   const menuCard = menu?.cardId ? activeBoard.cards.find((c) => c.id === menu.cardId) : null
+  const showRail = !simple && !mobile && nav.settings.leftDockEnabled !== false
 
   const startResize = (cardId: string, w0: number, h0: number, e: React.PointerEvent) => {
     const grid = canvasRef.current?.querySelector<HTMLElement>('.desk-grid')
@@ -200,11 +201,11 @@ export function NavHomePage() {
   }
 
   return (
-    <div className={`nav-page${dark ? ' nav-page--dark' : ''}${nav.settings.sidebarPosition === 'right' ? ' nav-page--rail-right' : ''}${nav.settings.sidebarAutoHide ? ' nav-page--rail-autohide' : ''}`} style={areaStyle}>
+    <div className={`nav-page${dark ? ' nav-page--dark' : ''}${showRail && nav.settings.sidebarPosition === 'right' ? ' nav-page--rail-right' : ''}${showRail && nav.settings.sidebarAutoHide ? ' nav-page--rail-autohide' : ''}`} style={areaStyle}>
       <div className="nav-bg" style={{ background: nav.background, filter: `blur(${nav.settings.wallpaperBlur ?? 0}px)`, transform: 'scale(1.03)' }} />
       <div className="nav-overlay" style={{ background: `rgba(8,12,18,${nav.settings.overlay ?? 0.2})` }} />
 
-      {!mobile && nav.settings.leftDockEnabled !== false && (
+      {showRail && (
         <NavRail nav={nav} accountName={account} onAccount={onAccount} onSettings={() => setSettings({ open: true, tab: 'general' })} />
       )}
 
@@ -233,7 +234,7 @@ export function NavHomePage() {
         </div>
       )}
 
-      <main className={`nav-canvas-area${!mobile && nav.settings.leftDockEnabled === false ? ' nav-canvas-area--no-rail' : ''}`}>
+      <main className={`nav-canvas-area${!showRail ? ' nav-canvas-area--no-rail' : ''}`}>
         {nav.settings.clockShow !== false && (
           <NavClock showSeconds={nav.settings.clockShowSeconds !== false} offsetTop={simple ? 120 : nav.settings.clockOffset ?? 24}
             size={Number(nav.settings.clockSize ?? 56)} use24h={nav.settings.clockUse24h !== false} showDate={nav.settings.clockShowDate !== false}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AddRounded, DeleteRounded } from '@mui/icons-material'
 import type { DockLink, NavSettings } from './types'
 
@@ -8,10 +8,40 @@ function hostOf(url: string): string {
 
 function DockIcon({ link }: { link: DockLink }) {
   const [step, setStep] = useState(0)
+  const [loaded, setLoaded] = useState(false)
   const host = hostOf(link.url)
-  const sources = host ? [`https://${host}/favicon.ico`, `https://favicon.im/${host}?larger=true`, `/v1/favicon?host=${encodeURIComponent(host)}`] : []
-  if (!host || step >= sources.length) return <span>{link.title.slice(0, 1).toUpperCase()}</span>
-  return <img src={sources[step]} alt={link.title} loading="lazy" referrerPolicy="no-referrer" onError={() => setStep(step + 1)} />
+  const saved = link.favicon?.trim()
+  const sources = [
+    saved,
+    host ? `https://favicon.im/${host}?larger=true` : '',
+    host ? `https://${host}/favicon.ico` : '',
+    host ? `/v1/favicon?host=${encodeURIComponent(host)}` : '',
+  ].filter(Boolean) as string[]
+  const src = sources[step]
+  const first = link.title.slice(0, 1).toUpperCase()
+
+  useEffect(() => {
+    setStep(0)
+    setLoaded(false)
+  }, [link.url, link.favicon])
+
+  return (
+    <span className="wt-dock__icon">
+      <span className="wt-dock__letter" aria-hidden="true">{first}</span>
+      {src && (
+        <img
+          key={src}
+          src={src}
+          alt={link.title}
+          loading="eager"
+          referrerPolicy="no-referrer"
+          className={loaded ? 'is-loaded' : ''}
+          onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true); else setStep((v) => v + 1) }}
+          onError={() => setStep((v) => v + 1)}
+        />
+      )}
+    </span>
+  )
 }
 
 export function NavDock({ settings, editing, onOpen, onMarket, onRemoveDock, onRemoveCard, onReorder }: {
