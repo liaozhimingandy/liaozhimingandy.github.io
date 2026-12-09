@@ -1,0 +1,107 @@
+<template>
+  <div class="widget">
+    <div class="head">
+      <span>📝 备忘录</span>
+      <button class="add" type="button" title="新增笔记" @click="addNote">＋</button>
+    </div>
+    <div class="list">
+      <div class="row" v-for="note in notes" :key="note.id">
+        <textarea
+          :value.prop="note.text"
+          placeholder="写点什么…（失焦自动保存）"
+          @input="onInput(note.id, $event.target.value)"
+          @blur="save"
+          @pointerdown="stopEvent"
+        ></textarea>
+        <button class="del" type="button" title="删除这条" @click="removeNote(note.id)">×</button>
+      </div>
+      <div class="empty" v-if="notes.length === 0">还没有笔记，点右上角 ＋ 添加</div>
+    </div>
+  </div>
+</template>
+
+<script>
+import { createWidgetItemId } from '../../widgets/sdk.ts'
+
+export default {
+  name: 'also-note',
+  state() {
+    return {
+      notes: [],
+      signature: '',
+    }
+  },
+  onWidgetMount() {
+    this.syncFromData()
+  },
+  onWidgetUpdate() {
+    this.syncFromData()
+  },
+  methods: {
+    syncFromData() {
+      const sig = `${this.config?.cardId ?? ''}|${this.data?.updatedAt ?? ''}|${this.data?.notes?.length ?? 0}`
+      if (sig === this.state.signature) return
+      this.state.signature = sig
+      this.state.notes = (this.data.notes ?? []).map((note) => ({ ...note }))
+    },
+    save() {
+      this.emitUpdate({
+        notes: this.state.notes.map((note) => ({ ...note })),
+        updatedAt: Date.now(),
+      })
+    },
+    addNote() {
+      this.state.notes = [...this.state.notes, { id: createWidgetItemId('note'), text: '', createdAt: Date.now() }]
+      this.save()
+    },
+    removeNote(id) {
+      this.state.notes = this.state.notes.filter((note) => note.id !== id)
+      this.save()
+    },
+    onInput(id, value) {
+      const target = this.state.notes.find((note) => note.id === id)
+      if (target) target.text = value
+    },
+    stopEvent(event) {
+      event.stopPropagation()
+    },
+  },
+}
+</script>
+
+<config>
+{}
+</config>
+
+<manifest>
+{
+  "id": "also.note",
+  "name": "备忘录",
+  "description": "多条笔记，本地保存",
+  "tag": "also-note",
+  "entry": "note.widget",
+  "version": "1.0.0",
+  "sdkVersion": "1.0.0",
+  "publisherId": "also",
+  "defaultSize": "medium",
+  "permissions": [],
+  "compatibility": {
+    "minHostVersion": "1.0.0",
+    "platforms": ["web", "electron", "tauri"]
+  }
+}
+</manifest>
+
+<style>
+:host { display: block; width: 100%; height: 100%; }
+.widget { box-sizing: border-box; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; overflow: hidden; background: var(--widget-bg, transparent); color: var(--widget-fg, var(--nav-text, #f8fafc)); border-radius: var(--widget-radius, inherit); }
+.head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--widget-muted, var(--nav-text-2, rgba(248,250,252,.72))); }
+button { font: inherit; cursor: pointer; }
+.add { border: 0; background: var(--widget-button-bg, rgba(255,255,255,.3)); color: inherit; border-radius: 6px; width: 20px; height: 20px; line-height: 1; }
+.list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.row { display: flex; align-items: flex-start; gap: 4px; border-bottom: 1px dashed rgba(120,130,145,.24); padding-bottom: 4px; }
+textarea { flex: 1; min-height: 34px; resize: none; border: 0; outline: none; background: transparent; color: inherit; font: inherit; font-size: 12.5px; line-height: 1.5; }
+textarea::placeholder { color: var(--widget-subtle, var(--nav-text-3, rgba(248,250,252,.55))); }
+.del { border: 0; background: transparent; color: var(--widget-subtle, var(--nav-text-3, rgba(248,250,252,.55))); font-size: 14px; padding: 0 2px; }
+.empty { font-size: 11px; color: var(--widget-subtle, var(--nav-text-3, rgba(248,250,252,.55))); padding: 12px 0; text-align: center; }
+</style>

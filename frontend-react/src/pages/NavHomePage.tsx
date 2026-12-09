@@ -293,6 +293,7 @@ export function NavHomePage() {
                       if (url) nav.addDock({ title: card.title, url, favicon: String(card.data?.favicon ?? '') })
                     }}
                     onMenu={(x, y) => setMenu({ x, y, cardId: card.id })}
+                    onUpdateData={(data) => nav.updateCardData(card.id, data)}
                     onResizeStart={(e) => startResize(card.id, card.w ?? 1, card.h ?? 1, e)} />
                 </div>
               )})}

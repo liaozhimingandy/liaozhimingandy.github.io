@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { AddRounded, DeleteRounded, EditRounded, FolderRounded } from '@mui/icons-material'
 import type { LinkCardData, NavCard } from './types'
+import { LitWidgetHost } from './LitWidgetHost'
 
 function hostOf(url: string): string {
   try { return new URL(url).hostname } catch { return '' }
@@ -44,7 +45,7 @@ function brandColor(host: string): string {
   return `hsl(${hash} 62% 42%)`
 }
 
-export function NavTile({ card, editing, selected, onOpen, onEdit, onRemove, onAddDock, onMenu, onResizeStart }: {
+export function NavTile({ card, editing, selected, onOpen, onEdit, onRemove, onAddDock, onMenu, onResizeStart, onUpdateData }: {
   card: NavCard
   editing: boolean
   selected?: boolean
@@ -54,6 +55,7 @@ export function NavTile({ card, editing, selected, onOpen, onEdit, onRemove, onA
   onAddDock?: () => void
   onMenu?: (x: number, y: number) => void
   onResizeStart?: (e: React.PointerEvent) => void
+  onUpdateData?: (data: Record<string, unknown>) => void
 }) {
   const link = (card.data ?? {}) as unknown as LinkCardData
   const app = card.kind === 'link' && card.w <= 1 && card.h <= 1
@@ -93,7 +95,7 @@ export function NavTile({ card, editing, selected, onOpen, onEdit, onRemove, onA
       ) : card.widget === 'folder' ? (
         <FolderPreview card={card} />
       ) : (
-        <WidgetPreview card={card} />
+        <LitWidgetHost card={card} editing={editing} onUpdateData={(data) => onUpdateData?.(data)} />
       )}
       {widget && <div className="widget-label">{card.title}</div>}
       {editing && (
@@ -127,7 +129,7 @@ function FolderPreview({ card }: { card: NavCard }) {
   )
 }
 
-function WidgetPreview({ card }: { card: NavCard }) {
+export function WidgetPreview({ card }: { card: NavCard }) {
   const data = card.data ?? {}
   const t = card.widget
   const base: React.CSSProperties = { width: '100%', height: '100%', borderRadius: 'inherit', padding: 14, background: 'var(--nav-card-bg)', backdropFilter: 'blur(18px) saturate(150%)', color: 'var(--nav-text)', display: 'flex', flexDirection: 'column', gap: 6, overflow: 'hidden' }

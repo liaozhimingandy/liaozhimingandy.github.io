@@ -30,6 +30,7 @@ export interface NavCard {
   widgetId?: string
   widgetVersion?: number
   data?: Record<string, unknown>
+  config?: Record<string, unknown>
 }
 
 export interface NavBoard {
@@ -133,3 +134,22 @@ export const SEARCH_ENGINES: Array<{ id: SearchEngineId; name: string; url: stri
   { id: 'bing', name: 'Bing', url: 'https://www.bing.com/search?q=' },
   { id: 'sogou', name: '搜狗', url: 'https://www.sogou.com/web?query=' },
 ]
+
+/** 下班倒计时卡片数据（与 Vue 版契约一致）。 */
+export interface OffworkCardData {
+  offworkTime?: string
+  workStartTime?: string
+  workDays?: number[]
+  payday?: number
+  monthlySalary?: number
+  dailyIncome?: number
+  bgColor?: string
+  bgImage?: string
+  textColor?: string
+  fontFamily?: string
+  showPayday?: boolean
+  showFriday?: boolean
+  showFestival?: boolean
+  showTodayIncome?: boolean
+  showYearProgress?: boolean
+}

@@ -1742,3 +1742,12 @@
 .mac-light--min:hover { background: #ffc94f; }
 .mac-light--zoom { background: #28c840; }
 .mac-light--zoom:hover { background: #3bd44f; }
+
+/* Lit 小组件 Host（对齐 LitWidgetCell.vue scoped 样式） */
+.widget-cell {
+  box-sizing: border-box; width: 100%; height: calc(100% - var(--widget-label-band, 20px));
+  position: relative; z-index: 1; border-radius: inherit; overflow: hidden;
+}
+.widget-fallback { box-sizing: border-box; width: 100%; height: 100%; padding: 14px; display: flex; flex-direction: column; justify-content: center; gap: 6px; color: var(--nav-text); overflow: hidden; }
+.fallback-title { font-size: 13px; font-weight: 600; }
+.fallback-text { font-size: 11px; color: var(--nav-text-2); word-break: break-word; }
