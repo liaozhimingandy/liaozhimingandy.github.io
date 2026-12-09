@@ -4,7 +4,7 @@ import { AddRounded, CloseRounded, ExpandMoreRounded, FolderRounded } from '@mui
 import { DESK_DOCK_RESERVE, clampSpan, packGridPages } from '@/navigation/layout'
 import { Favicon } from '@/navigation/NavTile'
 import { useNavigation } from '@/navigation/useNavigation'
-import { displayUser, isConfigured, signIn } from '@/core/services/auth/logto'
+import { displayUser, isConfigured, signIn, signOut } from '@/core/services/auth/logto'
 import { fetchBingWallpaper } from '@/navigation/bing'
 import { NavRail } from '@/navigation/NavRail'
 import { NavTopTools } from '@/navigation/NavTopTools'
@@ -127,6 +127,11 @@ export function NavHomePage() {
     const engine = { baidu: 'https://www.baidu.com/s?wd=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', sogou: 'https://www.sogou.com/web?query=' }[nav.settings.searchEngine || 'baidu']
     window.open(engine + encodeURIComponent(q), nav.settings.openLinkNewTab === false ? '_self' : '_blank', 'noopener,noreferrer')
   }
+  const onAccount = () => {
+    if (!account && isConfigured()) signIn().catch(() => navigate('/login/'))
+    else navigate('/apps-home/')
+  }
+  const onSignOut = () => { signOut().catch(() => {}); setAccount('') }
   const activeBoard = nav.activeBoard
   const activeBoardIndex = nav.state.boards.findIndex((b) => b.id === activeBoard?.id)
 
@@ -197,7 +202,7 @@ export function NavHomePage() {
       <div className="nav-overlay" style={{ background: `rgba(8,12,18,${nav.settings.overlay ?? 0.2})` }} />
 
       {!mobile && nav.settings.leftDockEnabled !== false && (
-        <NavRail nav={nav} accountName={account} onAccount={() => { if (!account && isConfigured()) signIn().catch(() => navigate('/login/')); else navigate('/apps-home/') }} onSettings={() => setSettings({ open: true, tab: 'general' })} />
+        <NavRail nav={nav} accountName={account} onAccount={onAccount} onSettings={() => setSettings({ open: true, tab: 'general' })} />
       )}
 
       <NavTopTools editing={nav.editing} layout={simple ? 'simple' : 'full'} error={nav.error}
@@ -391,6 +396,8 @@ export function NavHomePage() {
         addDock={(url, title) => nav.addDock({ url, title })} />
 
       <NavSettings open={settings.open} initialTab={settings.tab} settings={nav.settings} nav={nav}
+        accountName={account} cloudStatus={account ? `已登录：${account}` : '游客（未登录，仅本机保存）'}
+        onAccount={onAccount} onSignOut={onSignOut} onAddDock={() => { setSettings({ open: false }); setMarket(true) }}
         onClose={() => setSettings({ open: false })} update={(patch) => nav.updateSettings(patch)} onRefreshBing={refreshBing} />
 
       <a className="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">粤ICP备2022143456号</a>

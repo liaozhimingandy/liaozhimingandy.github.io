@@ -17,11 +17,6 @@ import {
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
-import StarRoundedIcon from '@mui/icons-material/StarRounded'
-import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
-import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
-import BottomNavigation from '@mui/material/BottomNavigation'
-import BottomNavigationAction from '@mui/material/BottomNavigationAction'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/AppShell'
 import { AppCard } from '@/components/AppCard'
@@ -188,28 +183,15 @@ export function AppsCenterPage() {
         <Box component="main">
           <Stack
             direction={{ xs: 'column', md: 'row' }}
-            spacing={{ xs: 2.5, md: 4 }}
-            sx={{
-              alignItems: { md: 'flex-end' },
-              pt: { xs: 5, md: 8 },
-              pb: { xs: 3, md: 4 },
-            }}
+            spacing={{ xs: 2, md: 2.5 }}
+            sx={{ alignItems: { md: 'flex-end' }, pt: { xs: 3, md: 3.5 }, pb: { xs: 2.5, md: 2 } }}
           >
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography
-                variant="overline"
-                sx={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}
-              >
-                ALSO APPS · 应用与工具
-              </Typography>
-              <Typography
-                variant="h1"
-                sx={{ mt: 0.75, fontSize: { xs: '1.75rem', sm: '2.1rem' }, fontWeight: 700 }}
-              >
+              <Typography component="h1" sx={{ fontSize: 28, fontWeight: 700, color: '#1f2329', letterSpacing: '-0.02em' }}>
                 应用中心
               </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: 560 }}>
-                发现 Alsoapp 生态的全部应用与工具，收藏常用入口，随时继续上次的工作。
+              <Typography sx={{ mt: 0.5, fontSize: 13, color: '#5c6673' }}>
+                发现 Alsoapp 生态的全部应用与工具
               </Typography>
             </Box>
 
@@ -222,8 +204,8 @@ export function AppsCenterPage() {
                 <Button
                   variant="outlined"
                   startIcon={<SettingsRoundedIcon />}
-                  onClick={() => navigate('/admin/apps')}
-                  sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' } }}
+                  onClick={() => navigate('/admin/apps/')}
+                  sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' }, height: 38, borderRadius: '9px', borderColor: '#cfe3ff', color: '#0061a4', fontSize: 12.5, bgcolor: '#eef5ff' }}
                 >
                   后台维护
                 </Button>
@@ -236,29 +218,19 @@ export function AppsCenterPage() {
                   display: 'flex',
                   alignItems: 'center',
                   width: { xs: '100%', sm: 'auto' },
-                  flex: { sm: '1 1 auto', md: '0 0 340px' },
-                  maxWidth: { sm: 340 },
-                  px: 2,
-                  height: 44,
-                  borderRadius: 999,
-                  border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-                  bgcolor: 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 82%, transparent)',
-                  backdropFilter: 'blur(14px)',
+                  flex: { sm: '1 1 auto', md: '0 0 320px' },
+                  maxWidth: { sm: 320 },
+                  px: 1.75,
+                  height: 38,
+                  borderRadius: '9px',
+                  border: '1px solid #e5e8ed',
+                  bgcolor: '#ffffff',
                   transition: 'border-color 220ms, box-shadow 220ms',
-                  '&:focus-within': {
-                    borderColor: 'var(--md-sys-color-primary)',
-                    boxShadow: '0 0 0 3px var(--md-sys-color-primary-container)',
-                  },
+                  '&:focus-within': { borderColor: '#0061a4', boxShadow: '0 0 0 3px rgba(0,97,164,.12)' },
                 }}
               >
-                <SearchRoundedIcon sx={{ color: 'text.secondary', mr: 1, fontSize: 21 }} />
-                <InputBase
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="搜索名称、编码或功能"
-                  inputProps={{ 'aria-label': '搜索应用' }}
-                  sx={{ flex: 1, fontSize: 14 }}
-                />
+                <SearchRoundedIcon sx={{ color: '#5c6673', mr: 1, fontSize: 20 }} />
+                <InputBase value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索名称、编码或功能" inputProps={{ 'aria-label': '搜索应用' }} sx={{ flex: 1, fontSize: 14 }} />
                 {keyword && (
                   <IconButton size="small" aria-label="清除搜索" onClick={() => setKeyword('')}>
                     <CloseRoundedIcon fontSize="small" />
@@ -274,48 +246,25 @@ export function AppsCenterPage() {
             </Alert>
           )}
 
-          <Paper
-            elevation={0}
-            sx={{
-              display: 'inline-flex',
-              p: 0.5,
-              borderRadius: 999,
-              bgcolor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 82%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
-            }}
-          >
+          <Box sx={{ borderBottom: '1px solid #e5e8ed' }}>
             <Tabs
               value={view}
-              onChange={(_, value: ViewMode) => {
-                setView(value)
-                setRemoteResults(null)
-              }}
+              onChange={(_, value: ViewMode) => { setView(value); setRemoteResults(null) }}
               aria-label="应用视图"
               sx={{
-                minHeight: 40,
-                '& .MuiTabs-indicator': { display: 'none' },
-                '& .MuiTab-root': { minHeight: 40, px: 2, py: 0.75 },
-                '& .Mui-selected': {
-                  bgcolor: 'var(--md-sys-color-primary-container)',
-                  color: 'var(--md-sys-color-on-primary-container) !important',
-                },
+                minHeight: 44,
+                '& .MuiTabs-indicator': { height: 2, bgcolor: '#0061a4', borderRadius: 1 },
+                '& .MuiTab-root': { minHeight: 44, px: { xs: 1.5, sm: 2 }, py: 0.5, textTransform: 'none', fontSize: 13, color: '#5c6673' },
+                '& .Mui-selected': { color: '#0061a4 !important', fontWeight: 600 },
               }}
             >
-              <Tab value="all" label="全部应用" icon={<AppsRoundedIcon fontSize="small" />} iconPosition="start" />
-              <Tab value="favorites" label="我的收藏" icon={<StarRoundedIcon fontSize="small" />} iconPosition="start" />
-              <Tab value="recent" label="最近使用" icon={<HistoryRoundedIcon fontSize="small" />} iconPosition="start" />
+              <Tab value="all" label="全部应用" />
+              <Tab value="favorites" label="我的收藏" />
+              <Tab value="recent" label="最近使用" />
             </Tabs>
-          </Paper>
+          </Box>
 
-          <Box
-            sx={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 1,
-              py: 2,
-              borderBottom: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-            }}
-          >
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, py: 2, borderBottom: '1px solid #e5e8ed' }}>
             {filterCategories.map((cat) => {
               const active = category === cat.code
               return (
@@ -325,13 +274,11 @@ export function AppsCenterPage() {
                   label={cat.name}
                   aria-pressed={active}
                   onClick={() => setCategory(active ? 'all' : cat.code)}
-                  variant={active ? 'filled' : 'outlined'}
                   sx={{
-                    height: 32,
-                    bgcolor: active ? 'var(--md-sys-color-primary-container)' : 'transparent',
-                    color: active ? 'var(--md-sys-color-on-primary-container)' : 'text.secondary',
-                    borderColor: active ? 'transparent' : 'var(--md-sys-color-outline-variant)',
-                    '&:hover': { borderColor: 'var(--md-sys-color-primary)' },
+                    height: 32, px: 0.5, fontSize: 12.5, bgcolor: '#ffffff',
+                    color: active ? '#0061a4' : '#5c6673',
+                    border: active ? '1px solid #0061a4' : '1px solid #e5e8ed',
+                    '&:hover': { borderColor: '#0061a4', bgcolor: '#f5f9ff' },
                   }}
                 />
               )
@@ -371,20 +318,14 @@ export function AppsCenterPage() {
             groups.map((group, index) => (
               <Box component="section" key={group.title} sx={{ pt: index === 0 ? 4 : 5 }}>
                 <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'center' }}>
-                  <Typography variant="h5" sx={{ fontWeight: 650 }}>
+                  <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, color: '#1f2329' }}>
                     {group.title}
                   </Typography>
                   {group.badge && (
                     <Chip
                       label={group.badge}
                       size="small"
-                      sx={{
-                        height: 22,
-                        bgcolor: 'var(--md-sys-color-warning)',
-                        color: '#fff',
-                        fontSize: 11,
-                        '& .MuiChip-label': { px: 1 },
-                      }}
+                      sx={{ height: 22, bgcolor: '#f59e0b', color: '#fff', fontSize: 11, '& .MuiChip-label': { px: 1 } }}
                     />
                   )}
                   <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto !important' }}>
@@ -414,38 +355,6 @@ export function AppsCenterPage() {
           )}
         </Box>
       </Container>
-
-      <Paper
-        elevation={0}
-        sx={{
-          display: { xs: 'block', md: 'none' },
-          position: 'fixed',
-          left: 16,
-          right: 16,
-          bottom: 14,
-          zIndex: 20,
-          borderRadius: 999,
-          overflow: 'hidden',
-          bgcolor: 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 66%, transparent)',
-          backdropFilter: 'blur(22px) saturate(170%)',
-          border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
-          boxShadow: '0 10px 34px rgba(15,23,42,.16)',
-        }}
-      >
-        <BottomNavigation
-          showLabels
-          value={view}
-          onChange={(_, value: ViewMode) => {
-            setView(value)
-            setRemoteResults(null)
-          }}
-          sx={{ bgcolor: 'transparent', height: 64 }}
-        >
-          <BottomNavigationAction value="all" label="应用" icon={<AppsRoundedIcon />} />
-          <BottomNavigationAction value="favorites" label="收藏" icon={<StarRoundedIcon />} />
-          <BottomNavigationAction value="recent" label="最近" icon={<HistoryRoundedIcon />} />
-        </BottomNavigation>
-      </Paper>
     </AppShell>
   )
 }

@@ -1,35 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Box,
-  Button,
-  Chip,
-  Container,
-  Grid,
-  InputBase,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material'
+import { Alert, Box, Button, Grid, InputBase, Typography } from '@mui/material'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
-import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import StarRoundedIcon from '@mui/icons-material/StarRounded'
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import { AppShell } from '@/components/AppShell'
 import { AppCard } from '@/components/AppCard'
 import { AppGridSkeleton } from '@/components/AppGridSkeleton'
-import { EmptyState } from '@/components/EmptyState'
 import { useLaunchApp } from '@/components/useLaunchApp'
 import type { PortalApp } from '@/core/services/portal/api'
 import { displayUser, isAuthenticated, signIn, signOut } from '@/core/services/auth/logto'
-import {
-  loadCatalog,
-  loadUserData,
-  toggleFavorite,
-  usePortalStore,
-} from '@/core/services/portal/store'
+import { loadCatalog, loadUserData, toggleFavorite, usePortalStore } from '@/core/services/portal/store'
 
-/** 门户欢迎页：常用、最近与分类推荐，搜索直达应用中心。 */
+/** 对齐 Vue AppsHomeView：欢迎区 + 常用/最近 + 推荐 + 分类。 */
 export function AppsHomePage() {
   const state = usePortalStore()
   const navigate = useNavigate()
@@ -48,217 +32,135 @@ export function AppsHomePage() {
     await loadUserData(authed)
   }, [])
 
-  useEffect(() => {
-    void loadCatalog()
-    void bootstrap()
-  }, [bootstrap])
+  useEffect(() => { void loadCatalog(); void bootstrap() }, [bootstrap])
 
-  function openApp(app: PortalApp) {
+  const openApp = (app: PortalApp) => {
     if (app.launch_url) void launch(app)
     else navigate(`/apps/${encodeURIComponent(app.code)}/`)
   }
 
-  function search() {
-    const q = keyword.trim()
-    navigate(`/apps/${q ? `?q=${encodeURIComponent(q)}` : ''}`)
-  }
-
-  const recommendations = useMemo(() => state.apps.filter((a) => a.is_new || a.is_featured).slice(0, 8), [state.apps])
-  const fallback = useMemo(() => state.apps.slice(0, 8), [state.apps])
+  const search = () => navigate(`/apps/${keyword.trim() ? `?q=${encodeURIComponent(keyword.trim())}` : ''}`)
 
   const toggle = (app: PortalApp) => {
-    if (!authenticated) {
-      void signIn()
-      return
-    }
+    if (!authenticated) { void signIn(); return }
     void toggleFavorite(app)
   }
 
+  const featured = useMemo(() => state.apps.filter((a) => a.is_featured), [state.apps])
+  const categorized = useMemo(() => state.categories
+    .filter((c) => c.code !== 'all')
+    .map((c) => ({ category: c, apps: state.apps.filter((a) => a.categories.includes(c.code)) }))
+    .filter((g) => g.apps.length > 0), [state.apps, state.categories])
+
   return (
-    <AppShell
-      userLabel={userLabel}
-      title="首页"
-      authenticated={authenticated}
-      onLogin={() => void signIn()}
-      onLogout={() => void signOut()}
-    >
-      <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 }, pb: 10 }}>
-        <Box component="main">
-          <Box
-            sx={{
-              mt: { xs: 4, md: 7 },
-              mb: { xs: 4, md: 6 },
-              px: { xs: 3, md: 6 },
-              py: { xs: 4, md: 6 },
-              borderRadius: 6,
-              color: '#fff',
-              background:
-                'linear-gradient(135deg, rgba(0,82,217,.94), rgba(0,97,164,.82) 55%, rgba(0,168,112,.78))',
-              boxShadow: '0 24px 70px rgba(0,82,217,.22)',
-            }}
-          >
-            <Typography variant="overline" sx={{ letterSpacing: 2, opacity: 0.82 }}>
-              ALSO APPS
-            </Typography>
-            <Typography variant="h3" sx={{ mt: 0.5, fontWeight: 750, fontSize: { xs: '1.7rem', sm: '2.3rem' } }}>
-              今天想打开哪个应用？
-            </Typography>
-            <Typography sx={{ mt: 1.25, maxWidth: 560, opacity: 0.82, fontSize: { xs: 14, sm: 15 } }}>
-              一个入口，连接常用工具、远程协作与生活服务。收藏你常用的应用，下次直接从这里开始。
-            </Typography>
-
-            <Paper
-              component="form"
-              elevation={0}
-              onSubmit={(e) => {
-                e.preventDefault()
-                search()
-              }}
-              sx={{
-                mt: 3,
-                display: 'flex',
-                alignItems: 'center',
-                maxWidth: 560,
-                px: 2,
-                height: 52,
-                borderRadius: 999,
-                bgcolor: 'rgba(255,255,255,.94)',
-              }}
-            >
-              <SearchRoundedIcon sx={{ color: 'rgba(15,23,42,.55)', mr: 1 }} />
-              <InputBase
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索应用、工具或关键词"
-                inputProps={{ 'aria-label': '搜索应用' }}
-                sx={{ flex: 1, fontSize: 15 }}
-              />
-              <Button type="submit" variant="contained" sx={{ borderRadius: 999, px: 2.5 }}>
-                搜索
-              </Button>
-            </Paper>
+    <AppShell userLabel={userLabel} authenticated={authenticated} onLogin={() => void signIn()} onLogout={() => void signOut()}>
+      <Box component="main" sx={{ maxWidth: 1180, mx: 'auto', px: 2, pb: 10 }}>
+        <Box component="section" sx={{
+          mt: 3, px: { xs: 2.5, sm: 5 }, py: { xs: 3.5, sm: 5.5 }, borderRadius: '18px',
+          background: 'linear-gradient(120deg, #eef5ff, #d1e4ff)',
+          border: '1px solid #e5e8ed',
+        }}>
+          <Typography component="h1" sx={{ fontSize: { xs: 28, sm: 34 }, fontWeight: 700, color: '#1f2329', letterSpacing: '-0.02em' }}>
+            你好，欢迎来到 Also Apps
+          </Typography>
+          <Typography sx={{ mt: 1, fontSize: 14, color: '#5c6673', maxWidth: 560 }}>
+            一个入口，找到 Also 生态的所有应用、工具与服务。收藏常用的，随时从这里出发。
+          </Typography>
+          <Box component="form" onSubmit={(e) => { e.preventDefault(); search() }}
+            sx={{ mt: 2.5, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, maxWidth: 640 }}>
+            <Box sx={{
+              flex: 1, display: 'flex', alignItems: 'center', height: 48, px: 1.75,
+              bgcolor: '#fff', border: '1px solid #e5e8ed', borderRadius: '10px',
+              '&:focus-within': { borderColor: '#0061a4', boxShadow: '0 0 0 3px rgba(0,97,164,.12)' },
+            }}>
+              <SearchRoundedIcon sx={{ fontSize: 19, color: '#5c6673', mr: 1 }} />
+              <InputBase value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索应用名称、编码或功能..."
+                inputProps={{ 'aria-label': '搜索应用' }} sx={{ flex: 1, fontSize: 14 }} />
+            </Box>
+            <Button type="submit" disableElevation sx={{
+              height: 48, minWidth: { xs: '100%', sm: 112 }, px: 3, borderRadius: '10px', bgcolor: '#0061a4',
+              color: '#fff', fontSize: 14, fontWeight: 600, textTransform: 'none',
+              '&:hover': { bgcolor: '#004f86' },
+            }}>搜索应用</Button>
           </Box>
-
-          {state.loading && !state.loaded ? (
-            <AppGridSkeleton count={4} />
-          ) : (
-            <Stack spacing={5}>
-              {authenticated && state.favorites.length > 0 && (
-                <Section title="常用应用" icon={<StarRoundedIcon fontSize="small" />} action="管理收藏" onAction={() => navigate('/apps/?view=favorites')}>
-                  <Grid container spacing={2}>
-                    {state.favorites.slice(0, 4).map((app) => (
-                      <Grid key={app.id} size={{ xs: 12, sm: 6, md: 3 }}>
-                        <AppCard app={app} onOpen={openApp} favorited onToggleFavorite={toggle} />
-                      </Grid>
-                    ))}
-                  </Grid>
-                </Section>
-              )}
-
-              {authenticated && state.recent.length > 0 && (
-                <Section title="最近使用" icon={<HistoryRoundedIcon fontSize="small" />} action="查看全部" onAction={() => navigate('/apps/?view=recent')}>
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                    {state.recent.slice(0, 8).map((app) => (
-                      <Chip
-                        key={app.id}
-                        clickable
-                        onClick={() => openApp(app)}
-                        label={app.name}
-                        avatar={
-                          app.icon_url ? <Box component="img" src={app.icon_url} alt="" sx={{ width: 24, height: 24 }} /> : undefined
-                        }
-                        sx={{ height: 36, borderRadius: 999 }}
-                      />
-                    ))}
-                  </Stack>
-                </Section>
-              )}
-
-              <Section
-                title="为你推荐"
-                subtitle="新上线与近期值得一试的应用"
-                action="全部应用"
-                onAction={() => navigate('/apps/')}
-              >
-                {(recommendations.length ? recommendations : fallback).length === 0 ? (
-                  <EmptyState title="应用正在赶来的路上" description="目录还没有内容，稍后再来看看。" />
-                ) : (
-                  <Grid container spacing={2}>
-                    {(recommendations.length ? recommendations : fallback).map((app) => (
-                      <Grid key={app.id} size={{ xs: 12, sm: 6, md: 3 }}>
-                        <AppCard
-                          app={app}
-                          onOpen={openApp}
-                          favorited={state.favorites.some((f) => f.id === app.id)}
-                          onToggleFavorite={toggle}
-                        />
-                      </Grid>
-                    ))}
-                  </Grid>
-                )}
-              </Section>
-
-              {state.categories
-                .filter((c) => c.code !== 'all')
-                .map((cat) => {
-                  const rows = state.apps.filter((a) => a.categories.includes(cat.code)).slice(0, 4)
-                  if (!rows.length) return null
-                  return (
-                    <Section key={cat.code} title={cat.name} action="查看分类" onAction={() => navigate(`/apps/?category=${encodeURIComponent(cat.code)}`)}>
-                      <Grid container spacing={2}>
-                        {rows.map((app) => (
-                          <Grid key={app.id} size={{ xs: 12, sm: 6, md: 3 }}>
-                            <AppCard app={app} onOpen={openApp} />
-                          </Grid>
-                        ))}
-                      </Grid>
-                    </Section>
-                  )
-                })}
-            </Stack>
-          )}
         </Box>
-      </Container>
+
+        {state.error && <Alert severity="warning" sx={{ mt: 2.5, borderRadius: '12px' }}>{state.error}。请确认后端服务可用后刷新页面。</Alert>}
+
+        {state.loading && !state.loaded ? <Box sx={{ mt: 4 }}><AppGridSkeleton count={6} /></Box> : (
+          <>
+            {authenticated && state.favorites.length > 0 && (
+              <Box component="section" sx={{ mt: 5 }}>
+                <SectionHead title="常用应用" icon={<StarRoundedIcon sx={{ fontSize: 18, color: '#b26a00' }} />} action="管理收藏" onAction={() => navigate('/apps/?view=favorites')} />
+                <Grid container spacing={2}>
+                  {state.favorites.map((app) => (
+                    <Grid key={app.id} size={{ xs: 12, sm: 6, lg: 4 }}>
+                      <AppCard app={app} onOpen={openApp} favorited onToggleFavorite={toggle} />
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+            )}
+
+            {authenticated && state.recent.length > 0 && (
+              <Box component="section" sx={{ mt: 5 }}>
+                <SectionHead title="最近使用" icon={<HistoryRoundedIcon sx={{ fontSize: 18, color: '#9099a8' }} />} />
+                <Grid container spacing={1.5}>
+                  {state.recent.map((app) => (
+                    <Grid key={app.id} size={{ xs: 6, sm: 4, lg: 2.4 }}>
+                      <AppCard app={app} onOpen={openApp} compact showFavorite={false} />
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+            )}
+
+            {featured.length > 0 && (
+              <Box component="section" sx={{ mt: 5 }}>
+                <SectionHead title="推荐应用" />
+                <Grid container spacing={2}>
+                  {featured.map((app) => (
+                    <Grid key={app.id} size={{ xs: 12, sm: 6, lg: 4 }}>
+                      <AppCard app={app} onOpen={openApp} favorited={state.favorites.some((f) => f.id === app.id)} onToggleFavorite={toggle} />
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+            )}
+
+            {categorized.map(({ category, apps }) => (
+              <Box component="section" key={category.code} sx={{ mt: 5 }}>
+                <SectionHead title={category.name} action="查看全部" onAction={() => navigate(`/apps/?category=${encodeURIComponent(category.code)}`)} />
+                <Grid container spacing={2}>
+                  {apps.map((app) => (
+                    <Grid key={app.id} size={{ xs: 12, sm: 6, lg: 4 }}>
+                      <AppCard app={app} onOpen={openApp} favorited={state.favorites.some((f) => f.id === app.id)} onToggleFavorite={toggle} />
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+            ))}
+
+            {!state.apps.length && <Box sx={{ py: 10, textAlign: 'center', color: '#9099a8' }}>暂无已发布的应用，请在后台发布后刷新。</Box>}
+          </>
+        )}
+      </Box>
     </AppShell>
   )
 }
 
-function Section({
-  title,
-  subtitle,
-  icon,
-  action,
-  onAction,
-  children,
-}: {
-  title: string
-  subtitle?: string
-  icon?: React.ReactNode
-  action?: string
-  onAction?: () => void
-  children: React.ReactNode
-}) {
+function SectionHead({ title, icon, action, onAction }: { title: string; icon?: React.ReactNode; action?: string; onAction?: () => void }) {
   return (
-    <Box component="section">
-      <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'center' }}>
-        {icon}
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 650 }}>
-            {title}
-          </Typography>
-          {subtitle && (
-            <Typography variant="caption" color="text.secondary">
-              {subtitle}
-            </Typography>
-          )}
+    <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+      <Typography component="h2" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 17, fontWeight: 600, color: '#1f2329' }}>
+        {icon}{title}
+      </Typography>
+      {action && (
+        <Box component="button" type="button" onClick={onAction}
+          sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, border: 0, bgcolor: 'transparent', color: '#0061a4', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', p: 0, font: 'inherit' }}>
+          {action}<ArrowForwardRoundedIcon sx={{ fontSize: 14 }} />
         </Box>
-        {action && (
-          <Button size="small" onClick={onAction} endIcon={<ArrowForwardRoundedIcon />} sx={{ ml: 'auto !important' }}>
-            {action}
-          </Button>
-        )}
-      </Stack>
-      {children}
+      )}
     </Box>
   )
 }

@@ -1,39 +1,23 @@
-import { Box, Typography } from '@mui/material'
-import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
+const LETTERS = ['a', 'l', 's', 'o', 'a', 'p', 'p']
+const COLORS = ['#4285F4', '#EA4335', '#FBBC05', '#4285F4', '#34A853', '#EA4335', '#FBBC05']
 
-/** 品牌标记：用 M3 primary 渐变代替位图，避免首屏等待图片。 */
-export function BrandMark({ size = 36 }: { size?: number }) {
+/** 对齐原站字标：alsoapp 逐字母分色，不使用图形 Logo。 */
+export function BrandWordmark({ fontSize = 19 }: { fontSize?: number }) {
   return (
-    <Box
-      aria-hidden
-      sx={{
-        width: size,
-        height: size,
-        borderRadius: `${Math.round(size * 0.32)}px`,
-        display: 'grid',
-        placeItems: 'center',
-        color: '#fff',
-        background: 'linear-gradient(145deg, var(--md-sys-color-primary), var(--md-sys-color-tertiary))',
-        boxShadow: '0 6px 18px rgba(0,97,164,.28)',
-      }}
-    >
-      <AppsRoundedIcon sx={{ fontSize: size * 0.58 }} />
-    </Box>
+    <span aria-label="alsoapp" style={{
+      display: 'inline-flex', alignItems: 'center',
+      fontFamily: "'Google Sans','Product Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif",
+      fontWeight: 500, lineHeight: 1, letterSpacing: '0.01em', fontSize, userSelect: 'none',
+    }}>
+      {LETTERS.map((ch, i) => <span key={i} style={{ color: COLORS[i] }}>{ch}</span>)}
+    </span>
   )
 }
 
+export function BrandMark() {
+  return <BrandWordmark />
+}
+
 export function BrandLockup() {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-      <BrandMark />
-      <Box sx={{ minWidth: 0, display: { xs: 'none', sm: 'block' } }}>
-        <Typography sx={{ fontWeight: 700, lineHeight: 1.1, letterSpacing: '-0.01em' }}>
-          Also Apps
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.2 }}>
-          应用与工具集合
-        </Typography>
-      </Box>
-    </Box>
-  )
+  return <BrandWordmark />
 }

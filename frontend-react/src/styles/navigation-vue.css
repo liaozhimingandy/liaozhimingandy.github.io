@@ -1723,3 +1723,22 @@
 
 /* 防止截图/低性能环境下入场动画停在首帧 */
 .market-panel { animation: none !important; opacity: 1 !important; transform: none !important; }
+
+/* Mac 红绿灯（对齐 MacTrafficLights.vue，顺序：黄最小化 / 绿放大 / 红关闭） */
+.mac-lights { display: inline-flex; align-items: center; gap: 8px; }
+.mac-light {
+  width: 13px; height: 13px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  box-shadow: inset 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.mac-light span {
+  font-size: 9px; line-height: 1; font-weight: 800; opacity: 0; transition: opacity 0.12s ease;
+  color: rgba(0, 0, 0, 0.62); pointer-events: none;
+}
+.mac-lights:hover .mac-light span { opacity: 1; }
+.mac-light--close { background: #ff5f57; }
+.mac-light--close:hover { background: #ff7268; }
+.mac-light--min { background: #febc2e; }
+.mac-light--min:hover { background: #ffc94f; }
+.mac-light--zoom { background: #28c840; }
+.mac-light--zoom:hover { background: #3bd44f; }
