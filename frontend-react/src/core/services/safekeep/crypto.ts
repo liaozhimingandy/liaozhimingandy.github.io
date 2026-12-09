@@ -255,18 +255,63 @@ function buildBackup(account: Account, items: StoredItems, rev: number): string 
   const doc: BackupDoc = { app: 'safekeep-backup', v: 1, exportedAt: now(), account: account, rev: rev || 0, items: items }
   return JSON.stringify(doc, null, 2)
 }
+function isAccountShape(v: unknown): v is Account {
+  if (!v || typeof v !== 'object') return false
+  const a = v as Partial<Account>
+  return a.app === 'safekeep-local' && !!a.wrapped && !!a.salt && !!a.kdf && !!a.recovery
+}
+
+/**
+ * 兼容历史导出：正式备份、云端 blob（fmt=safekeep-vault）以及旧版
+ * 仅包一层 account+items 的导出，都归一到 BackupDoc。加密算法不变，
+ * 这里只放宽外层容器校验，account 的密封结构仍严格校验。
+ */
+function normalizeBackup(d: unknown): BackupDoc | null {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null
+  const o = d as Record<string, unknown>
+  const account = o.account
+  const items = o.items
+  const rev = typeof o.rev === 'number' && Number.isFinite(o.rev) ? o.rev : 0
+  if (isAccountShape(account) && items && typeof items === 'object' && !Array.isArray(items)) {
+    return {
+      app: 'safekeep-backup',
+      v: typeof o.v === 'number' ? o.v : 1,
+      exportedAt: typeof o.exportedAt === 'number' ? o.exportedAt : now(),
+      account,
+      rev,
+      items: items as StoredItems,
+    }
+  }
+  // 旧版可能把内容再包一层 data / backup / vault
+  for (const key of ['data', 'backup', 'vault']) {
+    const nested = o[key]
+    if (nested && typeof nested === 'object') {
+      const normalized = normalizeBackup(nested)
+      if (normalized) return normalized
+    }
+  }
+  return null
+}
+
 function parseBackup(text: string): BackupDoc {
-  let d: Partial<BackupDoc>
+  let d: Partial<BackupDoc> | Record<string, unknown>
   try {
     d = JSON.parse(text) as Partial<BackupDoc>
   } catch (e) {
     throw new Error('文件不是有效的 JSON')
   }
-  if (!d || d.app !== 'safekeep-backup' || !d.account || d.account.app !== 'safekeep-local' || !d.items)
-    throw new Error('不是锦囊的加密备份文件')
-  if (!d.account.wrapped || !d.account.salt || !d.account.kdf || !d.account.recovery)
-    throw new Error('备份结构损坏或版本不兼容')
-  return d as BackupDoc
+  if (!d || typeof d !== 'object') throw new Error('不是锦囊的加密备份文件')
+  const obj = d as Record<string, unknown>
+  if (Array.isArray(obj.boards) || obj.settings !== undefined) {
+    throw new Error('这是导航配置备份，不含锦囊数据；请选择 safekeep-backup-*.json')
+  }
+  if (obj.fmt === 'safekeep-vault' && obj.account === undefined) {
+    throw new Error('这是锦囊的云端数据包，但缺少 account/items，请从旧版重新导出备份')
+  }
+  const normalized = normalizeBackup(d)
+  if (!normalized) throw new Error('不是锦囊的加密备份文件：缺少 account 或 items')
+  if (!isAccountShape(normalized.account)) throw new Error('备份结构损坏或版本不兼容')
+  return normalized
 }
 
 export {
