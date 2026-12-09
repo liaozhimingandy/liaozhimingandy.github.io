@@ -224,11 +224,11 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
 .wt-dock {
   max-width: min(calc(100vw - 84px), 780px); min-width: 0; height: 64px; box-sizing: border-box;
   padding: 0 12px; border-radius: var(--nav-shape-xl);
-  background: var(--nav-surface-high);
-  border: 1px solid var(--nav-outline);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  box-shadow: var(--nav-elevation-2);
+  background: var(--nav-glass-bg);
+  border: 1px solid var(--nav-glass-border);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--nav-glass-shadow);
   display: flex; align-items: center;
   transition: box-shadow var(--md-sys-motion-standard), background-color var(--md-sys-motion-standard),
     border-color var(--md-sys-motion-standard);
@@ -237,7 +237,10 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
   flex: none; width: 64px; padding: 0 8px; justify-content: center;
 }
 .wt-dock--editing { border: 1px dashed var(--nav-primary); }
-.wt-dock--drop { background: var(--nav-primary-container); border-color: var(--nav-primary); }
+.wt-dock--drop {
+  background: color-mix(in srgb, var(--nav-primary-container) 64%, transparent);
+  border-color: var(--nav-primary);
+}
 .wt-dock__inner {
   display: flex; align-items: center; gap: 8px;
   overflow-x: auto; max-width: 100%; padding: 2px;

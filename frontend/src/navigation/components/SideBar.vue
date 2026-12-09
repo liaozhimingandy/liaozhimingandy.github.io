@@ -400,16 +400,17 @@ async function onImportFile(e: Event): Promise<void> {
   width: 72px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center;
   padding: 10px 0 12px; gap: 8px;
-  background: var(--nav-surface-high);
-  border-right: 1px solid var(--nav-outline);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  background: var(--nav-glass-bg);
+  border-right: 1px solid var(--nav-glass-border);
+  box-shadow: var(--nav-glass-shadow);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   transition: left var(--md-sys-motion-emphasized), transform var(--md-sys-motion-emphasized);
 }
 /* 侧栏位置（设置-主题标签）：右侧时整栏翻转 */
 :global(.nav-page--rail-right) .wt-rail {
   left: auto; right: 0;
-  border-right: 0; border-left: 1px solid var(--nav-outline);
+  border-right: 0; border-left: 1px solid var(--nav-glass-border);
 }
 /* 侧栏自动隐藏：默认贴边收起，鼠标移到左缘/栏上滑出 */
 :global(.nav-page--rail-autohide) .wt-rail { left: -73px; }

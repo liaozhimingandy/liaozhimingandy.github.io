@@ -102,11 +102,11 @@ const emit = defineEmits<{
 .wt-topbar__actions {
   display: flex; align-items: center; gap: 2px;
   padding: 4px; border-radius: var(--nav-shape-lg);
-  background: var(--nav-surface-high);
-  border: 1px solid var(--nav-outline);
-  box-shadow: var(--nav-elevation-1);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  background: var(--nav-glass-bg);
+  border: 1px solid var(--nav-glass-border);
+  box-shadow: var(--nav-glass-shadow);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
 }
 .wt-topbar__error {
   max-width: 88px; padding: 4px 8px; border-radius: var(--nav-shape-full);
