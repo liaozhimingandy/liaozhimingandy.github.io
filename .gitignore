@@ -46,3 +46,5 @@ pnpm-debug.log*
 
 # favicon 服务端固化缓存（运行时产物，不入库）
 backend/data/
+
+frontend/vite-dev*.log
