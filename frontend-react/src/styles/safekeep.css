@@ -1,0 +1,214 @@
+/* 锦囊 SafeKeep：独立 tools 壳 + 桌面左右双栏，严格对齐 Vue SafeKeepView。 */
+.sk-root {
+  min-height: 100dvh;
+  background: #f5f7fa;
+  color: #1f2329;
+  font-family: 'Source Han Sans SC VF', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+}
+.sk-topbar {
+  height: 56px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border-bottom: 1px solid #e5e8ed;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+.sk-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.sk-brand a { color: #0061a4; text-decoration: none; }
+.sk-brand__sep { color: #9099a8; }
+.sk-brand__name { font-weight: 600; }
+.sk-topbar__spacer { flex: 1; }
+.sk-top-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: #eef5ff;
+  color: #0061a4;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.sk-top-link { text-transform: none !important; color: #5c6673 !important; font-size: 12px !important; }
+
+.sk-page {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px 72px;
+  box-sizing: border-box;
+}
+
+/* 创建 / 恢复码 / 解锁：居中窄卡 */
+.sk-auth-card {
+  width: 100%;
+  max-width: 460px;
+  margin: 44px auto;
+  background: #fff;
+  border: 1px solid #e5e8ed;
+  border-radius: 14px;
+  padding: 28px;
+  box-sizing: border-box;
+}
+.sk-auth-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #eef5ff;
+  color: #0061a4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+.sk-auth-card h1 { margin: 0 0 6px; font-size: 21px; font-weight: 600; color: #1f2329; }
+.sk-auth-desc { margin: 0 0 18px; color: #5c6673; font-size: 13px; line-height: 1.65; }
+.sk-field-label { display: block; margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: #5c6673; }
+.sk-field-label:first-of-type { margin-top: 0; }
+.sk-strength { height: 5px; margin-top: 8px; border-radius: 3px; background: #e5e8ed; overflow: hidden; }
+.sk-strength i { display: block; height: 100%; background: #0061a4; transition: width .2s; }
+.sk-hint { display: block; margin: 6px 0 0; font-size: 12px; line-height: 1.6; color: #9099a8; }
+.sk-hint--foot { margin-top: 16px; }
+.sk-auth-actions { display: flex; gap: 8px; margin-top: 20px; }
+.sk-sub-link { text-transform: none !important; color: #0061a4 !important; font-size: 12px !important; margin-top: 10px !important; }
+.sk-recovery {
+  margin: 18px 0;
+  padding: 18px 12px;
+  border: 1px solid #e5e8ed;
+  border-radius: 10px;
+  background: #f5f7fa;
+  text-align: center;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: .08em;
+  user-select: all;
+}
+.sk-code-input input { font-family: ui-monospace, Consolas, monospace !important; letter-spacing: .04em; }
+
+/* 解锁后的主界面 */
+.sk-vault-wrap { padding-top: 26px; }
+.sk-vault-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+}
+.sk-vault-head h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
+.sk-vault-sub { margin-top: 5px !important; font-size: 12.5px; color: #9099a8; }
+.sk-vault-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sk-vault-head-actions button { text-transform: none !important; font-size: 12.5px !important; }
+
+.sk-backup-alert { margin-bottom: 16px !important; border-radius: 10px !important; }
+.sk-vault-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.sk-side {
+  min-width: 0;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #e5e8ed;
+  border-radius: 12px;
+  position: sticky;
+  top: 74px;
+  box-sizing: border-box;
+}
+.sk-side-title { padding: 2px 7px 7px; font-size: 11.5px; font-weight: 700; color: #9099a8; letter-spacing: .02em; }
+.sk-side :where(.MuiDivider-root) { margin: 9px 2px; }
+.sk-side-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #5c6673;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.sk-side-btn:hover { background: #f1f7ff; }
+.sk-side-btn--on { background: #e6f0ff; color: #0061a4; font-weight: 600; }
+.sk-side-btn > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-side-btn > i { font-style: normal; margin-left: auto; font-size: 11px; opacity: .7; flex: none; }
+.sk-side-tool svg { font-size: 16px; width: 16px; height: 16px; color: #9099a8; flex: none; }
+.sk-side-tool > span { flex: 1; }
+.sk-side-empty { padding: 0 7px 6px; font-size: 12px; color: #9099a8; }
+
+.sk-main { min-width: 0; }
+.sk-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.sk-search { flex: 1; min-width: 200px; }
+.sk-search input { font-size: 13px; }
+.sk-toolbar button { text-transform: none !important; white-space: nowrap; }
+.sk-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.sk-chip { border-radius: 6px !important; font-size: 11.5px !important; height: 24px !important; background: #fff !important; border: 1px solid #e5e8ed !important; }
+.sk-chip--on { background: #eef5ff !important; color: #0061a4 !important; border-color: #cfe3ff !important; font-weight: 600 !important; }
+
+.sk-empty { padding: 64px 16px; text-align: center; color: #9099a8; }
+.sk-empty svg { font-size: 42px; color: #c9d0da; }
+.sk-empty p { margin-top: 8px; font-size: 13px; }
+
+.sk-item {
+  margin-bottom: 10px !important;
+  border: 1px solid #e5e8ed !important;
+  border-radius: 10px !important;
+  background: #fff;
+  box-shadow: none !important;
+  padding: 13px 14px;
+}
+.sk-item--deleted { opacity: .62; background: #f5f7fa !important; }
+.sk-item-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.sk-item-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.sk-type-chip { height: 21px !important; border-radius: 5px !important; background: #eef5ff !important; color: #0061a4 !important; font-size: 10.5px !important; }
+.sk-star { margin-left: auto !important; color: #e0a91b !important; }
+.sk-star svg { font-size: 17px !important; }
+.sk-row { display: flex; align-items: center; gap: 8px; min-height: 27px; font-size: 12.5px; }
+.sk-k { width: 44px; flex: none; color: #9099a8; font-size: 11.5px; }
+.sk-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.sk-row-acts { display: flex; flex: none; gap: 0; }
+.sk-row-acts button { min-width: 0 !important; padding: 2px 5px !important; font-size: 11.5px !important; text-transform: none !important; }
+.sk-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+.sk-tags .MuiChip-root { height: 20px; font-size: 10.5px; }
+.sk-item-foot { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #e5e8ed; }
+.sk-item-foot button { text-transform: none !important; font-size: 11.5px !important; padding: 3px 9px !important; }
+.sk-item-time { margin-left: auto; font-size: 11px; color: #9099a8; }
+.sk-foot-note { margin-top: 14px !important; font-size: 11.5px; color: #9099a8; line-height: 1.7; }
+.sk-generated { padding: 12px; border-radius: 8px; background: #f5f7fa; font-family: ui-monospace, Consolas, monospace; font-size: 16px; word-break: break-all; text-align: center; }
+
+/* ≤991px：与 Vue 一致，侧栏从左侧竖栏变为顶部横向筛选条，内容落到下方 */
+@media (max-width: 991px) {
+  .sk-page { padding: 0 18px 64px; }
+  .sk-vault-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sk-side { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+  .sk-side :where(.MuiDivider-root), .sk-side .sk-side-title, .sk-side .sk-side-empty { display: none; }
+  .sk-side-btn { width: auto; padding: 5px 9px; font-size: 12px; }
+  .sk-side-btn > i { margin-left: 3px; }
+  .sk-side-btn > span:first-child { flex: none; }
+}
+@media (max-width: 560px) {
+  .sk-topbar { height: auto; min-height: 56px; padding: 8px 14px; flex-wrap: wrap; row-gap: 6px; }
+  .sk-page { padding: 0 14px 56px; }
+  .sk-auth-card { margin: 24px auto; padding: 20px; }
+  .sk-vault-head h1 { font-size: 22px; }
+  .sk-vault-head-actions { width: 100%; }
+  .sk-vault-head-actions button { flex: 1; }
+}

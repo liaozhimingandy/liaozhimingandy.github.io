@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert,
   Box,
   Button,
   Card,
   Chip,
-  Container,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,21 +13,17 @@ import {
   Divider,
   IconButton,
   MenuItem,
-  Paper,
   Snackbar,
   Stack,
-  Tab,
-  Tabs,
   TextField,
   Typography,
 } from '@mui/material'
 import LockRoundedIcon from '@mui/icons-material/LockRounded'
 import LockOpenRoundedIcon from '@mui/icons-material/LockOpenRounded'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
-import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
-import VisibilityOffRoundedIcon from '@mui/icons-material/VisibilityOffRounded'
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
+import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import StarRoundedIcon from '@mui/icons-material/StarRounded'
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded'
 import RestoreFromTrashRoundedIcon from '@mui/icons-material/RestoreFromTrashRounded'
@@ -35,11 +31,18 @@ import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import UploadRoundedIcon from '@mui/icons-material/UploadRounded'
 import KeyRoundedIcon from '@mui/icons-material/KeyRounded'
 import SecurityRoundedIcon from '@mui/icons-material/SecurityRounded'
-import { AppShell } from '@/components/AppShell'
+import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded'
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
+import FolderSpecialRoundedIcon from '@mui/icons-material/FolderSpecialRounded'
+import StorageRoundedIcon from '@mui/icons-material/StorageRounded'
+import CloudOffRoundedIcon from '@mui/icons-material/CloudOffRounded'
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import * as VC from '@/core/services/safekeep/crypto'
 import * as vault from '@/core/services/safekeep/vault'
-import { browserStorage, getAccount, getPrefs, setPrefs, wipeAll } from '@/core/services/safekeep/storage'
+import { browserStorage, curRev, getAccount, getItems, getPrefs, rawSnapshot, setPrefs, wipeAll } from '@/core/services/safekeep/storage'
 import type { Account, GeneratedPassword, PlainItem, PlainItems, Prefs } from '@/core/services/safekeep/types'
+import { ColorModeContext } from '@/theme/ThemeProvider'
+import '@/styles/safekeep.css'
 
 const store = browserStorage()
 const TYPE_LABEL: Record<PlainItem['type'], string> = { login: '登录', note: '笔记', card: '银行卡', apikey: 'API 密钥' }
@@ -48,8 +51,21 @@ function emptyItem(): PlainItem {
   return vault.newPlain()
 }
 
+function downloadBackup(name: string, text: string) {
+  const blob = new Blob([text], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
 /** 锦囊本地保险库：零知识加密，所有条目仅在解锁后内存中解密。 */
 export function SafeKeepPage() {
+  const colorMode = useContext(ColorModeContext)
   const [screen, setScreen] = useState<'welcome' | 'recovery' | 'locked' | 'vault'>('welcome')
   const [account, setAccount] = useState<Account | null>(null)
   const [vk, setVk] = useState<Uint8Array | null>(null)
@@ -63,14 +79,25 @@ export function SafeKeepPage() {
   const [toast, setToast] = useState('')
   const [error, setError] = useState('')
   const [view, setView] = useState('all')
+  const [tag, setTag] = useState('')
   const [filter, setFilter] = useState('')
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [editor, setEditor] = useState<PlainItem | null>(null)
   const [prefs, setPrefsState] = useState<Prefs>({ lockMode: 'leave', idleMs: 300000, clipSec: 15 })
   const [showSettings, setShowSettings] = useState(false)
-  const [backupText, setBackupText] = useState('')
-  const [importText, setImportText] = useState('')
   const [showBackup, setShowBackup] = useState(false)
+  const [importText, setImportText] = useState('')
+  const [generatorOpen, setGeneratorOpen] = useState(false)
+  const [generated, setGenerated] = useState<GeneratedPassword | null>(null)
+  const [healthOpen, setHealthOpen] = useState(false)
+  const [storageOpen, setStorageOpen] = useState(false)
+  const [cloudOpen, setCloudOpen] = useState(false)
+
+  useEffect(() => {
+    if (colorMode?.mode === 'dark') colorMode.setMode('light')
+    // 锦囊属于 tools 浅色工具站，与 Vue 原站一致，固定亮色。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const a = getAccount(store)
@@ -80,7 +107,7 @@ export function SafeKeepPage() {
     setPrefsState({ lockMode: p.lockMode ?? 'leave', idleMs: p.idleMs ?? 300000, clipSec: p.clipSec ?? 15 })
   }, [])
 
-  // 离开页面即锁定
+  // 离开页面即锁定（偏好为 leave / both）
   useEffect(() => {
     if (!vk) return
     const onVisibility = () => {
@@ -91,6 +118,23 @@ export function SafeKeepPage() {
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [vk, prefs.lockMode])
+
+  // 空闲超时锁定（偏好为 idle / both）；解锁后重新计时
+  useEffect(() => {
+    if (!vk || (prefs.lockMode !== 'idle' && prefs.lockMode !== 'both')) return
+    let timer = 0
+    const arm = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => lock('长时间未操作，保险库自动锁定'), Math.max(60000, prefs.idleMs))
+    }
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+    events.forEach((event) => window.addEventListener(event, arm, { passive: true }))
+    arm()
+    return () => {
+      window.clearTimeout(timer)
+      events.forEach((event) => window.removeEventListener(event, arm))
+    }
+  }, [vk, prefs.lockMode, prefs.idleMs])
 
   function lock(reason?: string) {
     setVk(null)
@@ -106,8 +150,7 @@ export function SafeKeepPage() {
     setBusy(true)
     setError('')
     try {
-      const made = await vault.createVault(password)
-      setPending(made)
+      setPending(await vault.createVault(password))
       setScreen('recovery')
     } catch (e) {
       setError('创建失败：' + (e as Error).message)
@@ -154,13 +197,18 @@ export function SafeKeepPage() {
     }
   }
 
+  async function refreshItems() {
+    if (!vk) return
+    const all = await vault.decryptAll(store, vk)
+    setItems(all.plain)
+  }
+
   async function saveItem(item: PlainItem) {
     if (!vk) return
     setBusy(true)
     try {
       await vault.saveItem(store, vk, item)
-      const all = await vault.decryptAll(store, vk)
-      setItems(all.plain)
+      await refreshItems()
       setEditor(null)
       setToast('已加密保存到本地')
     } catch (e) {
@@ -173,16 +221,14 @@ export function SafeKeepPage() {
   async function removeItem(item: PlainItem, purge: boolean) {
     if (!vk) return
     await vault.deleteItem(store, vk, items, item.id, purge)
-    const all = await vault.decryptAll(store, vk)
-    setItems(all.plain)
+    await refreshItems()
     setToast(purge ? '已彻底删除' : '已移入回收站')
   }
 
   async function restoreItem(item: PlainItem) {
     if (!vk) return
     await vault.restoreItem(store, vk, items, item.id)
-    const all = await vault.decryptAll(store, vk)
-    setItems(all.plain)
+    await refreshItems()
     setToast('已恢复条目')
   }
 
@@ -208,16 +254,9 @@ export function SafeKeepPage() {
     if (!account) return
     const a = vault.markBackedUp(store, account)
     setAccount(a)
-    const text = vault.buildBackupText(store, a)
-    setBackupText(text)
-    const blob = new Blob([text], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const el = document.createElement('a')
-    el.href = url
-    el.download = `safekeep-backup-${new Date().toISOString().slice(0, 10)}.json`
-    el.click()
-    URL.revokeObjectURL(url)
-    setToast('已导出加密备份')
+    downloadBackup(`safekeep-backup-${new Date().toISOString().slice(0, 10)}.json`, vault.buildBackupText(store, a))
+    setShowBackup(false)
+    setToast('加密备份已导出，请离线妥善保存')
   }
 
   function importBackup(force = false) {
@@ -249,196 +288,237 @@ export function SafeKeepPage() {
   }
 
   const health = useMemo(() => VC.health(Object.values(items)), [items])
-  const list = useMemo(() => vault.filterItems(items, { view, tag: '', filter }), [items, view, filter])
   const counts = useMemo(() => vault.viewCounts(items), [items])
+  const typeCounts = useMemo(() => Object.entries(TYPE_LABEL).map(([type, name]) => ({
+    type,
+    name,
+    count: Object.values(items).filter((p) => !p._deleted && p.type === type).length,
+  })), [items])
+  const tagNav = useMemo(() => {
+    const map = new Map<string, number>()
+    Object.values(items).forEach((p) => {
+      if (p._deleted) return
+      ;(p.tags ?? []).forEach((t) => map.set(t, (map.get(t) ?? 0) + 1))
+    })
+    return [...map.entries()].map(([name, count]) => ({ tag: name, count })).sort((a, b) => b.count - a.count)
+  }, [items])
+  const list = useMemo(() => vault.filterItems(items, { view, tag, filter }), [items, view, tag, filter])
+  const storageFacts = useMemo(() => {
+    const stored = getItems(store)
+    const keys = Object.keys(stored)
+    return {
+      count: keys.length,
+      rev: curRev(store),
+      raw: rawSnapshot(store).slice(0, 200),
+      recent: keys.slice(-6).reverse().map((id) => ({ id, deleted: stored[id]?.deleted, bytes: stored[id]?.ct?.length ?? 0 })),
+    }
+  }, [items, screen])
+
+  const chooseView = (next: string) => { setView(next); setTag('') }
+  const chooseTag = (next: string) => { setTag(tag === next ? '' : next); setView('all') }
+  const statusText = screen === 'vault' ? '已解锁' : screen === 'locked' ? '已锁定' : '未创建保险库'
 
   return (
-    <AppShell title="锦囊 SafeKeep">
-      <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 }, pb: 10 }}>
+    <Box className="sk-root">
+      <Box component="header" className="sk-topbar">
+        <Box className="sk-brand">
+          <RouterLink to="/tools-home/">tools</RouterLink>
+          <span className="sk-brand__sep">·</span>
+          <Box component="span" className="sk-brand__name">锦囊</Box>
+        </Box>
+        <Box className="sk-topbar__spacer" />
+        <Box component="span" className="sk-top-pill">{statusText}</Box>
+        {vk && <Button size="small" className="sk-top-link" onClick={() => lock('已手动锁定')}>锁定</Button>}
+      </Box>
+
+      <Box component="main" className="sk-page">
         {screen === 'welcome' && (
-          <Paper sx={{ maxWidth: 520, mx: 'auto', mt: { xs: 4, md: 8 }, p: { xs: 3, sm: 5 }, borderRadius: 5 }}>
-            <Stack spacing={2} sx={{ alignItems: 'center', textAlign: 'center' }}>
-              <Box sx={{ width: 56, height: 56, borderRadius: 3, display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)' }}>
-                <LockRoundedIcon />
-              </Box>
-              <Typography variant="h4" sx={{ fontWeight: 700 }}>锦囊</Typography>
-              <Typography color="text.secondary" sx={{ maxWidth: 400 }}>
-                一个只属于你的本地密码库。主密码与数据都不上传，忘记主密码时只能用恢复码找回。
-              </Typography>
-            </Stack>
-            <Stack spacing={2} sx={{ mt: 4 }}>
-              <TextField label="设置主密码" type="password" value={password} onChange={(e) => setPassword(e.target.value)} helperText="至少 10 位，建议使用一句只有你记得的长口令" fullWidth />
-              <TextField label="再次输入" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} fullWidth />
-              {error && <Alert severity="error">{error}</Alert>}
-              <Button variant="contained" size="large" onClick={() => void create()} disabled={busy}>{busy ? '正在加密…' : '创建保险库'}</Button>
-              <Divider />
-              <Button component="label" variant="text" startIcon={<UploadRoundedIcon />}>
-                从加密备份恢复
-                <Box component="input" type="file" accept=".json,application/json" hidden onChange={async (e) => {
-                  const file = e.target.files?.[0]
-                  if (!file) return
-                  setImportText(await file.text())
-                  setShowBackup(true)
-                }} />
-              </Button>
-            </Stack>
-          </Paper>
+          <Box className="sk-auth-card">
+            <Box className="sk-auth-icon"><LockRoundedIcon sx={{ fontSize: 26 }} /></Box>
+            <Typography component="h1">创建本地保险库</Typography>
+            <Typography className="sk-auth-desc">免注册、免登录。所有条目在这台设备上加密后写入浏览器本地存储，不会上传到任何服务器。</Typography>
+            <label className="sk-field-label">主密码（解锁的唯一钥匙）</label>
+            <TextField fullWidth size="small" type="password" autoComplete="new-password" placeholder="至少 10 位，建议用一句长口令" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Box className="sk-strength"><i style={{ width: `${Math.min(100, password.length * 5)}%` }} /></Box>
+            <Typography className="sk-hint">{password.length < 10 ? '至少 10 位，建议用一句长口令' : '长度不错，记得用恢复码兜底'}</Typography>
+            <label className="sk-field-label">确认主密码</label>
+            <TextField fullWidth size="small" type="password" autoComplete="new-password" placeholder="再次输入主密码" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <Alert severity="warning" sx={{ my: 2 }}>下一步会给你一组<b>恢复码</b>，请抄写在纸上。它和主密码是两把独立的钥匙，任何一把都能解开保险库。</Alert>
+            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+            <Box className="sk-auth-actions">
+              <Button variant="contained" disabled={busy} onClick={() => void create()} sx={{ flex: 1 }}>{busy ? '正在加密…' : '创建保险库'}</Button>
+              <Button variant="outlined" sx={{ flex: 1 }} onClick={() => setShowBackup(true)}>从备份恢复</Button>
+            </Box>
+            <Typography className="sk-hint sk-hint--foot">本版本数据默认只保存在当前浏览器。清理浏览器数据、换设备或换浏览器都会丢失，请定期导出加密备份。</Typography>
+          </Box>
         )}
 
         {screen === 'recovery' && pending && (
-          <Paper sx={{ maxWidth: 560, mx: 'auto', mt: { xs: 4, md: 8 }, p: { xs: 3, sm: 5 }, borderRadius: 5 }}>
-            <Typography variant="h5" sx={{ fontWeight: 700 }}>抄下这张恢复码</Typography>
-            <Typography color="text.secondary" sx={{ mt: 1 }}>这是忘记主密码时唯一的找回方式。离开此页后将不再完整显示。</Typography>
-            <Paper variant="outlined" sx={{ p: 2.5, my: 3, textAlign: 'center', fontFamily: 'monospace', fontSize: 18, letterSpacing: 1, userSelect: 'all' }}>
-              {pending.recoveryCode}
-            </Paper>
-            <Button size="small" startIcon={<ContentCopyRoundedIcon />} onClick={() => void copy(pending.recoveryCode)}>复制恢复码</Button>
-            <Divider sx={{ my: 3 }} />
-            <TextField label="重新输入恢复码以确认" value={recoveryInput} onChange={(e) => setRecoveryInput(e.target.value)} fullWidth placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" />
+          <Box className="sk-auth-card">
+            <Box className="sk-auth-icon"><KeyRoundedIcon sx={{ fontSize: 26 }} /></Box>
+            <Typography component="h1">抄写恢复码</Typography>
+            <Typography className="sk-auth-desc">这是忘记主密码时唯一的后路。它只显示这一次，请现在抄到纸上并妥善保管。</Typography>
+            <Box className="sk-recovery">{pending.recoveryCode}</Box>
+            <Alert severity="warning" sx={{ my: 2 }}>尚未写入磁盘：确认抄写之前刷新页面，不会留下一个解不开的空库。</Alert>
+            <label className="sk-field-label">输入恢复码以确认（忽略连字符）</label>
+            <TextField fullWidth size="small" className="sk-code-input" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" value={recoveryInput} onChange={(e) => setRecoveryInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') confirmRecovery() }} />
             {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
-            <Stack direction="row" spacing={1.5} sx={{ mt: 3 }}>
+            <Box className="sk-auth-actions">
               <Button onClick={() => { setPending(null); setScreen('welcome') }}>返回</Button>
-              <Button variant="contained" onClick={confirmRecovery} sx={{ flex: 1 }}>我已抄好，创建保险库</Button>
-            </Stack>
-          </Paper>
+              <Button variant="contained" onClick={confirmRecovery} sx={{ flex: 1 }}>我已抄写，启用保险库</Button>
+            </Box>
+          </Box>
         )}
 
         {screen === 'locked' && (
-          <Paper sx={{ maxWidth: 440, mx: 'auto', mt: { xs: 4, md: 8 }, p: { xs: 3, sm: 4 }, borderRadius: 5 }}>
-            <Stack spacing={2} sx={{ alignItems: 'center', textAlign: 'center' }}>
-              <LockRoundedIcon sx={{ fontSize: 40, color: 'primary.main' }} />
-              <Typography variant="h5" sx={{ fontWeight: 700 }}>保险库已锁定</Typography>
-              <Typography variant="body2" color="text.secondary">输入{useRecovery ? '恢复码' : '主密码'}解锁本机密文。</Typography>
-            </Stack>
-            <Stack spacing={2} sx={{ mt: 3 }}>
-              <TextField
-                label={useRecovery ? '恢复码' : '主密码'}
-                type={useRecovery ? 'text' : 'password'}
-                autoFocus
-                value={useRecovery ? recoveryInput : password}
-                onChange={(e) => useRecovery ? setRecoveryInput(e.target.value) : setPassword(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') void unlock() }}
-                fullWidth
-              />
-              {error && <Alert severity="error">{error}</Alert>}
-              <Button variant="contained" size="large" startIcon={<LockOpenRoundedIcon />} onClick={() => void unlock()} disabled={busy}>{busy ? '正在解密…' : '解锁'}</Button>
-              <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-                <Button size="small" onClick={() => { setUseRecovery((v) => !v); setError('') }}>{useRecovery ? '改用主密码' : '使用恢复码'}</Button>
-                <Button size="small" color="error" onClick={wipe}>忘记全部密码？清空本机</Button>
-              </Stack>
-              <Button size="small" startIcon={<UploadRoundedIcon />} component="label">
-                从备份恢复
-                <Box component="input" type="file" accept=".json,application/json" hidden onChange={async (e) => {
-                  const file = e.target.files?.[0]
-                  if (!file) return
-                  setImportText(await file.text())
-                  setShowBackup(true)
-                }} />
-              </Button>
-            </Stack>
-          </Paper>
+          <Box className="sk-auth-card">
+            <Box className="sk-auth-icon"><LockRoundedIcon sx={{ fontSize: 26 }} /></Box>
+            <Typography component="h1">解锁保险库</Typography>
+            <Typography className="sk-auth-desc">数据仍以密文形式保存在本机，输入主密码后才会解密。</Typography>
+            <label className="sk-field-label">{useRecovery ? '恢复码' : '主密码'}</label>
+            <TextField
+              fullWidth size="small"
+              type={useRecovery ? 'text' : 'password'}
+              autoFocus
+              autoComplete={useRecovery ? 'off' : 'current-password'}
+              placeholder={useRecovery ? '输入恢复码' : undefined}
+              value={useRecovery ? recoveryInput : password}
+              onChange={(e) => useRecovery ? setRecoveryInput(e.target.value) : setPassword(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void unlock() }}
+            />
+            {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+            <Box className="sk-auth-actions">
+              <Button variant="contained" startIcon={useRecovery ? <KeyRoundedIcon /> : <LockOpenRoundedIcon />} disabled={busy} onClick={() => void unlock()} sx={{ flex: 1 }}>{busy ? '正在解密…' : useRecovery ? '用恢复码解锁' : '解锁'}</Button>
+            </Box>
+            <Button size="small" className="sk-sub-link" onClick={() => { setUseRecovery((v) => !v); setError('') }}>
+              {useRecovery ? '改用主密码' : '忘记主密码？用恢复码解锁'}
+            </Button>
+            <Divider sx={{ my: 2 }} />
+            <Button size="small" startIcon={<UploadRoundedIcon />} onClick={() => setShowBackup(true)} fullWidth>从加密备份文件恢复</Button>
+            <Divider sx={{ my: 2 }} />
+            <Button size="small" color="error" onClick={wipe} fullWidth>忘记全部密码？清空本机数据，重新创建</Button>
+            <Typography className="sk-hint">连续输错会增加等待时间。本地模式没有服务端限流，真正抵御离线爆破靠的是主密码强度与 PBKDF2 600k 迭代。</Typography>
+          </Box>
         )}
 
         {screen === 'vault' && vk && (
-          <>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ pt: { xs: 3, md: 6 }, pb: 3, justifyContent: 'space-between' }}>
+          <Box className="sk-vault-wrap">
+            <Box className="sk-vault-head">
               <Box>
-                <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: '1.5rem', md: '2rem' } }}>我的锦囊</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                  共 {counts.all} 条 · 安全评分 {health.score} / 100
-                </Typography>
+                <Typography component="h1">我的锦囊</Typography>
+                <Typography className="sk-vault-sub">共 {counts.all} 条 · 安全评分 {health.score} / 100</Typography>
               </Box>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+              <Box className="sk-vault-head-actions">
                 <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setEditor(emptyItem())}>新增条目</Button>
-                <Button variant="outlined" startIcon={<DownloadRoundedIcon />} onClick={exportBackup}>备份</Button>
+                <Button variant="outlined" startIcon={<DownloadRoundedIcon />} onClick={() => setShowBackup(true)}>备份</Button>
                 <Button variant="outlined" startIcon={<SecurityRoundedIcon />} onClick={() => setShowSettings(true)}>偏好</Button>
                 <Button variant="outlined" startIcon={<LockRoundedIcon />} onClick={() => lock()}>锁定</Button>
-              </Stack>
-            </Stack>
+              </Box>
+            </Box>
 
             {(health.weak > 0 || health.reused > 0 || !account?.lastBackupAt) && (
-              <Alert severity="info" sx={{ mb: 2 }}>
+              <Alert severity="info" className="sk-backup-alert" action={<Button color="inherit" size="small" onClick={() => setShowBackup(true)}>立即备份</Button>}>
                 {health.weak > 0 && `${health.weak} 条密码短于 12 位；`}
                 {health.reused > 0 && `${health.reused} 条密码重复；`}
                 {!account?.lastBackupAt && '尚未导出过备份，建议立即备份。'}
               </Alert>
             )}
 
-            <Paper sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 4 }}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-                <Tabs value={view} onChange={(_, v) => setView(v)} variant="scrollable" sx={{ flex: 1 }}>
-                  <Tab value="all" label={`全部 ${counts.all}`} />
-                  <Tab value="fav" label={`收藏 ${counts.fav}`} />
-                  {Object.entries(TYPE_LABEL).map(([key, name]) => <Tab key={key} value={`type:${key}`} label={name} />)}
-                  <Tab value="trash" label={`回收站 ${counts.trash}`} />
-                </Tabs>
-                <TextField size="small" placeholder="搜索标题、账号或备注" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ width: { xs: '100%', sm: 240 } }} />
-              </Stack>
+            <Box className="sk-vault-grid">
+              <Box component="aside" className="sk-side">
+                <Box className="sk-side-title">条目</Box>
+                <SideButton on={view === 'all' && !tag} onClick={() => chooseView('all')} label="全部条目" count={counts.all} />
+                <SideButton on={view === 'fav'} onClick={() => chooseView('fav')} label="收藏" count={counts.fav} />
+                <SideButton on={view === 'trash'} onClick={() => chooseView('trash')} label="回收站" count={counts.trash} />
+                <Divider />
+                <Box className="sk-side-title">类型</Box>
+                {typeCounts.map((t) => <SideButton key={t.type} on={view === `type:${t.type}`} onClick={() => chooseView(`type:${t.type}`)} label={t.name} count={t.count} />)}
+                <Divider />
+                <Box className="sk-side-title">标签</Box>
+                {tagNav.length ? tagNav.map((t) => <SideButton key={t.tag} on={tag === t.tag} onClick={() => chooseTag(t.tag)} label={t.tag} count={t.count} />) : <Box className="sk-side-empty">还没有标签</Box>}
+                <Divider />
+                <Box className="sk-side-title">工具与数据</Box>
+                <SideTool icon={<AutoAwesomeRoundedIcon />} label="密码生成器" onClick={() => { setGenerated(VC.genPassword({ length: 20 })); setGeneratorOpen(true) }} />
+                <SideTool icon={<SecurityRoundedIcon />} label="安全体检" onClick={() => setHealthOpen(true)} />
+                <SideTool icon={<FolderSpecialRoundedIcon />} label="备份与恢复" onClick={() => setShowBackup(true)} />
+                <SideTool icon={<SettingsRoundedIcon />} label="设置" onClick={() => setShowSettings(true)} />
+                <SideTool icon={<CloudOffRoundedIcon />} label="账号与云端同步" onClick={() => setCloudOpen(true)} />
+                <SideTool icon={<StorageRoundedIcon />} label="本地存储自检" onClick={() => setStorageOpen(true)} />
+              </Box>
 
-              {list.length === 0 ? (
-                <Box sx={{ textAlign: 'center', py: 8 }}>
-                  <KeyRoundedIcon sx={{ fontSize: 42, color: 'text.disabled' }} />
-                  <Typography sx={{ mt: 1.5, fontWeight: 600 }}>这里还没有条目</Typography>
-                  <Typography variant="body2" color="text.secondary">点击「新增条目」，把第一个账号收进锦囊。</Typography>
+              <Box component="main" className="sk-main">
+                <Box className="sk-toolbar">
+                  <TextField
+                    size="small"
+                    className="sk-search"
+                    placeholder="搜索标题、账号、网址、标签…"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                    slotProps={{ input: { startAdornment: <SearchRoundedIcon sx={{ fontSize: 19, color: '#9099a8', mr: 0.75 }} /> } }}                  />
+                  <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setEditor(emptyItem())}>新增条目</Button>
                 </Box>
-              ) : (
-                <Stack spacing={1}>
-                  {list.map((item) => (
-                    <Card key={item.id} variant="outlined" sx={{ p: 2, borderRadius: 3 }}>
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                        <Box sx={{ flex: 1, minWidth: 0 }}>
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography sx={{ fontWeight: 650 }} noWrap>{item.title || '未命名条目'}</Typography>
-                            <Chip size="small" label={TYPE_LABEL[item.type]} />
-                            {item._deleted && <Chip size="small" color="warning" label="回收站" />}
-                          </Stack>
-                         
+                <Box className="sk-chips">
+                  <Chip size="small" className={tag ? '' : 'sk-chip sk-chip--on'} label="全部标签" onClick={() => setTag('')} />
+                  {tagNav.map((t) => <Chip key={t.tag} size="small" className={`sk-chip${tag === t.tag ? ' sk-chip--on' : ''}`} label={t.tag} onClick={() => setTag(t.tag)} />)}
+                </Box>
 
-{item.fields.username && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} noWrap>{item.fields.username}</Typography>}
-                          {item.fields.password && (
-                            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.5 }}>
-                              <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                                {revealed[item.id] ? item.fields.password : '••••••••••••'}
-                              </Typography>
-                              <IconButton size="small" aria-label="显示或隐藏密码" onClick={() => setRevealed({ ...revealed, [item.id]: !revealed[item.id] })}>
-                                {revealed[item.id] ? <VisibilityOffRoundedIcon fontSize="small" /> : <VisibilityRoundedIcon fontSize="small" />}
-                              </IconButton>
-                              <IconButton size="small" aria-label="复制密码" onClick={() => void copy(item.fields.password ?? '')}>
-                                <ContentCopyRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Stack>
-                          )}
-                          {item.urls.length > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }} noWrap>{item.urls[0]}</Typography>}
-                        </Box>
-                        <Stack direction="row" spacing={0.25} sx={{ flexWrap: 'wrap' }}>
-                          {!item._deleted && (
-                            <>
-                              <IconButton size="small" aria-label="编辑" onClick={() => setEditor(JSON.parse(JSON.stringify(item)) as PlainItem)}><EditRoundedIconSafe /></IconButton>
-                              <IconButton size="small" aria-label={item.favorite ? '取消收藏' : '收藏'} onClick={() => void toggleFav(item)}>
-                                {item.favorite ? <StarRoundedIcon fontSize="small" color="warning" /> : <StarBorderRoundedIcon fontSize="small" />}
-                              </IconButton>
-                              <IconButton size="small" aria-label="移入回收站" onClick={() => void removeItem(item, false)}><DeleteRoundedIcon fontSize="small" /></IconButton>
-                            </>
-                          )}
-                          {item._deleted && (
-                            <>
-                              <IconButton size="small" aria-label="恢复" onClick={() => void restoreItem(item)}><RestoreFromTrashRoundedIcon fontSize="small" /></IconButton>
-                              <IconButton size="small" aria-label="彻底删除" color="error" onClick={() => { if (window.confirm('彻底删除后不可恢复，确定？')) void removeItem(item, true) }}><DeleteRoundedIcon fontSize="small" /></IconButton>
-                            </>
-                          )}
-                        </Stack>
-                      </Stack>
-                    </Card>
-                  ))}
-                </Stack>
-              )}
-            </Paper>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-              密文保存在本机 localStorage，服务端不会收到明文。锁定后内存中的明文与密钥立即清空。
-            </Typography>
-          </>
+                {!list.length ? (
+                  <Box className="sk-empty">
+                    <KeyRoundedIcon />
+                    <Typography>{Object.keys(items).length ? '没有匹配的条目' : '保险库还是空的，点「新增条目」存第一条密码'}</Typography>
+                  </Box>
+                ) : list.map((item) => (
+                  <Card key={item.id} variant="outlined" className={`sk-item${item._deleted ? ' sk-item--deleted' : ''}`}>
+                    <Box className="sk-item-head">
+                      <Chip size="small" className="sk-type-chip" label={TYPE_LABEL[item.type]} />
+                      <b>{item.title || '未命名条目'}</b>
+                      {!item._deleted && (
+                        <IconButton size="small" aria-label={item.favorite ? '取消收藏' : '收藏'} onClick={() => void toggleFav(item)} className="sk-star">
+                          {item.favorite ? <StarRoundedIcon fontSize="small" /> : <StarBorderRoundedIcon fontSize="small" />}
+                        </IconButton>
+                      )}
+                    </Box>
+                    {item.fields.username && (
+                      <Box className="sk-row">
+                        <span className="sk-k">账号</span><span className="sk-v">{item.fields.username}</span>
+                        <span className="sk-row-acts"><Button size="small" onClick={() => void copy(item.fields.username ?? '')}>复制</Button></span>
+                      </Box>
+                    )}
+                    {item.fields.password && (
+                      <Box className="sk-row">
+                        <span className="sk-k">密码</span>
+                        <span className="sk-v sk-mono">{revealed[item.id] ? item.fields.password : '••••••••••••'}</span>
+                        <span className="sk-row-acts">
+                          <Button size="small" onClick={() => setRevealed({ ...revealed, [item.id]: !revealed[item.id] })}>{revealed[item.id] ? '隐藏' : '显示'}</Button>
+                          <Button size="small" onClick={() => void copy(item.fields.password ?? '')}>复制</Button>
+                        </span>
+                      </Box>
+                    )}
+                    {item.urls[0] && <Box className="sk-row"><span className="sk-k">网址</span><span className="sk-v">{item.urls[0]}</span></Box>}
+                    {item.note && <Box className="sk-row"><span className="sk-k">备注</span><span className="sk-v">{item.note}</span></Box>}
+                    {!!item.tags?.length && <Box className="sk-tags">{item.tags.map((t) => <Chip key={t} size="small" label={t} />)}</Box>}
+                    <Box className="sk-item-foot">
+                      {item._deleted ? (
+                        <>
+                          <Button size="small" variant="outlined" startIcon={<RestoreFromTrashRoundedIcon />} onClick={() => void restoreItem(item)}>恢复</Button>
+                          <Button size="small" variant="outlined" color="error" startIcon={<DeleteRoundedIcon />} onClick={() => { if (window.confirm('彻底删除后不可恢复，确定？')) void removeItem(item, true) }}>彻底删除</Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button size="small" variant="outlined" startIcon={<EditRoundedIcon />} onClick={() => setEditor(JSON.parse(JSON.stringify(item)) as PlainItem)}>编辑</Button>
+                          <Button size="small" variant="outlined" color="error" startIcon={<DeleteRoundedIcon />} onClick={() => void removeItem(item, false)}>删除</Button>
+                        </>
+                      )}
+                      <span className="sk-item-time">{new Date(item.updatedAt || 0).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                    </Box>
+                  </Card>
+                ))}
+                <Typography className="sk-foot-note">密文保存在本机 localStorage，服务端不会收到明文。锁定后内存中的明文与密钥立即清空。</Typography>
+              </Box>
+            </Box>
+          </Box>
         )}
-      </Container>
+      </Box>
 
       <ItemEditorDialog
         item={editor}
@@ -459,43 +539,124 @@ export function SafeKeepPage() {
               <MenuItem value="idle">空闲超时锁定</MenuItem>
               <MenuItem value="both">两者都启用</MenuItem>
             </TextField>
+            <TextField label="空闲锁定分钟" type="number" value={Math.round(prefs.idleMs / 60000)} onChange={(e) => {
+              const next = { ...prefs, idleMs: Math.max(1, Number(e.target.value) || 5) * 60000 }
+              setPrefsState(next); setPrefs(store, next)
+            }} />
             <TextField label="剪贴板清除秒数" type="number" value={prefs.clipSec} onChange={(e) => {
               const next = { ...prefs, clipSec: Math.max(5, Number(e.target.value) || 15) }
               setPrefsState(next); setPrefs(store, next)
             }} />
             <Divider />
-            <Button color="error" onClick={wipe}>清空本机保险库</Button>
+            <Button color="error" onClick={() => { setShowSettings(false); wipe() }}>清空本机保险库</Button>
           </Stack>
         </DialogContent>
         <DialogActions><Button onClick={() => setShowSettings(false)}>完成</Button></DialogActions>
       </Dialog>
 
       <Dialog open={showBackup} onClose={() => setShowBackup(false)} fullWidth maxWidth="sm">
-        <DialogTitle>从加密备份恢复</DialogTitle>
+        <DialogTitle>备份与恢复</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            <Typography variant="body2" color="text.secondary">导出的是加密密文，只有主密码或恢复码能解开；建议离线保存。</Typography>
+            <Button variant="contained" startIcon={<DownloadRoundedIcon />} onClick={exportBackup}>导出加密备份</Button>
+            <Divider>或从备份恢复</Divider>
+            <Button component="label" variant="outlined" startIcon={<UploadRoundedIcon />}>
+              选择备份文件
+              <Box component="input" type="file" accept=".json,application/json" hidden onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                setImportText(await file.text())
+              }} />
+            </Button>
+            {importText && (
+              <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => importBackup()}>确认导入</Button>}>
+                已读取备份文件（{Math.round(importText.length / 1024)}KB）。导入会覆盖本机保险库并回到锁定状态。
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setShowBackup(false)}>关闭</Button></DialogActions>
+      </Dialog>
+
+      <Dialog open={generatorOpen} onClose={() => setGeneratorOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>密码生成器</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>导入后会锁定当前保险库，请用该备份对应的主密码解锁。</Typography>
-          <Typography variant="caption" sx={{ wordBreak: 'break-all', display: 'block', maxHeight: 160, overflow: 'auto' }}>{importText.slice(0, 200)}…</Typography>
+          <Typography className="sk-generated">{generated?.value ?? '—'}</Typography>
+          <Typography variant="caption" color="text.secondary">随机生成，包含大小写、数字与符号。生成后不会自动保存。</Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowBackup(false)}>取消</Button>
-          <Button variant="contained" onClick={() => importBackup()}>确认导入</Button>
+          <Button startIcon={<RefreshRoundedIcon />} onClick={() => setGenerated(VC.genPassword({ length: 20 }))}>换一个</Button>
+          <Button onClick={() => generated && void copy(generated.value)}>复制</Button>
+          <Button variant="contained" onClick={() => {
+            if (!generated) return
+            const draft = emptyItem()
+            draft.type = 'login'
+            draft.fields.password = generated.value
+            setEditor(draft)
+            setGeneratorOpen(false)
+          }}>用它新增条目</Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={!!backupText} onClose={() => setBackupText('')}>
-        <DialogTitle>备份已导出</DialogTitle>
-        <DialogContent><Typography variant="body2">文件已保存到下载目录。它是加密数据，仍需要主密码才能解密。</Typography></DialogContent>
-        <DialogActions><Button onClick={() => setBackupText('')}>知道了</Button></DialogActions>
+      <Dialog open={healthOpen} onClose={() => setHealthOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>安全体检</DialogTitle>
+        <DialogContent dividers>
+          <Typography sx={{ fontSize: 34, fontWeight: 700 }}>{health.score}<span style={{ fontSize: 13, color: '#9099a8' }}> / 100</span></Typography>
+          <Stack spacing={1} sx={{ mt: 2 }}>
+            <Typography variant="body2">弱密码：{health.weak} 条</Typography>
+            <Typography variant="body2">重复密码：{health.reused} 条</Typography>
+            <Typography variant="body2">条目总数：{counts.all} 条</Typography>
+            <Typography variant="body2" color="text.secondary">建议为重要账号使用 12 位以上、互不复用的密码，并定期导出加密备份。</Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setHealthOpen(false)}>知道了</Button></DialogActions>
+      </Dialog>
+
+      <Dialog open={storageOpen} onClose={() => setStorageOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>本地存储自检</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1}>
+            <Typography variant="body2">密文条目：{storageFacts.count} 条 · 修订号 {storageFacts.rev}</Typography>
+            <Typography variant="body2" sx={{ wordBreak: 'break-all', fontFamily: 'monospace', fontSize: 12 }}>{storageFacts.raw || '（空）'}…</Typography>
+            {storageFacts.recent.map((row) => <Typography key={row.id} variant="caption" color="text.secondary">{row.id.slice(0, 10)} · {row.deleted ? '回收站' : '正常'} · {row.bytes} bytes</Typography>)}
+            <Alert severity="success">只读检查：这里只展示密文结构和修订号，不会解密，也不会修改任何数据。</Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setStorageOpen(false)}>关闭</Button></DialogActions>
+      </Dialog>
+
+      <Dialog open={cloudOpen} onClose={() => setCloudOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>账号与云端同步</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <Typography variant="body2">React 版本前仍以本地保险库为准，云端同步尚未接入。你的主密码和明文本就不上传，本地数据不受影响。</Typography>
+            <Typography variant="caption" color="text.secondary">可以先用「备份与恢复」导出加密文件，在另一台设备导入。</Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setCloudOpen(false)}>知道了</Button></DialogActions>
       </Dialog>
 
       <Snackbar open={!!toast} autoHideDuration={3000} onClose={() => setToast('')} message={toast} />
       <Snackbar open={!!error && screen === 'vault'} autoHideDuration={5000} onClose={() => setError('')} message={error} />
-    </AppShell>
+    </Box>
   )
 }
 
-function EditRoundedIconSafe() {
-  return <Box component="span" sx={{ fontSize: 18, lineHeight: 1 }}>✎</Box>
+function SideButton({ on, onClick, label, count }: { on: boolean; onClick: () => void; label: string; count: number }) {
+  return (
+    <button type="button" className={`sk-side-btn${on ? ' sk-side-btn--on' : ''}`} onClick={onClick}>
+      <span>{label}</span><i>{count}</i>
+    </button>
+  )
+}
+
+function SideTool({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="sk-side-btn sk-side-tool" onClick={onClick}>
+      {icon}<span>{label}</span>
+    </button>
+  )
 }
 
 function ItemEditorDialog({ item, onClose, onSave, onGenerate }: {
@@ -543,9 +704,7 @@ function ItemEditorDialog({ item, onClose, onSave, onGenerate }: {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>取消</Button>
-        <Button variant="contained" disabled={!draft.title.trim()} onClick={() => {
-          onSave({ ...draft, title: draft.title.trim(), updatedAt: Date.now() })
-        }}>保存</Button>
+        <Button variant="contained" disabled={!draft.title.trim()} onClick={() => onSave({ ...draft, title: draft.title.trim(), updatedAt: Date.now() })}>保存</Button>
       </DialogActions>
     </Dialog>
   )
