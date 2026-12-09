@@ -16,6 +16,8 @@
     "@logto/browser": "3.1.2",
     "@mui/icons-material": "9.6.0",
     "@mui/material": "9.6.0",
+    "@vue/compiler-dom": "^3.5.45",
+    "@vue/compiler-sfc": "^3.5.45",
     "flipclock": "^1.0.1",
     "lit": "^3.3.3",
     "react": "19.3.1",

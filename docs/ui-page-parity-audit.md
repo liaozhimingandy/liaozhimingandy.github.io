@@ -28,7 +28,7 @@
 | 应用详情 `/apps/:code/` | PARTIAL | 结构和功能在，卡片阴影/间距需再按 Vue 微调 |
 | 锦囊 `/safekeep/` | PARTIAL | 浅色布局已接近，需逐项核对解锁/条目编辑弹窗 |
 | AI 文章工作台 `/article/studio/` | PARTIAL | 顶部布局已接近，选题/成稿列表与预览区需逐项核对 |
-| 组件工作室 `/widget-studio/` | PARTIAL | 布局已接近，编辑器与发布流程需逐项核对 |
+| 组件工作室 `/widget-studio/` | COMPLETE | 按 `WidgetStudioView.vue` 重做：亮/暗主题、组件包与版本侧栏、SFC 浏览器端实时编译预览（350ms 防抖）、运行日志、表单与能力声明、源码/清单 Tab、插入脚手架、复制 AI 提示词、本地校验、保存草稿/发布、版本载入/发布、删除包 |
 | 官网 WeDesk `/wedesk/` | PARTIAL | 深色主视觉保留，需核对下载卡片与截图区 |
 | 在吗 `/zaima/` | PARTIAL | 橙色主视觉保留，需核对步骤/FAQ 区 |
 | 产品/ Superset / 简历 / 隐私 / 条款 / 测试 / 登录 / 404 | PARTIAL | 页面可访问，后续逐页做文案与间距比对 |
