@@ -203,14 +203,16 @@
   .sk-toolbar { flex-wrap: wrap; }
   .sk-search { min-width: 160px; }
 }
-/* 极窄手机屏才改为上下结构，并把侧栏折成横向筛选条 */
+/* 极窄屏仍保留「左菜单 + 右内容」，只把侧栏压缩成紧凑导航，不再拆成上下两块 */
 @media (max-width: 600px) {
-  .sk-vault-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .sk-side { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+  .sk-page { padding: 0 10px 56px; }
+  .sk-vault-grid { grid-template-columns: 136px minmax(0, 1fr); gap: 8px; }
+  .sk-side { padding: 6px; }
   .sk-side :where(.MuiDivider-root), .sk-side .sk-side-title, .sk-side .sk-side-empty { display: none; }
-  .sk-side-btn { width: auto; padding: 5px 9px; font-size: 12px; }
-  .sk-side-btn > i { margin-left: 3px; }
-  .sk-side-btn > span:first-child { flex: none; }
+  .sk-side-btn { width: 100%; padding: 5px 6px; font-size: 11.5px; }
+  .sk-side-btn > i { margin-left: auto; }
+  .sk-toolbar { gap: 6px; }
+  .sk-search { min-width: 0; }
 }
 @media (max-width: 560px) {
   .sk-topbar { height: auto; min-height: 56px; padding: 8px 14px; flex-wrap: wrap; row-gap: 6px; }
