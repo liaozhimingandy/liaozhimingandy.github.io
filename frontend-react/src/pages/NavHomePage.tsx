@@ -13,6 +13,7 @@ import { NavSearch } from '@/navigation/NavSearch'
 import { NavTile } from '@/navigation/NavTile'
 import { NavDock } from '@/navigation/NavDock'
 import { NavMarket } from '@/navigation/NavMarket'
+import { CardEditorDialog } from '@/navigation/CardEditorDialog'
 import { NavSettings } from '@/navigation/NavSettings'
 import '@/styles/navigation-vue.css'
 
@@ -23,6 +24,7 @@ export function NavHomePage() {
   const navigate = useNavigate()
   const [account, setAccount] = useState('')
   const [market, setMarket] = useState(false)
+  const [editorCardId, setEditorCardId] = useState<string | null>(null)
   const [settings, setSettings] = useState<{ open: boolean; tab?: string }>({ open: false })
   const [mobileOpen, setMobileOpen] = useState(false)
   const [vw, setVw] = useState(() => window.innerWidth)
@@ -134,6 +136,7 @@ export function NavHomePage() {
   const onSignOut = () => { signOut().catch(() => {}); setAccount('') }
   const activeBoard = nav.activeBoard
   const activeBoardIndex = nav.state.boards.findIndex((b) => b.id === activeBoard?.id)
+  const editorCard = editorCardId ? activeBoard?.cards.find((c) => c.id === editorCardId) ?? null : null
 
   useEffect(() => { setPage(0) }, [activeBoard?.id])
 
@@ -283,10 +286,7 @@ export function NavHomePage() {
                       else if (card.widget === 'folder') setFolderId(card.id)
                       else if (card.community) navigate('/widget-studio/')
                     }}
-                    onEdit={() => {
-                      const title = window.prompt('卡片名称', card.title)
-                      if (title) nav.updateCard(card.id, { title })
-                    }}
+                    onEdit={() => setEditorCardId(card.id)}
                     onRemove={() => { if (confirm(`删除「${card.title}」？`)) nav.removeCard(card.id) }}
                     onAddDock={() => {
                       const url = String(card.data?.url ?? '')
@@ -349,7 +349,7 @@ export function NavHomePage() {
         <div className="wt-context" style={{ left: Math.min(menu.x, vw - 210), top: Math.min(menu.y, vh - 260) }} onContextMenu={(e) => e.preventDefault()}>
           {menuCard ? (
             <>
-              <button className="wt-context__item" type="button" onClick={() => { setMenu(null); const t = window.prompt('卡片名称', menuCard.title); if (t) nav.updateCard(menuCard.id, { title: t }) }}>✎ 编辑卡片</button>
+              <button className="wt-context__item" type="button" onClick={() => { setMenu(null); setEditorCardId(menuCard.id) }}>✎ 编辑卡片</button>
               <button className="wt-context__item" type="button" onClick={() => { nav.duplicateCard(menuCard.id); setMenu(null) }}>⧉ 复制卡片</button>
               {menuCard.kind === 'link' && <button className="wt-context__item" type="button" onClick={() => { const url = String(menuCard.data?.url ?? ''); if (url) nav.addDock({ title: menuCard.title, url, favicon: String(menuCard.data?.favicon ?? '') }); setMenu(null) }}>⬇ 加入底部 Dock</button>}
               <div className="wt-context__divider" />
@@ -390,6 +390,10 @@ export function NavHomePage() {
           </section>
         </div>
       )}
+
+      <CardEditorDialog open={!!editorCard} card={editorCard}
+        onClose={() => setEditorCardId(null)}
+        onSave={(id, patch) => { nav.updateCard(id, patch); setEditorCardId(null) }} />
 
       <NavMarket open={market} onClose={() => setMarket(false)}
         existingUrls={[
