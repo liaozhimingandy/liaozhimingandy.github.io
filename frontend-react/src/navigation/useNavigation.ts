@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { DockLink, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types'
-import { SIZE_TO_GRID, WIDGET_LABEL } from './types'
+import type { DockLink, LinkCardData, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types'
+import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, WIDGET_LABEL, initialWidgetData } from './types'
 import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults'
 import { exportJson, importJson, loadState, saveState, scopedKey } from './storage'
 
@@ -71,13 +71,13 @@ export function useNavigation() {
     })
   }
 
-  function addLink(url: string, title: string, favicon?: string) {
+  function addLink(url: string, title: string, favicon?: string, meta?: Partial<LinkCardData>) {
     mutate((d) => {
       const b = d.boards.find((x) => x.id === d.activeBoardId)
       if (!b || !url.trim()) return
       b.cards.push({
         id: uid('link'), kind: 'link', title: title.trim() || url, w: 1, h: 1, size: 'small',
-        data: { url, siteTitle: title, ...(favicon ? { favicon } : {}) },
+        data: { url, siteTitle: title, ...(favicon ? { favicon } : {}), ...meta },
       })
     })
   }
@@ -86,13 +86,10 @@ export function useNavigation() {
     mutate((d) => {
       const b = d.boards.find((x) => x.id === d.activeBoardId)
       if (!b) return
-      const size = kind === 'weather' || kind === 'offwork' || kind === 'folder' ? 'large' : 'medium'
+      const size = WIDGET_DESCRIPTORS.find((w) => w.kind === kind)?.defaultSize ?? 'medium'
       const grid = SIZE_TO_GRID[size]
-      const data = kind === 'offwork'
-        ? { workStartTime: '09:00', offworkTime: '18:00', workDays: [1, 2, 3, 4, 5] }
-        : kind === 'folder' ? { links: [] } : {}
       b.cards.push({
-        id: uid('w'), kind: 'widget', widget: kind, title: WIDGET_LABEL[kind], w: grid.w, h: grid.h, size, data,
+        id: uid('w'), kind: 'widget', widget: kind, title: WIDGET_LABEL[kind], w: grid.w, h: grid.h, size, data: initialWidgetData(kind) ?? {},
       })
     })
   }

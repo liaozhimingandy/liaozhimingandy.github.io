@@ -128,6 +128,48 @@ export const WIDGET_LABEL: Record<WidgetKind, string> = {
   numcn: '数字大写',
 }
 
+export type WidgetGroup = 'info' | 'productivity' | 'inspiration'
+
+export interface WidgetDescriptor {
+  kind: WidgetKind
+  label: string
+  description: string
+  defaultSize: 'small' | 'medium' | 'large'
+  group: WidgetGroup
+  heat: number
+}
+
+export const WIDGET_GROUPS: Array<{ id: WidgetGroup; label: string }> = [
+  { id: 'info', label: '信息组件' },
+  { id: 'productivity', label: '效率工具' },
+  { id: 'inspiration', label: '灵感与生活' },
+]
+
+/** 与 Vue 原站「添加小组件」市场完全同一份清单、文案与热度。 */
+export const WIDGET_DESCRIPTORS: WidgetDescriptor[] = [
+  { kind: 'clock', label: '时钟日历', description: '实时时间、农历与月历', defaultSize: 'medium', group: 'info', heat: 56 },
+  { kind: 'bigclock', label: '时钟', description: '点击全屏当屏保，只显示时钟并铺满整个屏幕', defaultSize: 'medium', group: 'info', heat: 168 },
+  { kind: 'numcn', label: '数字大写', description: '金额数字转人民币中文大写，一键复制', defaultSize: 'medium', group: 'info', heat: 97 },
+  { kind: 'weather', label: '天气预报', description: '城市天气、未来预报与 AQI（定位失败自动用北京）', defaultSize: 'large', group: 'info', heat: 89 },
+  { kind: 'hotsearch', label: '热搜榜', description: '微博/知乎/B站/百度多平台', defaultSize: 'large', group: 'info', heat: 121 },
+  { kind: 'note', label: '备忘录', description: '多条笔记，本地保存', defaultSize: 'medium', group: 'productivity', heat: 76 },
+  { kind: 'todo', label: '待办清单', description: '新增、勾选、删除任务', defaultSize: 'medium', group: 'productivity', heat: 45 },
+  { kind: 'ai', label: 'AI 工具箱', description: '写作/PPT/思维导图/PDF 快捷入口', defaultSize: 'medium', group: 'productivity', heat: 67 },
+  { kind: 'offwork', label: '下班倒计时', description: '距下班 HH:MM:SS，附周末/冬至/年进度', defaultSize: 'large', group: 'info', heat: 73 },
+  { kind: 'quote', label: '每日一言', description: '每天一句治愈文案', defaultSize: 'medium', group: 'inspiration', heat: 41 },
+]
+
+export function initialWidgetData(kind: WidgetKind): Record<string, unknown> | undefined {
+  switch (kind) {
+    case 'note': return { notes: [], updatedAt: Date.now() }
+    case 'todo': return { items: [] }
+    case 'anniversary': return { title: '重要日子', date: new Date().toISOString().slice(0, 10), repeatYearly: true }
+    case 'folder': return { links: [] }
+    case 'offwork': return { workStartTime: '09:00', offworkTime: '18:00', workDays: [1, 2, 3, 4, 5] }
+    default: return {}
+  }
+}
+
 export const SEARCH_ENGINES: Array<{ id: SearchEngineId; name: string; url: string }> = [
   { id: 'baidu', name: '百度', url: 'https://www.baidu.com/s?wd=' },
   { id: 'google', name: 'Google', url: 'https://www.google.com/search?q=' },

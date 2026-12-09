@@ -391,8 +391,13 @@ export function NavHomePage() {
         </div>
       )}
 
-      <NavMarket open={market} onClose={() => setMarket(false)} boardName={activeBoard.name}
-        addLink={(url, title) => nav.addLink(url, title)}
+      <NavMarket open={market} onClose={() => setMarket(false)}
+        existingUrls={[
+          ...activeBoard.cards.filter((c) => c.kind === 'link').map((c) => String(c.data?.url ?? '')),
+          ...(nav.settings.dockLinks ?? []).map((l) => l.url),
+        ].filter(Boolean)}
+        tags={nav.state.boards.map((b) => b.name)}
+        addLink={(url, title, favicon, meta) => nav.addLink(url, title, favicon, meta)}
         addWidget={(kind) => nav.addWidget(kind)}
         addDock={(url, title) => nav.addDock({ url, title })} />
 
