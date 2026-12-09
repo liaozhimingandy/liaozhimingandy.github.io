@@ -10,14 +10,13 @@ import { resolve } from 'node:path'
 const ROOT = resolve(import.meta.dirname, '..')
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8')
 
-test('M3 语义令牌：光/暗两套角色 + TDesign 品牌映射', () => {
+test('M3 语义令牌：光/暗两套角色 + 不再保留 TDesign 令牌', () => {
   const css = read('src/styles/m3.css')
   for (const role of ['primary', 'on-primary', 'primary-container', 'secondary', 'surface', 'surface-container-lowest', 'surface-container-high', 'outline-variant', 'error-container']) {
     assert.match(css, new RegExp(`--md-sys-color-${role}:`), `缺少角色 ${role}`)
   }
   assert.match(css, /\.nav-page--dark,\n\.m3-dark \{/, '暗色角色要同时覆盖导航页与 Teleport 浮层')
-  assert.match(css, /--td-brand-color: var\(--md-sys-color-primary\);/, 'TDesign 主色必须跟随 M3 primary')
-  assert.match(css, /--td-brand-color-7: #0061a4;/, 'TDesign 10 级品牌色第 7 级 = primary')
+  assert.doesNotMatch(css, /--td-/, 'TDesign 已移除，令牌层不能再保留 --td-* 映射')
   assert.match(css, /prefers-reduced-motion/, '必须尊重 reduced-motion')
   assert.match(css, /:focus-visible/, '必须有全局键盘焦点环')
 })

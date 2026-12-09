@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 密码生成器：拒绝采样、真实熵值展示，全部本机计算。 */
 import { computed, ref, watch } from 'vue'
-import { RefreshIcon, CopyIcon, AddIcon } from 'tdesign-icons-vue-next'
+import { RefreshIcon, CopyIcon, AddIcon } from '@/ui/icons'
 import { genPassword } from '@/services/safekeep/crypto.ts'
 import type { GeneratedPassword } from '@/services/safekeep/types.ts'
 
@@ -38,7 +38,7 @@ const entropyHint = computed(() => {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     header="密码生成器"
     width="600px"
@@ -50,28 +50,28 @@ const entropyHint = computed(() => {
     <div class="flex items-center gap-3 flex-wrap my-3">
       <div class="flex items-center gap-2">
         <span class="text-[12px] text-ink-2 whitespace-nowrap">长度</span>
-        <t-slider v-model="len" :min="8" :max="40" class="w-32" />
+        <M3Slider v-model="len" :min="8" :max="40" class="w-32" />
         <span class="mono text-[12px] w-6">{{ len }}</span>
       </div>
-      <t-checkbox v-model="phrase">易记短语模式</t-checkbox>
+      <M3Checkbox v-model="phrase">易记短语模式</M3Checkbox>
     </div>
     <div class="flex items-center gap-3 flex-wrap my-3">
-      <t-checkbox v-model="upper" :disabled="phrase">大写</t-checkbox>
-      <t-checkbox v-model="lower" :disabled="phrase">小写</t-checkbox>
-      <t-checkbox v-model="digits">数字</t-checkbox>
-      <t-checkbox v-model="symbols" :disabled="phrase">符号</t-checkbox>
-      <t-checkbox v-model="exclude" :disabled="phrase">排除易混淆字符</t-checkbox>
+      <M3Checkbox v-model="upper" :disabled="phrase">大写</M3Checkbox>
+      <M3Checkbox v-model="lower" :disabled="phrase">小写</M3Checkbox>
+      <M3Checkbox v-model="digits">数字</M3Checkbox>
+      <M3Checkbox v-model="symbols" :disabled="phrase">符号</M3Checkbox>
+      <M3Checkbox v-model="exclude" :disabled="phrase">排除易混淆字符</M3Checkbox>
     </div>
 
     <div class="genout mono">{{ result.value }}</div>
     <p class="hint">{{ entropyHint }}</p>
 
     <div class="flex gap-2 mt-5">
-      <t-button theme="primary" @click="regenerate"><template #icon><RefreshIcon /></template>重新生成</t-button>
-      <t-button theme="default" variant="outline" @click="emit('copy', result.value)"><template #icon><CopyIcon /></template>复制</t-button>
-      <t-button theme="default" variant="outline" @click="emit('use', result.value)"><template #icon><AddIcon /></template>用于新条目</t-button>
+      <M3Button theme="primary" @click="regenerate"><template #icon><RefreshIcon /></template>重新生成</M3Button>
+      <M3Button theme="default" variant="outline" @click="emit('copy', result.value)"><template #icon><CopyIcon /></template>复制</M3Button>
+      <M3Button theme="default" variant="outline" @click="emit('use', result.value)"><template #icon><AddIcon /></template>用于新条目</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>

@@ -10,7 +10,7 @@
       </div>
 
       <!-- 概要:一段话说明本站如何处理信息 -->
-      <t-card class="mb-6">
+      <M3Card class="mb-6">
         <div class="flex items-start gap-3">
           <SecuredIcon size="24px" fill-color="#0052d9" class="mt-0.5 shrink-0"/>
           <div>
@@ -35,10 +35,10 @@
             </ul>
           </div>
         </div>
-      </t-card>
+      </M3Card>
 
       <!-- 目录 -->
-      <t-card class="mb-6">
+      <M3Card class="mb-6">
         <h2 class="mb-3 text-base font-semibold text-gray-800">目录</h2>
         <div class="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
           <a v-for="item in toc" :key="item.id" :href="'#' + item.id"
@@ -46,7 +46,7 @@
             {{ item.no }}、{{ item.title }}
           </a>
         </div>
-      </t-card>
+      </M3Card>
 
       <!-- 正文 -->
       <div class="space-y-8 text-sm leading-7 text-gray-700">
@@ -165,27 +165,27 @@
           </p>
 
           <!-- 联系方式卡片 -->
-          <t-card class="mt-4">
+          <M3Card class="mt-4">
             <div class="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div class="flex items-center gap-3">
-                <t-avatar size="44px" class="!bg-brand/10">
+                <M3Avatar size="44px" class="!bg-brand/10">
                   <MailIcon size="22px" fill-color="#0052d9"/>
-                </t-avatar>
+                </M3Avatar>
                 <div>
                   <p class="text-sm font-semibold text-gray-800">alsoapp 团队</p>
-                  <t-link theme="primary" href="mailto:contact@alsoapp.com" class="text-base">
+                  <M3Link theme="primary" href="mailto:contact@alsoapp.com" class="text-base">
                     contact@alsoapp.com
-                  </t-link>
+                  </M3Link>
                 </div>
               </div>
-              <t-button theme="primary" href="mailto:contact@alsoapp.com?subject=隐私政策咨询">
+              <M3Button theme="primary" href="mailto:contact@alsoapp.com?subject=隐私政策咨询">
                 <template #icon>
                   <MailIcon/>
                 </template>
                 发送邮件
-              </t-button>
+              </M3Button>
             </div>
-          </t-card>
+          </M3Card>
           <p class="mt-3 text-gray-600">
             为保障安全，在处理涉及您个人信息的请求前，我们可能需要先核实您的身份。我们将在收到请求后的
             <b class="font-semibold">15 个工作日</b>内核实并回复。
@@ -201,7 +201,7 @@ import {
   MailIcon,
   SecuredIcon,
   CheckCircleIcon,
-} from 'tdesign-icons-vue-next';
+} from '@/ui/icons';
 
 // 目录数据:点击可平滑滚动到对应章节
 const toc = [

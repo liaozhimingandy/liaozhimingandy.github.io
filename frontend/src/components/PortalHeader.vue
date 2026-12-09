@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 门户统一顶栏：品牌 / 应用中心 / 登录态 / 应用切换器。 */
 import { computed, onMounted, ref, h } from 'vue'
-import { AppIcon, LogoutIcon } from 'tdesign-icons-vue-next'
+import { AppIcon, LogoutIcon } from '@/ui/icons'
 import { logtoEnabled } from '@/config.ts'
 import { currentSub, displayUser, signIn, signOut, type DisplayUser } from '@/services/auth/logto.ts'
 import { usePortalStore } from '@/services/portal/store.ts'
@@ -37,7 +37,7 @@ onMounted(async () => {
   }
 })
 
-function onAccountClick(item: import('tdesign-vue-next/es/dropdown/type').DropdownOption): void {
+function onAccountClick(item: { value?: string | number; content?: string; divider?: boolean }): void {
   if (item.value === 'logout') void logout()
 }
 
@@ -60,13 +60,13 @@ function openApp(app: PortalApp): void {
 
     <div class="sp"></div>
 
-    <t-button size="small" variant="text" title="应用切换器" @click="launcherVisible = true">
+    <M3Button size="small" variant="text" title="应用切换器" @click="launcherVisible = true">
       <AppIcon size="18px" />
-    </t-button>
+    </M3Button>
 
     <template v-if="enabled">
-      <t-dropdown v-if="sub" :options="accountOptions" @click="onAccountClick">
-        <t-avatar
+      <M3Dropdown v-if="sub" :options="accountOptions" @click="onAccountClick">
+        <M3Avatar
           v-if="avatarUrl && !avatarFailed"
           size="32px"
           class="cursor-pointer"
@@ -74,18 +74,19 @@ function openApp(app: PortalApp): void {
           :title="displayName"
           @error="avatarFailed = true"
         />
-        <t-avatar
+        <M3Avatar
           v-else
           shape="round"
           class="cursor-pointer !w-auto !px-2.5 !text-[12px]"
           :title="displayName"
-        >{{ displayName }}</t-avatar>
-      </t-dropdown>
-      <t-button v-else theme="primary" shape="round" variant="base" @click="login">
+        >{{ displayName }}</M3Avatar>
+      </M3Dropdown>
+      <M3Button v-else theme="primary" shape="round" variant="base" @click="login">
         登录
-      </t-button>
+      </M3Button>
     </template>
 
     <AppLauncher v-model:visible="launcherVisible" @launch="openApp" />
   </header>
 </template>
+

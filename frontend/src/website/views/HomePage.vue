@@ -7,14 +7,14 @@
         </router-link>
         <div class="flex items-center gap-4">
           <ProductGridPopover/>
-          <t-link theme="default" hover="color" href="mailto:contact@alsoapp.com">意见反馈</t-link>
+          <M3Link theme="default" hover="color" href="mailto:contact@alsoapp.com">意见反馈</M3Link>
         </div>
       </div>
     </nav>
 
     <div class="mx-auto w-full max-w-7xl flex-1 px-4 pt-6">
       <!-- 常用链接卡片 -->
-      <t-card
+      <M3Card
           v-for="(item, index) in links"
           :key="index"
           :title="`${item.title}(${item.data.length})`"
@@ -34,11 +34,11 @@
               class="text-base text-gray-600 no-underline hover:text-red-500"
           >{{ link.title }}</a>
         </div>
-      </t-card>
+      </M3Card>
 
       <!-- 卡片图片 -->
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <t-card
+        <M3Card
             v-for="(card, index) in cards"
             :key="index"
             :title="card.title"
@@ -54,12 +54,12 @@
               class="h-[400px] w-full cursor-pointer object-contain"
               @click="imageHandleClick"
           />
-        </t-card>
+        </M3Card>
       </div>
     </div>
 
     <!-- 图片查看弹窗 -->
-    <t-dialog
+    <M3Dialog
         v-model:visible="dialogVisible"
         :header="modal_data.header_modal"
         :footer="false"
@@ -69,7 +69,7 @@
       <div class="text-center">
         <img :src="modal_data.image_src_modal" alt="image" class="mx-auto h-[400px] object-contain">
       </div>
-    </t-dialog>
+    </M3Dialog>
 
     <CopyRight/>
   </div>

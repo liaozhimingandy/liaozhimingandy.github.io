@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 安全体检：本机明文上计算弱密码/复用/过期，不联网。 */
 import { ref } from 'vue'
-import { CheckCircleIcon } from 'tdesign-icons-vue-next'
+import { CheckCircleIcon } from '@/ui/icons'
 import { health } from '@/services/safekeep/crypto.ts'
 import type { PlainItem } from '@/services/safekeep/types.ts'
 
@@ -12,7 +12,7 @@ const visible = ref(true)
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     header="安全体检"
     width="600px"
@@ -36,18 +36,18 @@ const visible = ref(true)
       <div v-if="h.oldItems.length" class="side-title mt-3.5">超过 180 天未更新</div>
       <div v-for="p in h.oldItems.slice(0, 12)" :key="'o-' + p.id" class="kv"><span>{{ p.title }}</span><span>建议定期更换</span></div>
     </template>
-    <t-alert v-else theme="success" class="my-3">
+    <M3Alert v-else theme="success" class="my-3">
       <template #message><CheckCircleIcon class="mr-1" /> 当前没有明显的弱密码、复用或长期未更新问题。</template>
-    </t-alert>
+    </M3Alert>
 
-    <t-alert theme="info" class="my-3">
+    <M3Alert theme="info" class="my-3">
       <template #message>本版本不含 HIBP 泄露检测（需要联网且用 k-anonymity 只发哈希前 5 位）。生产版可加，但仍应保持密码不出设备。</template>
-    </t-alert>
+    </M3Alert>
 
     <div class="flex mt-5">
-      <t-button theme="default" variant="outline" block @click="emit('close')">关闭</t-button>
+      <M3Button theme="default" variant="outline" block @click="emit('close')">关闭</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>

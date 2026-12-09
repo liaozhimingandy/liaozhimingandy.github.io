@@ -7,7 +7,7 @@
  * 纯 Web 实现，不依赖任何浏览器扩展 API。
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { DashboardIcon, SettingIcon } from 'tdesign-icons-vue-next'
+import { DashboardIcon, SettingIcon } from '@/ui/icons'
 import SearchBar from './SearchBar.vue'
 import PageClock from './PageClock.vue'
 import { dailyQuote, fallbackQuote, type DailyQuote } from '../quote.ts'

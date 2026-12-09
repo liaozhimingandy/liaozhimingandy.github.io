@@ -24,7 +24,7 @@ export class AlsoTodo extends LitElement {
     .count { font-size: 10.5px; }
     .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
     .row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-    input[type='checkbox'] { accent-color: var(--widget-accent, var(--td-brand-color, #0052d9)); cursor: pointer; }
+    input[type='checkbox'] { accent-color: var(--widget-accent, var(--md-sys-color-primary, #0061a4)); cursor: pointer; }
     .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .text.done { text-decoration: line-through; color: var(--widget-subtle, var(--nav-text-3, rgba(248,250,252,.55))); }
     button { font: inherit; cursor: pointer; }
@@ -33,7 +33,7 @@ export class AlsoTodo extends LitElement {
     .add { display: flex; gap: 5px; }
     .add input { flex: 1; min-width: 0; border: 1px solid var(--widget-input-border, rgba(255,255,255,.45)); border-radius: 8px; background: var(--widget-input-bg, rgba(255,255,255,.22)); padding: 5px 8px; font-size: 11.5px; outline: none; color: inherit; }
     .add input::placeholder { color: var(--widget-subtle, var(--nav-text-3, rgba(248,250,252,.55))); }
-    .add button { border: 0; border-radius: 8px; background: var(--widget-accent, var(--td-brand-color, #0052d9)); color: #fff; width: 28px; }
+    .add button { border: 0; border-radius: 8px; background: var(--widget-accent, var(--md-sys-color-primary, #0061a4)); color: #fff; width: 28px; }
   `
 
   protected override updated(): void {

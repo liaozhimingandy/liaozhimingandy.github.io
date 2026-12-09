@@ -4,7 +4,6 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import Components from 'unplugin-vue-components/vite'
-import { TDesignResolver } from 'unplugin-vue-components/resolvers'
 import { widgetSfcPlugin } from './src/widget-sfc/vite-plugin.ts'
 
 // 构建版本信息（官网页脚展示）：git 不可用时降级，不阻塞构建
@@ -33,11 +32,17 @@ export default defineConfig({
       },
     }),
     tailwindcss(),
-    // TDesign 按 SFC 使用情况自动导入：谁用 t-button 就只给那个 chunk 打包按钮，
-    // 不再把全部组件注册进首屏 index.js。
+    // 本地 M3 组件自动按需导入：模板里写 M3Button，插件只把用到的组件
+    // 和其样式带进对应 chunk，避免全量注册。
     Components({
       dts: 'src/components.d.ts',
-      resolvers: [TDesignResolver({ library: 'vue-next', esm: true })],
+      resolvers: [{
+        type: 'component',
+        resolve(name: string) {
+          if (!name.startsWith('M3')) return
+          return { name: 'default', from: `@/ui/components/${name.slice(2)}.vue` }
+        },
+      }],
     }),
     widgetSfcPlugin(),
   ],
@@ -74,3 +79,4 @@ export default defineConfig({
     sourcemap: false,
   },
 })
+

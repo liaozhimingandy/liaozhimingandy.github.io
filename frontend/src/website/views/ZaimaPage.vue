@@ -6,7 +6,7 @@
     >
       <div class="grid items-center gap-8 lg:grid-cols-2">
         <div>
-          <t-tag theme="warning" variant="light" class="mb-4">为牵挂而生的签到 App</t-tag>
+          <M3Tag theme="warning" variant="light" class="mb-4">为牵挂而生的签到 App</M3Tag>
           <h1 class="mb-3 text-4xl font-bold leading-tight sm:text-5xl">在吗</h1>
           <p class="mb-6 text-lg font-medium text-white/90 sm:text-xl">每天一句「我在」，让牵挂有回应。</p>
           <p class="mb-6 text-base leading-7 text-white/80">
@@ -14,18 +14,18 @@
             若超时未签到，自动通知你在意的人。
           </p>
           <div class="flex flex-wrap items-center gap-3">
-            <t-button theme="primary" size="large" @click="onDownload">
+            <M3Button theme="primary" size="large" @click="onDownload">
               <template #icon>
                 <DownloadIcon/>
               </template>
               免费下载 Android
-            </t-button>
-            <t-button theme="default" variant="outline" size="large" @click="onBeta">
+            </M3Button>
+            <M3Button theme="default" variant="outline" size="large" @click="onBeta">
               <template #icon>
                 <RocketIcon/>
               </template>
               加入 iOS 内测
-            </t-button>
+            </M3Button>
           </div>
           <p class="mt-4 text-sm text-white/70">个人版永久免费 · 无需注册即可试用 · 安装包不到 15MB</p>
         </div>
@@ -77,7 +77,7 @@
       <h2 class="mb-1 text-center text-2xl font-bold">有些担心，不该等到出事才说出口</h2>
       <p class="mb-6 text-center text-sm text-gray-500">三件小事，是「在吗」被做出来的全部理由</p>
       <div class="grid gap-4 md:grid-cols-3">
-        <t-card v-for="(p, index) in pains" :key="index" :bordered="true" header-bordered>
+        <M3Card v-for="(p, index) in pains" :key="index" :bordered="true" header-bordered>
           <template #title>
             <div class="flex items-center gap-2">
               <component :is="p.icon" size="22px" fill-color="#c2410c"/>
@@ -85,7 +85,7 @@
             </div>
           </template>
           <p class="text-sm leading-6 text-gray-600">{{ p.desc }}</p>
-        </t-card>
+        </M3Card>
       </div>
     </section>
 
@@ -111,7 +111,7 @@
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">核心功能</h2>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <t-card v-for="(f, index) in features" :key="index" :bordered="true">
+        <M3Card v-for="(f, index) in features" :key="index" :bordered="true">
           <div class="flex items-start gap-3">
             <div class="rounded bg-orange-50 p-2">
               <component :is="f.icon" size="20px" fill-color="#c2410c"/>
@@ -121,15 +121,15 @@
               <p class="text-sm leading-6 text-gray-600">{{ f.desc }}</p>
             </div>
           </div>
-        </t-card>
+        </M3Card>
       </div>
     </section>
 
     <!-- 为谁设计 -->
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">为谁而设计</h2>
-      <t-tabs v-model="activeScene" class="mb-4">
-        <t-tab-panel v-for="(s, index) in scenes" :key="index" :value="index" :label="s.name">
+      <M3Tabs v-model="activeScene" class="mb-4">
+        <M3TabPanel v-for="(s, index) in scenes" :key="index" :value="index" :label="s.name">
           <div class="rounded-lg bg-orange-50/60 p-5">
             <p class="mb-3 text-sm text-gray-600">{{ s.summary }}</p>
             <ul class="space-y-2">
@@ -139,8 +139,8 @@
               </li>
             </ul>
           </div>
-        </t-tab-panel>
-      </t-tabs>
+        </M3TabPanel>
+      </M3Tabs>
     </section>
 
     <!-- 隐私承诺 -->
@@ -158,11 +158,11 @@
     <!-- 常见问题 -->
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">常见问题</h2>
-      <t-collapse v-model="activeFaq">
-        <t-collapse-panel v-for="(f, index) in faqs" :key="index" :value="index" :header="f.q">
+      <M3Collapse v-model="activeFaq">
+        <M3CollapsePanel v-for="(f, index) in faqs" :key="index" :value="index" :header="f.q">
           <p class="text-sm leading-6 text-gray-600">{{ f.a }}</p>
-        </t-collapse-panel>
-      </t-collapse>
+        </M3CollapsePanel>
+      </M3Collapse>
     </section>
 
     <!-- 底部引导 -->
@@ -170,18 +170,18 @@
       <h2 class="mb-2 text-2xl font-bold">今晚就设好第一个签到时间</h2>
       <p class="mb-5 text-sm text-white/85">每天一句「我在」，换成一夜安稳的睡眠</p>
       <div class="flex flex-wrap justify-center gap-3">
-        <t-button theme="default" size="large" @click="onDownload">
+        <M3Button theme="default" size="large" @click="onDownload">
           <template #icon>
             <DownloadIcon/>
           </template>
           下载「在吗」
-        </t-button>
-        <t-button theme="default" variant="outline" size="large" @click="onContact">
+        </M3Button>
+        <M3Button theme="default" variant="outline" size="large" @click="onContact">
           <template #icon>
             <MailIcon/>
           </template>
           联系我们
-        </t-button>
+        </M3Button>
       </div>
     </section>
   </PageLayout>
@@ -189,7 +189,7 @@
 
 <script setup>
 import {ref} from "vue";
-import {MessagePlugin} from "tdesign-vue-next";
+import { MessagePlugin } from "@/ui/feedback";
 import PageLayout from "@/website/components/PageLayout.vue";
 import {
   DownloadIcon,
@@ -207,7 +207,7 @@ import {
   FingerprintIcon,
   LockOnIcon,
   CheckCircleIcon,
-} from 'tdesign-icons-vue-next';
+} from '@/ui/icons';
 
 // 当前激活的场景 Tab
 const activeScene = ref(0);
@@ -348,3 +348,4 @@ function onContact() {
   window.location.href = 'mailto:contact@alsoapp.com?subject=在吗 App 咨询';
 }
 </script>
+

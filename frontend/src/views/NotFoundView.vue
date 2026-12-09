@@ -11,7 +11,7 @@ import { RouterLink } from 'vue-router'
       <div class="not-found-code">404</div>
       <h1>页面不存在</h1>
       <p>没有找到这个工具的路由。请确认地址，或返回工具集首页。</p>
-      <RouterLink to="/"><t-button theme="primary">返回工具集</t-button></RouterLink>
+      <RouterLink to="/"><M3Button theme="primary">返回工具集</M3Button></RouterLink>
     </div>
   </div>
 </template>
@@ -25,7 +25,7 @@ import { RouterLink } from 'vue-router'
   font-size: 72px;
   font-weight: 700;
   line-height: 1;
-  color: var(--td-brand-color, #0052d9);
+  color: var(--md-sys-color-primary, #0061a4);
 }
 .not-found h1 {
   margin: 16px 0 8px;
@@ -33,6 +33,6 @@ import { RouterLink } from 'vue-router'
 }
 .not-found p {
   margin: 0 0 24px;
-  color: var(--td-text-color-secondary, #666);
+  color: var(--md-sys-color-on-surface-variant, #666);
 }
 </style>

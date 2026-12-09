@@ -59,7 +59,7 @@ export class AlsoHotSearch extends LitElement {
     .refresh { border: 0; background: none; color: inherit; display: flex; padding: 2px; }
     .platforms { display: flex; gap: 4px; margin-bottom: 5px; flex-wrap: wrap; }
     .platforms button { border: 1px solid var(--widget-border, rgba(255,255,255,.4)); background: var(--widget-button-bg, rgba(255,255,255,.14)); border-radius: 999px; padding: 2px 8px; font-size: 10.5px; color: var(--widget-muted, var(--nav-text-2, rgba(248,250,252,.72))); }
-    .platforms button.active { background: var(--widget-accent, var(--td-brand-color, #0052d9)); color: #fff; border-color: transparent; }
+    .platforms button.active { background: var(--widget-accent, var(--md-sys-color-primary, #0061a4)); color: #fff; border-color: transparent; }
     .list { flex: 1; overflow: auto; }
     .row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; }
     .row.link { cursor: pointer; }

@@ -15,7 +15,7 @@ import {
   HomeIcon, ImageIcon, InternetIcon, LaptopIcon, MusicIcon, PaletteIcon,
   PlayCircleIcon, RobotIcon, RocketIcon, SecuredIcon, ServiceIcon, SettingIcon,
   ShopIcon, StarIcon, ToolsIcon, UploadIcon, WalletIcon, WorkIcon,
-} from 'tdesign-icons-vue-next'
+} from '@/ui/icons'
 import type { Component } from 'vue'
 import type { NavBoard } from '../types.ts'
 import { createLongPress } from '../useLongPress.ts'

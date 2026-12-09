@@ -11,7 +11,7 @@
  *  - 按住 Alt 拖拽图标卡片 = 加入底部 Dock。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AddIcon } from 'tdesign-icons-vue-next'
+import { AddIcon } from '@/ui/icons'
 import NavCard from './NavCard.vue'
 import {
   DESK_CELL_MAX, DESK_GAP_MIN, DESK_DOCK_RESERVE, DESK_MAX_COLS, DESK_ROW_HEIGHT,

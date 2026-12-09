@@ -11,7 +11,7 @@
  * mac 红绿灯：红=关闭 黄=最小化(父级接管) 绿=放大/还原。
  */
 import { computed, onMounted, ref, type Component } from 'vue'
-import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIcon } from 'tdesign-icons-vue-next'
+import { CheckCircleIcon, ErrorIcon, LinkIcon, LoadingIcon, SearchIcon, UploadIcon } from '@/ui/icons'
 import MacTrafficLights from './MacTrafficLights.vue'
 import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from '../linkStore.ts'
 import { resolveFavicon, hostnameOf, normalizeUrl } from '../metadata.ts'

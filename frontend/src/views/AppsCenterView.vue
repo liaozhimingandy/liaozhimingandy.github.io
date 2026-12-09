@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { SearchIcon, SettingIcon } from 'tdesign-icons-vue-next'
+import { SearchIcon, SettingIcon } from '@/ui/icons'
 import PortalHeader from '@/components/PortalHeader.vue'
 import AppListItem from '@/components/AppListItem.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -141,29 +141,29 @@ function clearFilters(): void {
       </div>
       <div class="flex items-center gap-3">
         <!-- 仅后端确认的管理员可见；链接指向真实维护页，不是权限判断本身 -->
-        <t-tooltip
+        <M3Tooltip
           v-if="canManageApps"
           content="仅管理员可见：维护应用信息、分类与首页展示"
           placement="bottom"
         >
           <router-link :to="{ name: 'admin-apps' }">
-            <t-button theme="primary" variant="outline" size="small">
+            <M3Button theme="primary" variant="outline" size="small">
               <template #icon><SettingIcon /></template>
               后台维护
-            </t-button>
+            </M3Button>
           </router-link>
-        </t-tooltip>
-        <t-input v-model="keyword" class="w-[300px]" placeholder="搜索名称、编码或功能" clearable>
+        </M3Tooltip>
+        <M3Input v-model="keyword" class="w-[300px]" placeholder="搜索名称、编码或功能" clearable>
           <template #prefix-icon><SearchIcon /></template>
-        </t-input>
+        </M3Input>
       </div>
     </div>
 
-    <t-tabs v-model="view" class="view-tabs">
-      <t-tab-panel value="all" label="全部应用" />
-      <t-tab-panel value="favorites" label="我的收藏" />
-      <t-tab-panel value="recent" label="最近使用" />
-    </t-tabs>
+    <M3Tabs v-model="view" class="view-tabs">
+      <M3TabPanel value="all" label="全部应用" />
+      <M3TabPanel value="favorites" label="我的收藏" />
+      <M3TabPanel value="recent" label="最近使用" />
+    </M3Tabs>
 
     <div class="category-bar">
       <button
@@ -192,7 +192,7 @@ function clearFilters(): void {
       </section>
 
       <div v-if="!filtered.length" class="text-center py-16 text-ink-3">
-        没有找到匹配的应用。<t-link theme="primary" @click="clearFilters">清除筛选</t-link>
+        没有找到匹配的应用。<M3Link theme="primary" @click="clearFilters">清除筛选</M3Link>
       </div>
     </template>
   </main>

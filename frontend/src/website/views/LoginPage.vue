@@ -1,6 +1,6 @@
 <script setup>
 import {ref} from "vue";
-import { MessagePlugin } from 'tdesign-vue-next/es/message';
+import { MessagePlugin } from '@/ui/feedback';
 
 const loginModel = ref({
   "username": '',
@@ -18,22 +18,23 @@ function login() {
 </script>
 
 <template>
-  <t-layout>
-    <t-content>
-      <t-card class="mx-auto my-[100px] w-[300px]" :bordered="true" header-bordered>
+  <M3Layout>
+    <M3Content>
+      <M3Card class="mx-auto my-[100px] w-[300px]" :bordered="true" header-bordered>
         <template #header>
           <span class="font-semibold">登录</span>
         </template>
-        <t-form label-width="70px">
-          <t-form-item label="用户名" name="username">
-            <t-input v-model="loginModel.username" clearable placeholder="请输入用户名"></t-input>
-          </t-form-item>
-          <t-form-item label="密码" name="password">
-            <t-input type="password" v-model="loginModel.password" clearable placeholder="请输入密码"></t-input>
-          </t-form-item>
-          <t-button theme="primary" block @click="login">登录</t-button>
-        </t-form>
-      </t-card>
-    </t-content>
-  </t-layout>
+        <M3Form label-width="70px">
+          <M3FormItem label="用户名" name="username">
+            <M3Input v-model="loginModel.username" clearable placeholder="请输入用户名"></M3Input>
+          </M3FormItem>
+          <M3FormItem label="密码" name="password">
+            <M3Input type="password" v-model="loginModel.password" clearable placeholder="请输入密码"></M3Input>
+          </M3FormItem>
+          <M3Button theme="primary" block @click="login">登录</M3Button>
+        </M3Form>
+      </M3Card>
+    </M3Content>
+  </M3Layout>
 </template>
+

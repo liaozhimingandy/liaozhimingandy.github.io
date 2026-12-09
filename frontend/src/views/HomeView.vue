@@ -4,7 +4,7 @@ import { ref, onMounted, type Component } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   LockOnIcon, ChevronRightIcon, CloudIcon, LogoutIcon, FileIcon,
-} from 'tdesign-icons-vue-next'
+} from '@/ui/icons'
 import { cachedAuthState, currentSub, displayUser, signIn, signOut, type DisplayUser } from '@/services/auth/logto.ts'
 import { logtoEnabled } from '@/config.ts'
 
@@ -60,16 +60,16 @@ async function logout(): Promise<void> {
     <div class="sp"></div>
     <!-- Logto 可用时显示登录入口；未配置时纯本地，不打扰 -->
     <template v-if="enabled">
-      <t-tag v-if="sub" size="small" variant="light" theme="success">已登录</t-tag>
+      <M3Tag v-if="sub" size="small" variant="light" theme="success">已登录</M3Tag>
       <span v-if="sub" class="cd">{{ user?.name || user?.email || sub }}</span>
-      <t-button v-if="sub" size="small" variant="text" @click="logout">
+      <M3Button v-if="sub" size="small" variant="text" @click="logout">
         <LogoutIcon /> 退出
-      </t-button>
-      <t-button v-else size="small" variant="outline" @click="login">
+      </M3Button>
+      <M3Button v-else size="small" variant="outline" @click="login">
         <CloudIcon /> 登录以同步
-      </t-button>
+      </M3Button>
     </template>
-    <t-tag size="small" variant="light" theme="primary">Vue 3 · FastAPI</t-tag>
+    <M3Tag size="small" variant="light" theme="primary">Vue 3 · FastAPI</M3Tag>
   </header>
 
   <section class="portal-hero">
@@ -78,7 +78,7 @@ async function logout(): Promise<void> {
 
   <section class="tool-grid">
     <RouterLink v-for="t in tools" :key="t.to" :to="t.to" class="no-underline">
-      <t-card hoverable class="tool-card">
+      <M3Card hoverable class="tool-card">
         <div class="flex items-center gap-3 mb-2.5">
           <div class="w-11 h-11 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
             <component :is="t.icon" size="22px" />
@@ -91,9 +91,9 @@ async function logout(): Promise<void> {
         </div>
         <div class="text-[12.5px] text-ink-2 leading-relaxed">{{ t.desc }}</div>
         <div class="flex gap-1.5 flex-wrap mt-3.5">
-          <t-tag v-for="tag in t.tags" :key="tag" size="small" variant="light">{{ tag }}</t-tag>
+          <M3Tag v-for="tag in t.tags" :key="tag" size="small" variant="light">{{ tag }}</M3Tag>
         </div>
-      </t-card>
+      </M3Card>
     </RouterLink>
   </section>
 </template>
@@ -102,7 +102,7 @@ async function logout(): Promise<void> {
 .tool-card {
   border-radius: 14px;
 }
-.tool-card :deep(.t-card__body) {
+.tool-card :deep(.m3-card__body) {
   padding: 20px;
 }
 </style>

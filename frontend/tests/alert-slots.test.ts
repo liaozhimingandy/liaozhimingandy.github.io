@@ -1,7 +1,7 @@
 /**
  * UI 插槽静态守卫（node --test，无 DOM / 无浏览器）。
  *
- * 回归背景：TDesign Vue Next 的 `t-alert` 操作区插槽叫 `operation`，
+ * 回归背景：M3Alert 沿用了 TDesign `t-alert` 的 `operation` 操作区插槽名，
  * 代码里误写成 Element Plus 习惯的 `#action`，Vue 会**静默丢弃**整个插槽内容，
  * 于是「确认继续？」只显示文字、确认/取消按钮一个都不渲染；触发按钮又被 v-else
  * 隐藏，用户点完云端恢复就再也无任何可点元素 —— 本地流程彻底断死。
@@ -30,19 +30,19 @@ function read(rel: string): string {
   return readFileSync(join(SRC, rel), 'utf8')
 }
 
-/** 取出模板里所有 t-alert 块（含开闭标签），用于逐块检查。 */
+/** 取出模板里所有 M3Alert 块（含开闭标签），用于逐块检查。 */
 function alertBlocks(text: string): string[] {
-  return text.match(/<t-alert[\s\S]*?<\/t-alert>/g) ?? []
+  return text.match(/<M3Alert[\s\S]*?<\/M3Alert>/g) ?? []
 }
 
-test('禁止使用 TDesign 不存在的 #action 插槽（会被静默丢弃）', () => {
+test('禁止使用 Alert 不存在的 #action 插槽（会被静默丢弃）', () => {
   const offenders = vueFiles(SRC)
     .filter((f) => /<template\s+#action\b/.test(readFileSync(f, 'utf8')))
     .map((f) => f.replace(SRC, 'src'))
   assert.deepEqual(
     offenders,
     [],
-    `这些文件用了 t-alert 不支持的 #action，按钮不会渲染：${offenders.join(', ')}`,
+    `这些文件用了 Alert 不支持的 #action，按钮不会渲染：${offenders.join(', ')}`,
   )
 })
 

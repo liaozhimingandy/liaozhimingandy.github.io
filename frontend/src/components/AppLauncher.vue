@@ -5,7 +5,7 @@
  * 点击应用 → 走统一 launch 流程（服务端二次校验）。
  */
 import { computed, ref, watch } from 'vue'
-import { AppIcon, SearchIcon, StarIcon, HistoryIcon } from 'tdesign-icons-vue-next'
+import { AppIcon, SearchIcon, StarIcon, HistoryIcon } from '@/ui/icons'
 import { usePortalStore } from '@/services/portal/store.ts'
 import type { PortalApp } from '@/services/portal/api.ts'
 
@@ -34,7 +34,7 @@ function close(): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     :visible="visible"
     :header="false"
     :footer="false"
@@ -47,18 +47,18 @@ function close(): void {
       <div class="flex items-center gap-2 mb-4">
         <AppIcon size="20px" class="text-brand" />
         <span class="text-base font-semibold flex-1">应用切换器</span>
-        <t-button size="small" variant="text" @click="close">关闭</t-button>
+        <M3Button size="small" variant="text" @click="close">关闭</M3Button>
       </div>
 
-      <t-input v-model="keyword" placeholder="搜索应用名称或编码" clearable>
+      <M3Input v-model="keyword" placeholder="搜索应用名称或编码" clearable>
         <template #prefix-icon><SearchIcon /></template>
-      </t-input>
+      </M3Input>
 
-      <t-tabs v-model="tab" class="mt-4">
-        <t-tab-panel value="all" label="全部应用" />
-        <t-tab-panel value="favorites" label="常用" />
-        <t-tab-panel value="recent" label="最近使用" />
-      </t-tabs>
+      <M3Tabs v-model="tab" class="mt-4">
+        <M3TabPanel value="all" label="全部应用" />
+        <M3TabPanel value="favorites" label="常用" />
+        <M3TabPanel value="recent" label="最近使用" />
+      </M3Tabs>
 
       <div class="grid grid-cols-3 sm:grid-cols-4 gap-3 mt-4 max-h-[46vh] overflow-auto">
         <button
@@ -84,7 +84,7 @@ function close(): void {
         <span class="flex items-center gap-1"><HistoryIcon size="13px" /> 最近 10 个</span>
       </div>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>

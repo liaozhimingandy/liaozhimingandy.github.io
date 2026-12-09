@@ -26,7 +26,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     :header="force ? '请设置新的主密码' : '修改主密码'"
     width="460px"
@@ -43,16 +43,16 @@ async function submit(): Promise<void> {
 
     <div class="mb-3.5">
       <label class="field-label">新主密码（至少 10 位）</label>
-      <t-input v-model="pw" type="password" autocomplete="new-password" placeholder="至少 10 位" />
+      <M3Input v-model="pw" type="password" autocomplete="new-password" placeholder="至少 10 位" />
     </div>
     <div class="mb-3.5">
       <label class="field-label">确认新主密码</label>
-      <t-input v-model="pw2" type="password" autocomplete="new-password" placeholder="再次输入新主密码" @enter="submit" />
+      <M3Input v-model="pw2" type="password" autocomplete="new-password" placeholder="再次输入新主密码" @enter="submit" />
     </div>
 
     <div class="flex gap-2 mt-5">
-      <t-button v-if="!force" theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</t-button>
-      <t-button theme="primary" :loading="busy" class="flex-1" @click="submit">保存新主密码</t-button>
+      <M3Button v-if="!force" theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</M3Button>
+      <M3Button theme="primary" :loading="busy" class="flex-1" @click="submit">保存新主密码</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>

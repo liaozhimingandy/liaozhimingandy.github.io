@@ -3,11 +3,11 @@
  *
  * 层叠策略（关键）：
  *  - Tailwind 的 base/components/utilities 都在各自 @layer 内。
- *  - TDesign 组件样式是「未分层」普通 CSS，按 CSS Cascade Layers 规则，
- *    未分层样式恒高于任何 @layer，故组件外观不会被 Tailwind preflight 打掉。
+ *  - M3 控件样式集中在 `src/ui/ui.css`，同样放在未分层区域，
+ *    因此不会被 Tailwind preflight 重置掉。
  *  - 项目自定义布局类放 @layer components，可被 utilities 工具类安全覆盖，
  *    以此「复用部分样式」：flex/gap/p-* 等工具类直接写在模板上叠加。
- *  - 原生 button/input/select 样式不再全局定义，交互控件统一用 TDesign 组件。
+ *  - 原生 button/input/select 样式不再全局定义，交互控件统一使用 M3 组件。
  */
 @import "tailwindcss";
 
@@ -191,7 +191,7 @@
     user-select: all;
   }
 
-  /* 反馈层：TDesign Message 之外保留的一个轻量 toast 通道 */
+  /* 反馈层：页面内联 toast（命令式 M3 toast 见 src/ui/feedback.ts） */
   .toast {
     position: fixed;
     bottom: 24px;

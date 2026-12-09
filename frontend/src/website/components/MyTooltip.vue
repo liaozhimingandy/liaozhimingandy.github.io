@@ -1,7 +1,7 @@
 <template>
-  <t-tooltip content="通过邮件联系我们;邮箱地址: contact@alsoapp.com" placement="bottom">
+  <M3Tooltip content="通过邮件联系我们;邮箱地址: contact@alsoapp.com" placement="bottom">
     <!-- 深色导航背景下需强制白色,否则 TDesign 默认链接色与深蓝背景对比度不足 -->
-    <t-link
+    <M3Link
         class="!text-white hover:!opacity-80"
         theme="default"
         href="mailto:contact@alsoapp.com"
@@ -10,10 +10,10 @@
         <MailIcon/>
       </template>
       联系我们
-    </t-link>
-  </t-tooltip>
+    </M3Link>
+  </M3Tooltip>
 </template>
 
 <script setup>
-import {MailIcon} from 'tdesign-icons-vue-next';
+import {MailIcon} from '@/ui/icons';
 </script>

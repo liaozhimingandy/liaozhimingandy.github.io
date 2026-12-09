@@ -1,10 +1,10 @@
 /**
- * TDesign 字体栈。
+ * 字体栈。
  *
- * 品牌色、语义色、圆角与阴影已统一迁移到 `styles/m3.css`：
- * 这里只保留字体，避免两处品牌令牌互相覆盖、难以排查。
+ * 品牌色、语义色、圆角与阴影统一在 `styles/m3.css` 定义；
+ * 这里只保留字体角色，避免两处令牌互相覆盖。
  */
 :root {
-  --td-font-family: 'Source Han Sans SC VF', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+  --m3-font-family: 'Source Han Sans SC VF', -apple-system, BlinkMacSystemFont, 'Segoe UI',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
 }

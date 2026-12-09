@@ -2,7 +2,7 @@
 /** 应用详情页 /apps/:code：图标/封面/介绍/分类/状态/登录要求 + 立即使用 + 收藏。 */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { StarIcon, StarFilledIcon, LockOnIcon, ChevronLeftIcon, JumpIcon } from 'tdesign-icons-vue-next'
+import { StarIcon, StarFilledIcon, LockOnIcon, ChevronLeftIcon, JumpIcon } from '@/ui/icons'
 import PortalHeader from '@/components/PortalHeader.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import CopyRight from '@/components/CopyRight.vue'
@@ -13,7 +13,7 @@ import {
 } from '@/services/portal/api.ts'
 import { useAppLaunch } from '@/services/portal/useAppLaunch.ts'
 import { isAuthenticated } from '@/services/auth/logto.ts'
-import { MessagePlugin } from 'tdesign-vue-next/es/message'
+import { MessagePlugin } from '@/ui/feedback'
 
 const route = useRoute()
 const code = String(route.params.code ?? '').toUpperCase()
@@ -78,16 +78,16 @@ function formatTime(iso: string | null): string {
   <PortalHeader />
 
   <main class="mx-auto max-w-5xl px-4 pb-16">
-    <t-button variant="text" size="small" class="mb-5" @click="back">
+    <M3Button variant="text" size="small" class="mb-5" @click="back">
       <ChevronLeftIcon /> 返回
-    </t-button>
+    </M3Button>
 
     <AppSkeleton v-if="loading" variant="detail" />
     <template v-else>
-      <t-alert v-if="error" theme="warning"><template #message>{{ error }}</template></t-alert>
+      <M3Alert v-if="error" theme="warning"><template #message>{{ error }}</template></M3Alert>
 
       <template v-if="app">
-        <t-card class="detail-head">
+        <M3Card class="detail-head">
           <div class="flex flex-col sm:flex-row gap-5">
             <div class="detail-icon">
               <img v-if="app.icon_url" :src="app.icon_url" :alt="app.name" />
@@ -96,43 +96,43 @@ function formatTime(iso: string | null): string {
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="text-[26px] font-bold">{{ app.name }}</h1>
-                <t-tag v-if="app.is_new" theme="success" variant="light" size="small">新</t-tag>
-                <t-tag v-if="app.is_featured" theme="primary" variant="light" size="small">推荐</t-tag>
-                <t-tag v-if="app.is_offline_soon" theme="warning" variant="light" size="small">即将下线</t-tag>
+                <M3Tag v-if="app.is_new" theme="success" variant="light" size="small">新</M3Tag>
+                <M3Tag v-if="app.is_featured" theme="primary" variant="light" size="small">推荐</M3Tag>
+                <M3Tag v-if="app.is_offline_soon" theme="warning" variant="light" size="small">即将下线</M3Tag>
               </div>
               <p class="text-ink-2 mt-1">{{ app.subtitle }}</p>
               <div class="flex flex-wrap gap-2 mt-3">
-                <t-tag variant="outline">{{ typeLabel }}</t-tag>
-                <t-tag v-for="name in categoryNames" :key="name" variant="light">{{ name }}</t-tag>
-                <t-tag v-if="app.auth_required" variant="light" theme="warning">
+                <M3Tag variant="outline">{{ typeLabel }}</M3Tag>
+                <M3Tag v-for="name in categoryNames" :key="name" variant="light">{{ name }}</M3Tag>
+                <M3Tag v-if="app.auth_required" variant="light" theme="warning">
                   <LockOnIcon size="13px" /> 需要登录
-                </t-tag>
+                </M3Tag>
               </div>
               <div class="flex gap-2 mt-5">
-                <t-button theme="primary" size="large" :disabled="!app.launch_url" @click="open">
+                <M3Button theme="primary" size="large" :disabled="!app.launch_url" @click="open">
                   <JumpIcon /> 立即使用
-                </t-button>
-                <t-button variant="outline" size="large" @click="toggleFavorite">
+                </M3Button>
+                <M3Button variant="outline" size="large" @click="toggleFavorite">
                   <StarFilledIcon v-if="favorited" size="18px" />
                   <StarIcon v-else size="18px" />
                   {{ favorited ? '已收藏' : '收藏' }}
-                </t-button>
+                </M3Button>
               </div>
               <p v-if="!app.launch_url" class="text-[12px] text-ink-3 mt-2">该应用尚未开放访问地址</p>
             </div>
           </div>
-        </t-card>
+        </M3Card>
 
-        <t-card v-if="app.cover_url" class="mt-5">
+        <M3Card v-if="app.cover_url" class="mt-5">
           <img :src="app.cover_url" :alt="`${app.name} 封面`" class="w-full rounded-lg object-cover max-h-[320px]" />
-        </t-card>
+        </M3Card>
 
-        <t-card class="mt-5">
+        <M3Card class="mt-5">
           <h2 class="text-[16px] font-semibold mb-3">应用介绍</h2>
           <p class="text-[14px] text-ink-2 leading-7 whitespace-pre-wrap">{{ app.detail || app.description }}</p>
-        </t-card>
+        </M3Card>
 
-        <t-card class="mt-5">
+        <M3Card class="mt-5">
           <h2 class="text-[16px] font-semibold mb-3">访问信息</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-2 text-[13px]">
             <div><span class="text-ink-3">应用编码：</span><code>{{ app.code }}</code></div>
@@ -140,7 +140,7 @@ function formatTime(iso: string | null): string {
             <div><span class="text-ink-3">访问地址：</span><span class="break-all">{{ app.launch_url || '未配置' }}</span></div>
             <div><span class="text-ink-3">更新时间：</span>{{ formatTime(app.updated_at) }}</div>
           </div>
-        </t-card>
+        </M3Card>
       </template>
     </template>
   </main>
@@ -150,7 +150,7 @@ function formatTime(iso: string | null): string {
 
 <style scoped>
 .detail-head { border-radius: 16px; }
-.detail-head :deep(.t-card__body) { padding: 28px; }
+.detail-head :deep(.m3-card__body) { padding: 28px; }
 .detail-icon {
   width: 88px;
   height: 88px;
@@ -167,3 +167,4 @@ function formatTime(iso: string | null): string {
 }
 .detail-icon img { width: 100%; height: 100%; object-fit: cover; }
 </style>
+

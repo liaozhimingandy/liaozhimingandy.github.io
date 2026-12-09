@@ -28,7 +28,7 @@ function submit(): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     header="重新生成恢复码"
     width="500px"
@@ -38,16 +38,16 @@ function submit(): void {
     <p class="dlg-desc">旧恢复码在确认前仍然有效。请抄写新码并确认，确认后旧码立即作废。</p>
     <div v-if="pending" class="recovery">{{ pending.code }}</div>
     <label class="field-label">输入新恢复码以确认</label>
-    <t-input v-model="confirm" class="code-input" placeholder="粘贴或输入新恢复码" autocomplete="off" :spellcheck="false" @enter="submit" />
+    <M3Input v-model="confirm" class="code-input" placeholder="粘贴或输入新恢复码" autocomplete="off" :spellcheck="false" @enter="submit" />
     <div class="flex gap-2 mt-5">
-      <t-button theme="primary" :disabled="!pending" class="flex-1" @click="submit">确认并作废旧码</t-button>
-      <t-button theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</t-button>
+      <M3Button theme="primary" :disabled="!pending" class="flex-1" @click="submit">确认并作废旧码</M3Button>
+      <M3Button theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>
-.code-input :deep(.t-input__inner) {
+.code-input :deep(.m3-field__input) {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: 0.04em;
 }

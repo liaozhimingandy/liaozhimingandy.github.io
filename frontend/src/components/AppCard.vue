@@ -2,7 +2,7 @@
 /** 应用卡片：门户首页 / 应用中心 / 启动器共用。卡片整体可点击，收藏按钮独立阻止冒泡。 */
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { StarIcon, StarFilledIcon, JumpIcon, LockOnIcon } from 'tdesign-icons-vue-next'
+import { StarIcon, StarFilledIcon, JumpIcon, LockOnIcon } from '@/ui/icons'
 import type { PortalApp } from '@/services/portal/api.ts'
 
 const props = withDefaults(defineProps<{
@@ -39,7 +39,7 @@ function goDetail(): void {
 </script>
 
 <template>
-  <t-card :hoverable="true" class="app-card" :class="{ 'app-card--compact': compact }" @click="open">
+  <M3Card :hoverable="true" class="app-card" :class="{ 'app-card--compact': compact }" @click="open">
     <div class="flex items-start gap-3">
       <!-- 图标：无图标 URL 时用名称首字母占位，避免破图 -->
       <div class="app-icon shrink-0">
@@ -50,21 +50,21 @@ function goDetail(): void {
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="text-[15px] font-semibold text-ink leading-tight truncate">{{ app.name }}</span>
-          <t-tag v-if="app.is_new" size="small" theme="success" variant="light">新</t-tag>
-          <t-tag v-if="app.is_featured" size="small" theme="primary" variant="light">推荐</t-tag>
-          <t-tag v-if="app.is_offline_soon" size="small" theme="warning" variant="light">即将下线</t-tag>
+          <M3Tag v-if="app.is_new" size="small" theme="success" variant="light">新</M3Tag>
+          <M3Tag v-if="app.is_featured" size="small" theme="primary" variant="light">推荐</M3Tag>
+          <M3Tag v-if="app.is_offline_soon" size="small" theme="warning" variant="light">即将下线</M3Tag>
           <LockOnIcon v-if="app.auth_required" size="14px" class="text-ink-3 shrink-0" />
         </div>
         <div v-if="app.subtitle && !compact" class="text-[12.5px] text-ink-3 mt-1 truncate">{{ app.subtitle }}</div>
         <p v-if="!compact" class="text-[13px] text-ink-2 leading-relaxed mt-2.5 line-clamp-2">{{ app.description }}</p>
         <div class="flex items-center gap-2 mt-3">
-          <t-tag size="small" variant="outline">{{ typeLabel }}</t-tag>
-          <t-link v-if="!compact" size="small" theme="primary" hover="color" @click.stop="goDetail">详情</t-link>
+          <M3Tag size="small" variant="outline">{{ typeLabel }}</M3Tag>
+          <M3Link v-if="!compact" size="small" theme="primary" hover="color" @click.stop="goDetail">详情</M3Link>
         </div>
       </div>
 
       <div class="flex flex-col items-center gap-1.5 shrink-0">
-        <t-button
+        <M3Button
           v-if="showFavorite"
           size="small"
           variant="text"
@@ -74,13 +74,13 @@ function goDetail(): void {
         >
           <StarFilledIcon v-if="favorited" size="18px" />
           <StarIcon v-else size="18px" />
-        </t-button>
-        <t-button size="small" variant="text" title="打开应用" @click.stop="open">
+        </M3Button>
+        <M3Button size="small" variant="text" title="打开应用" @click.stop="open">
           <JumpIcon size="18px" />
-        </t-button>
+        </M3Button>
       </div>
     </div>
-  </t-card>
+  </M3Card>
 </template>
 
 <style scoped>
@@ -93,10 +93,10 @@ function goDetail(): void {
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
 }
-.app-card :deep(.t-card__body) {
+.app-card :deep(.m3-card__body) {
   padding: 20px;
 }
-.app-card--compact :deep(.t-card__body) {
+.app-card--compact :deep(.m3-card__body) {
   padding: 14px;
 }
 .app-icon {

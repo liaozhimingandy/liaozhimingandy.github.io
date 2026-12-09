@@ -9,7 +9,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { GridViewIcon } from 'tdesign-icons-vue-next'
+import { GridViewIcon } from '@/ui/icons'
 import { listApps, type PortalApp } from '@/services/portal/api.ts'
 import { withSourceTag } from '@/services/portal/sourceTag.ts'
 
@@ -88,26 +88,26 @@ function open(item: GridItem): void {
 </script>
 
 <template>
-  <t-popup
+  <M3Popup
     v-model="visible"
     trigger="click"
     placement="bottom-right"
     :show-arrow="false"
     overlay-inner-class-name="grid-popup-inner"
   >
-    <t-button
+    <M3Button
       variant="text"
       shape="circle"
       title="Also 产品"
       class="grid-trigger"
     >
       <GridViewIcon size="22px" />
-    </t-button>
+    </M3Button>
 
     <template #content>
       <div class="grid-panel">
         <div class="grid-items">
-          <t-tooltip
+          <M3Tooltip
             v-for="item in items"
             :key="item.name"
             :content="item.name"
@@ -133,7 +133,7 @@ function open(item: GridItem): void {
               </span>
               <span class="grid-name">{{ item.name }}</span>
             </button>
-          </t-tooltip>
+          </M3Tooltip>
         </div>
         <div class="grid-more">
           <router-link
@@ -144,7 +144,7 @@ function open(item: GridItem): void {
         </div>
       </div>
     </template>
-  </t-popup>
+  </M3Popup>
 </template>
 
 <style scoped>
@@ -219,14 +219,11 @@ function open(item: GridItem): void {
 </style>
 
 <!--
-  t-popup 内容 teleport 到 body，scoped 的 :deep(.t-popup__content) 会带 data-v-xxx
-  属性选择器而匹配不到，故用非 scoped 样式 + overlay-inner-class-name 精准清除
-  TDesign 默认的白底/内边距/边框，消除「弹框里再套一张卡片」的灰色间隙。
+  Popup 内容仍由组件渲染在触发点旁，这里用非 scoped 样式精准清除
+  默认白底/内边距/边框，消除「弹框里再套一张卡片」的灰色间隙。
 -->
 <style>
-.grid-popup-inner.t-popup__content {
-  /* TDesign 的方向选择器（.t-popup[data-popper-placement] .t-popup__content）优先级更高，
-     这里用 !important 确保「弹窗里再套一张卡片」的白底/内边距/边框被彻底清除。 */
+.m3-popover.grid-popup-inner {
   padding: 0 !important;
   background: transparent !important;
   border: 0 !important;

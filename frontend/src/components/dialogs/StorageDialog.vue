@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 本地存储自检：直接读原始存储，验证"存的是密文不是明文"。 */
 import { ref } from 'vue'
-import { CheckCircleIcon, ErrorCircleIcon, SearchIcon } from 'tdesign-icons-vue-next'
+import { CheckCircleIcon, ErrorCircleIcon, SearchIcon } from '@/ui/icons'
 import { LS } from '@/services/safekeep/storage.ts'
 
 const props = defineProps<{
@@ -26,7 +26,7 @@ function verify(): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     header="本地存储自检"
     width="620px"
@@ -39,16 +39,16 @@ function verify(): void {
     <div class="kv"><span>全局 rev</span><span>{{ rev }}</span></div>
 
     <div class="flex gap-1.5 my-3">
-      <t-input v-model="query" placeholder="输入一个已保存的站点名或账号" @enter="verify" />
-      <t-button theme="primary" @click="verify"><template #icon><SearchIcon /></template>查找明文</t-button>
+      <M3Input v-model="query" placeholder="输入一个已保存的站点名或账号" @enter="verify" />
+      <M3Button theme="primary" @click="verify"><template #icon><SearchIcon /></template>查找明文</M3Button>
     </div>
-    <t-alert v-if="result" :theme="result.hit ? 'error' : 'success'" class="mb-3">
+    <M3Alert v-if="result" :theme="result.hit ? 'error' : 'success'" class="mb-3">
       <template #message>
         <ErrorCircleIcon v-if="result.hit" class="mr-1" />
         <CheckCircleIcon v-else class="mr-1" />
         {{ result.hit ? '意外：在本地存储里找到了明文，说明加密边界有漏洞' : '未找到（符合预期）：本地只存包裹密钥与 AES-GCM 密文' }}
       </template>
-    </t-alert>
+    </M3Alert>
 
     <div class="side-title mt-4">最近写入的密文记录</div>
     <div v-if="!recentCipher.length" class="empty">本地还没有条目密文</div>
@@ -59,7 +59,7 @@ function verify(): void {
     </div>
 
     <div class="flex mt-5">
-      <t-button theme="default" variant="outline" block @click="emit('close')">关闭</t-button>
+      <M3Button theme="default" variant="outline" block @click="emit('close')">关闭</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>

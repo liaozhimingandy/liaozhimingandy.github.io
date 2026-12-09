@@ -308,7 +308,7 @@ function removeFolderLink(i: number): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     :visible="visible"
     :close-btn="false"
     :width="dialogWidth"
@@ -534,7 +534,7 @@ function removeFolderLink(i: number): void {
       </div>
       </div>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>

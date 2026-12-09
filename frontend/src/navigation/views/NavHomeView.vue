@@ -8,8 +8,8 @@
  * 简洁模式（layout === 'simple'）为用户单独要求的极简布局，仅渲染时钟+搜索+一言。
  */
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog'
-import { MessagePlugin } from 'tdesign-vue-next/es/message'
+import { DialogPlugin } from '@/ui/feedback'
+import { MessagePlugin } from '@/ui/feedback'
 import NavCanvas from '../components/NavCanvas.vue'
 import NavDock from '../components/NavDock.vue'
 import TopBar from '../components/TopBar.vue'
@@ -1369,3 +1369,4 @@ function onPageOverflow(dir: 1 | -1): void {
   .nav-icp { bottom: calc(1px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; max-width: 94vw; }
 }
 </style>
+

@@ -4,7 +4,7 @@
  * 图标从弹层拖到弹层外的画布空白处 = 移出文件夹（复用 x-nav-folder-item 协议）。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { CloseIcon } from 'tdesign-icons-vue-next'
+import { CloseIcon } from '@/ui/icons'
 import { useFaviconFallback } from '../faviconRuntime.ts'
 import { nameInitial } from '../iconText.ts'
 

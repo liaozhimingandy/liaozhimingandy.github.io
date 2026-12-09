@@ -17,12 +17,12 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MessagePlugin } from 'tdesign-vue-next/es/message'
+import { MessagePlugin } from '@/ui/feedback'
 import MarkdownIt from 'markdown-it'
 import {
   RefreshIcon, ChevronRightIcon, CheckCircleIcon, TimeIcon,
   LinkIcon, CopyIcon, SendIcon, FileIcon,
-} from 'tdesign-icons-vue-next'
+} from '@/ui/icons'
 import PortalHeader from '@/components/PortalHeader.vue'
 import CopyRight from '@/components/CopyRight.vue'
 import ArticlePreview from '@/views/ArticlePreview.vue'
@@ -785,25 +785,25 @@ onUnmounted(() => {
         <p class="text-[13px] text-ink-3 mt-1">选择热点话题，一键生成多平台文章，预览后复制发布</p>
       </div>
       <div class="flex items-center gap-3">
-        <t-badge :count="inProgressCount" :offset="[4, -2]">
-          <t-button variant="outline" @click="taskCenterVisible = true">
+        <M3Badge :count="inProgressCount" :offset="[4, -2]">
+          <M3Button variant="outline" @click="taskCenterVisible = true">
             <template #icon><TimeIcon /></template>
             任务中心
-          </t-button>
-        </t-badge>
-        <t-button variant="outline" :disabled="step === 1 && !article" @click="startNew">
+          </M3Button>
+        </M3Badge>
+        <M3Button variant="outline" :disabled="step === 1 && !article" @click="startNew">
           <template #icon><RefreshIcon /></template>
           新建文章
-        </t-button>
+        </M3Button>
       </div>
     </div>
 
     <!-- 步骤条 -->
-    <t-steps :current="step - 1" class="mb-6" readonly>
-      <t-step-item title="选择话题" />
-      <t-step-item title="生成文章" />
-      <t-step-item title="预览发布" />
-    </t-steps>
+    <M3Steps :current="step - 1" class="mb-6" readonly>
+      <M3StepItem title="选择话题" />
+      <M3StepItem title="生成文章" />
+      <M3StepItem title="预览发布" />
+    </M3Steps>
 
     <!-- ========== Step 1: 选题 ========== -->
     <section v-if="step === 1">
@@ -815,9 +815,9 @@ onUnmounted(() => {
             （最近：{{ inProgressTasks[0].event_title || `事件 #${inProgressTasks[0].event_id}` }} · {{ stepText(inProgressTasks[0]) }}）
           </template>
         </span>
-        <t-button size="small" theme="primary" variant="outline" @click="taskCenterVisible = true">
+        <M3Button size="small" theme="primary" variant="outline" @click="taskCenterVisible = true">
           打开任务中心
-        </t-button>
+        </M3Button>
       </div>
 
       <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
@@ -839,7 +839,7 @@ onUnmounted(() => {
               @click="topicViewMode = 'list'"
             >列表</button>
           </div>
-          <t-select
+          <M3Select
             v-model="sourceFilter"
             :options="sourceOptions"
             placeholder="按采集源筛选"
@@ -847,18 +847,18 @@ onUnmounted(() => {
             class="w-36"
             clearable
           />
-          <t-button size="small" variant="text" :loading="topicsLoading" @click="loadTopics">
+          <M3Button size="small" variant="text" :loading="topicsLoading" @click="loadTopics">
             <template #icon><RefreshIcon /></template>
             刷新
-          </t-button>
+          </M3Button>
         </div>
       </div>
 
-      <t-alert v-if="topicsError" theme="info" class="mb-4">
+      <M3Alert v-if="topicsError" theme="info" class="mb-4">
         <template #message>{{ topicsError }}</template>
-      </t-alert>
+      </M3Alert>
 
-      <t-loading v-if="topicsLoading" size="small" />
+      <M3Loading v-if="topicsLoading" size="small" />
 
       <!-- 列表视图：一行一个话题，信息密度更高 -->
       <div v-else-if="topicViewMode === 'list'" class="topic-list">
@@ -892,12 +892,12 @@ onUnmounted(() => {
             <span v-else class="topic-card__tag">素材 {{ topic.source_urls.length }} 篇</span>
           </div>
         </button>
-        <t-alert
+        <M3Alert
           v-if="!filteredTopics.length"
           theme="info"
         >
           <template #message>{{ sourceFilter ? '没有匹配该采集源的话题' : '暂无话题' }}</template>
-        </t-alert>
+        </M3Alert>
       </div>
 
       <div v-else class="topic-grid">
@@ -938,7 +938,7 @@ onUnmounted(() => {
         v-if="filteredTopics.length > TOPICS_PAGE_SIZE"
         class="flex justify-center mt-3"
       >
-        <t-pagination
+        <M3Pagination
           v-model="topicPage"
           size="small"
           :total="filteredTopics.length"
@@ -950,18 +950,18 @@ onUnmounted(() => {
 
       <!-- 触发生成阶段的错误（如 503 生成服务未配置）必须留在选题页可见，
            不能依赖 Step 2 的提示——失败时 step 仍是 1，用户会以为「点了没反应」。 -->
-      <t-alert v-if="genError" theme="warning" class="mb-4">
+      <M3Alert v-if="genError" theme="warning" class="mb-4">
         <template #message>{{ genError }}</template>
-      </t-alert>
+      </M3Alert>
 
       <div class="sticky-bar">
         <div class="flex items-center flex-wrap gap-3">
           <!-- need_review 前端传参：勾选=大纲/终审两处人工审核；不勾=全自动
                生成直到出稿。默认勾选，请求值优先于后端 ARTICLE_HITL_ENABLED -->
-          <t-checkbox v-model="needReview">
+          <M3Checkbox v-model="needReview">
             需要人工审核
             <span class="text-[12px] text-ink-3">（不勾选则自动通过审核、直接生成终稿）</span>
-          </t-checkbox>
+          </M3Checkbox>
           <span class="text-[13px] text-ink-3">
             {{
               selectedCount
@@ -970,14 +970,14 @@ onUnmounted(() => {
             }}
           </span>
         </div>
-        <t-button
+        <M3Button
           theme="primary"
           :loading="generating"
           :disabled="!selectedIds.length || generating"
           @click="handleGenerate"
         >
           生成文章（{{ selectedCount }}） <ChevronRightIcon />
-        </t-button>
+        </M3Button>
       </div>
     </section>
 
@@ -993,15 +993,15 @@ onUnmounted(() => {
       <div class="batch-list">
         <div v-for="t in activeTasks" :key="t.task_id" class="batch-item">
           <div class="batch-item__head">
-            <t-tag :theme="statusTheme(t.status)" variant="light" size="small">
+            <M3Tag :theme="statusTheme(t.status)" variant="light" size="small">
               {{ statusLabel(t.status) }}
-            </t-tag>
+            </M3Tag>
             <span class="batch-item__title">
               {{ t.event_title || `事件 #${t.event_id}` }}
             </span>
             <span class="batch-item__step">步骤：{{ stepText(t) }}</span>
           </div>
-          <t-progress
+          <M3Progress
             :percentage="taskStepPercent(t)"
             :status="t.status === 'failed' ? 'error' : 'active'"
           />
@@ -1010,7 +1010,7 @@ onUnmounted(() => {
               {{ t.error }}
             </span>
             <span v-else class="batch-item__spacer"></span>
-            <t-button
+            <M3Button
               v-if="t.status === 'failed'"
               size="small"
               theme="primary"
@@ -1018,15 +1018,15 @@ onUnmounted(() => {
               @click="handleRetry(t)"
             >
               重试
-            </t-button>
-            <t-button
+            </M3Button>
+            <M3Button
               v-if="t.status === 'done' && t.article_id"
               size="small"
               variant="outline"
               @click="viewTaskArticle(t)"
             >
               查看文章
-            </t-button>
+            </M3Button>
           </div>
         </div>
       </div>
@@ -1044,29 +1044,29 @@ onUnmounted(() => {
         <!-- 待审内容按 Markdown 渲染（标题/列表/表格），比纯文本 pre 易读 -->
         <div class="review-card__content review-card__content--md" v-html="reviewHtml(t)"></div>
 
-        <t-alert v-if="reviewErrorByTask[t.task_id]" theme="warning" class="mb-3">
+        <M3Alert v-if="reviewErrorByTask[t.task_id]" theme="warning" class="mb-3">
           <template #message>{{ reviewErrorByTask[t.task_id] }}</template>
-        </t-alert>
+        </M3Alert>
 
         <!-- 修改意见：点「提修改意见」后展开，填完再确认提交 -->
         <template v-if="reviewModeByTask[t.task_id] === 'modify'">
-          <t-textarea
+          <M3Textarea
             v-model="reviewSuggestByTask[t.task_id]"
             placeholder="请输入修改意见，例如：第二段补充数据来源、标题更口语化…"
             :autosize="{ minRows: 3, maxRows: 8 }"
             class="mb-3"
           />
           <div class="review-card__actions">
-            <t-button theme="primary" :loading="reviewSubmittingByTask[t.task_id]"
+            <M3Button theme="primary" :loading="reviewSubmittingByTask[t.task_id]"
               :disabled="!reviewSuggestByTask[t.task_id]?.trim()"
-              @click="handleReview(t, 'modify')">提交修改意见</t-button>
-            <t-button variant="outline" :disabled="reviewSubmittingByTask[t.task_id]"
-              @click="cancelModify(t)">取消</t-button>
+              @click="handleReview(t, 'modify')">提交修改意见</M3Button>
+            <M3Button variant="outline" :disabled="reviewSubmittingByTask[t.task_id]"
+              @click="cancelModify(t)">取消</M3Button>
           </div>
         </template>
 
         <div v-else class="review-card__actions">
-          <t-button
+          <M3Button
             v-for="opt in (t.review_options?.length ? t.review_options : ['pass', 'reject'])"
             :key="opt"
             :theme="opt === 'pass' ? 'primary' : opt === 'reject' ? 'danger' : 'default'"
@@ -1075,29 +1075,29 @@ onUnmounted(() => {
             @click="onReviewOption(t, opt)"
           >
             {{ opt === 'pass' ? '通过' : opt === 'modify' ? '提修改意见' : '拒绝' }}
-          </t-button>
+          </M3Button>
         </div>
         <p class="text-[12px] text-ink-3 mt-3">
           你的决定将提交给后端，工作流从断点继续；“提修改意见”会先重写大纲再请你复核。
         </p>
       </div>
 
-      <t-alert v-if="genError" theme="warning" class="mt-4 max-w-xl">
+      <M3Alert v-if="genError" theme="warning" class="mt-4 max-w-xl">
         <template #message>{{ genError }}</template>
-      </t-alert>
+      </M3Alert>
 
       <p v-if="runningCount" class="text-[12px] text-ink-3 mt-4">
         生成是长任务，通常需要几分钟；可以离开本页，随时从「任务中心」找回进度。
       </p>
-      <t-button variant="outline" class="mt-3" @click="handleStopPolling">返回重选</t-button>
+      <M3Button variant="outline" class="mt-3" @click="handleStopPolling">返回重选</M3Button>
     </section>
 
     <!-- ========== Step 3: 预览与发布 ========== -->
     <section v-else>
-      <t-loading v-if="articleLoading" size="small" />
-      <t-alert v-if="articleError" theme="warning" class="mb-4">
+      <M3Loading v-if="articleLoading" size="small" />
+      <M3Alert v-if="articleError" theme="warning" class="mb-4">
         <template #message>{{ articleError }}</template>
-      </t-alert>
+      </M3Alert>
 
       <template v-if="article">
         <!-- 文章信息 + 操作栏 -->
@@ -1109,14 +1109,14 @@ onUnmounted(() => {
             </p>
           </div>
           <div class="preview-actions">
-            <t-button size="small" variant="outline" @click="handleCopyLink">
+            <M3Button size="small" variant="outline" @click="handleCopyLink">
               <template #icon><LinkIcon /></template>
               复制链接
-            </t-button>
-            <t-button size="small" theme="primary" @click="handlePublish">
+            </M3Button>
+            <M3Button size="small" theme="primary" @click="handlePublish">
               <template #icon><SendIcon /></template>
               发布到{{ PLATFORM_LABEL[activePlatform] }}
-            </t-button>
+            </M3Button>
           </div>
         </div>
 
@@ -1143,14 +1143,14 @@ onUnmounted(() => {
   </main>
 
   <!-- ========== 任务中心抽屉：查任务表展示全部生成任务 ========== -->
-  <t-drawer
+  <M3Drawer
     v-model:visible="taskCenterVisible"
     header="任务中心"
     :footer="false"
     size="460px"
     close-btn
   >
-    <t-loading v-if="taskListLoading && !taskList.length" size="small" text="加载中..." />
+    <M3Loading v-if="taskListLoading && !taskList.length" size="small" text="加载中..." />
     <p v-else-if="!taskList.length" class="text-[13px] text-ink-3">
       暂无任务记录，选择话题后点击「生成文章」即可开始。
     </p>
@@ -1164,9 +1164,9 @@ onUnmounted(() => {
         @click="openTask(t)"
       >
         <div class="task-item__head">
-          <t-tag :theme="statusTheme(t.status)" variant="light" size="small">
+          <M3Tag :theme="statusTheme(t.status)" variant="light" size="small">
             {{ statusLabel(t.status) }}
-          </t-tag>
+          </M3Tag>
           <span class="task-item__title">{{ t.event_title || `事件 #${t.event_id}` }}</span>
           <span
             v-if="t.status === 'failed'"
@@ -1186,7 +1186,7 @@ onUnmounted(() => {
         服务重启后未完成任务也会自动从断点续跑。
       </p>
     </div>
-  </t-drawer>
+  </M3Drawer>
 
   <CopyRight />
 </template>
@@ -1811,3 +1811,4 @@ onUnmounted(() => {
   .review-card__actions { flex-direction: column; }
 }
 </style>
+

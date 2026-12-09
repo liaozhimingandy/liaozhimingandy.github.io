@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 条目新增/编辑对话框。业务交给父级 save，本组件只管表单与校验。 */
 import { computed, reactive, ref, watch } from 'vue'
-import { RefreshIcon, BrowseIcon } from 'tdesign-icons-vue-next'
+import { RefreshIcon, BrowseIcon } from '@/ui/icons'
 import { newPlain, cloneItem, TYPE_NAME } from '@/services/safekeep/vault.ts'
 import { genPassword } from '@/services/safekeep/crypto.ts'
 import type { ItemType, PlainItem } from '@/services/safekeep/types.ts'
@@ -60,7 +60,7 @@ function submit(): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     v-model:visible="visible"
     :header="target ? '编辑条目' : '新增条目'"
     width="560px"
@@ -70,51 +70,51 @@ function submit(): void {
     <p class="dlg-desc">保存时整条记录（含类型、网址、标签、时间）会一起加密，本地存储里看不到任何明文。</p>
 
     <label class="field-label">标题 / 站点</label>
-    <t-input v-model="form.title" placeholder="例如：GitHub" class="mb-3" />
+    <M3Input v-model="form.title" placeholder="例如：GitHub" class="mb-3" />
 
     <label class="field-label">账号</label>
-    <t-input v-model="form.fields.username" class="mb-3" />
+    <M3Input v-model="form.fields.username" class="mb-3" />
 
     <div class="flex items-center justify-between">
       <label class="field-label mb-0">密码</label>
       <div class="flex gap-1">
-        <t-button size="small" variant="text" theme="primary" @click="generate">
+        <M3Button size="small" variant="text" theme="primary" @click="generate">
           <template #icon><RefreshIcon /></template>生成
-        </t-button>
-        <t-button size="small" variant="text" @click="showPass = !showPass">
+        </M3Button>
+        <M3Button size="small" variant="text" @click="showPass = !showPass">
           <template #icon><BrowseIcon /></template>{{ showPass ? '隐藏' : '显示' }}
-        </t-button>
+        </M3Button>
       </div>
     </div>
-    <t-input v-model="form.fields.password" :type="showPass ? 'text' : 'password'" autocomplete="off" class="mb-3" />
+    <M3Input v-model="form.fields.password" :type="showPass ? 'text' : 'password'" autocomplete="off" class="mb-3" />
 
     <label class="field-label">网址</label>
-    <t-input v-model="urlText" placeholder="https://" class="mb-3" />
+    <M3Input v-model="urlText" placeholder="https://" class="mb-3" />
 
     <label class="field-label">备注</label>
-    <t-textarea v-model="noteText" :autosize="{ minRows: 2, maxRows: 5 }" class="mb-3" />
+    <M3Textarea v-model="noteText" :autosize="{ minRows: 2, maxRows: 5 }" class="mb-3" />
 
     <label class="field-label">标签（逗号分隔）</label>
-    <t-input v-model="tagsText" class="mb-3" />
+    <M3Input v-model="tagsText" class="mb-3" />
 
     <div class="grid grid-cols-2 gap-3">
       <div>
         <label class="field-label">类型</label>
-        <t-select v-model="typeValue">
-          <t-option v-for="opt in typeOptions" :key="opt.value" :value="opt.value" :label="opt.label" />
-        </t-select>
+        <M3Select v-model="typeValue">
+          <M3Option v-for="opt in typeOptions" :key="opt.value" :value="opt.value" :label="opt.label" />
+        </M3Select>
       </div>
       <div>
         <label class="field-label">收藏</label>
         <div class="flex items-center gap-2 h-8">
-          <t-checkbox v-model="favoriteValue" /> <span class="text-[12px] text-ink-3">置顶显示</span>
+          <M3Checkbox v-model="favoriteValue" /> <span class="text-[12px] text-ink-3">置顶显示</span>
         </div>
       </div>
     </div>
 
     <div class="flex gap-2 mt-6">
-      <t-button theme="primary" class="flex-1" @click="submit">加密保存</t-button>
-      <t-button theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</t-button>
+      <M3Button theme="primary" class="flex-1" @click="submit">加密保存</M3Button>
+      <M3Button theme="default" variant="outline" class="flex-1" @click="emit('close')">取消</M3Button>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>

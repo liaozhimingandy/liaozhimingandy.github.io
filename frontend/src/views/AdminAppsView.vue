@@ -8,9 +8,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   SearchIcon, AddIcon, EditIcon, DeleteIcon,
   StarIcon, ChevronUpIcon, ChevronDownIcon,
-} from 'tdesign-icons-vue-next'
-import { MessagePlugin } from 'tdesign-vue-next/es/message'
-import { DialogPlugin } from 'tdesign-vue-next/es/dialog'
+} from '@/ui/icons'
+import { MessagePlugin } from '@/ui/feedback'
+import { DialogPlugin } from '@/ui/feedback'
 import PortalHeader from '@/components/PortalHeader.vue'
 import CopyRight from '@/components/CopyRight.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -204,44 +204,44 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
         <h1 class="text-[24px] font-bold">应用中心管理</h1>
         <p class="text-[13px] text-ink-3 mt-1">可视化维护应用目录，无需修改前端代码</p>
       </div>
-      <t-button theme="primary" @click="openCreate"><AddIcon /> 新增应用</t-button>
+      <M3Button theme="primary" @click="openCreate"><AddIcon /> 新增应用</M3Button>
     </div>
 
-    <t-alert v-if="err" theme="warning" class="mb-4"><template #message>{{ err }}</template></t-alert>
+    <M3Alert v-if="err" theme="warning" class="mb-4"><template #message>{{ err }}</template></M3Alert>
 
-    <t-tabs v-model="activeTab">
+    <M3Tabs v-model="activeTab">
       <!-- 应用列表 -->
-      <t-tab-panel value="apps" label="应用列表">
+      <M3TabPanel value="apps" label="应用列表">
         <!-- 筛选区：用原生 div 控制宽度（t-input/t-select 会吞掉自身 class 的宽度，
              导致各占一整行纵向堆叠），三个控件横向排列并允许窄屏换行 -->
         <div class="filter-bar">
           <label class="filter-field filter-field--search">
             <span class="filter-label">搜索</span>
-            <t-input v-model="keyword" placeholder="名称 / 编码" clearable>
+            <M3Input v-model="keyword" placeholder="名称 / 编码" clearable>
               <template #prefix-icon><SearchIcon /></template>
-            </t-input>
+            </M3Input>
           </label>
           <label class="filter-field filter-field--select">
             <span class="filter-label">类型</span>
-            <t-select v-model="typeFilter" placeholder="全部类型" clearable>
-              <t-option value="application" label="应用" />
-              <t-option value="tool" label="工具" />
-              <t-option value="game" label="游戏" />
-              <t-option value="service" label="服务" />
-            </t-select>
+            <M3Select v-model="typeFilter" placeholder="全部类型" clearable>
+              <M3Option value="application" label="应用" />
+              <M3Option value="tool" label="工具" />
+              <M3Option value="game" label="游戏" />
+              <M3Option value="service" label="服务" />
+            </M3Select>
           </label>
           <label class="filter-field filter-field--select">
             <span class="filter-label">状态</span>
-            <t-select v-model="statusFilter" placeholder="全部状态" clearable>
-              <t-option value="draft" label="草稿" />
-              <t-option value="published" label="已发布" />
-              <t-option value="disabled" label="已停用" />
-            </t-select>
+            <M3Select v-model="statusFilter" placeholder="全部状态" clearable>
+              <M3Option value="draft" label="草稿" />
+              <M3Option value="published" label="已发布" />
+              <M3Option value="disabled" label="已停用" />
+            </M3Select>
           </label>
         </div>
 
         <AppSkeleton v-if="loading" variant="table" :rows="6" :cols="9" />
-        <t-table
+        <M3Table
           v-else
           :data="filteredApps"
           :columns="[
@@ -265,8 +265,8 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
           <template #name="{ row }">
             <div class="flex items-center gap-2">
               <span class="font-medium">{{ row.name }}</span>
-              <t-tag v-if="row.is_new" size="small" theme="success" variant="light">新</t-tag>
-              <t-tag v-if="row.is_offline_soon" size="small" theme="warning" variant="light">即将下线</t-tag>
+              <M3Tag v-if="row.is_new" size="small" theme="success" variant="light">新</M3Tag>
+              <M3Tag v-if="row.is_offline_soon" size="small" theme="warning" variant="light">即将下线</M3Tag>
             </div>
           </template>
           <template #app_type="{ row }">
@@ -274,63 +274,63 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
           </template>
           <template #categories="{ row }">
             <div class="flex flex-wrap gap-1">
-              <t-tag v-for="c in row.categories" :key="c" size="small" variant="light">{{ c }}</t-tag>
+              <M3Tag v-for="c in row.categories" :key="c" size="small" variant="light">{{ c }}</M3Tag>
             </div>
           </template>
           <template #status="{ row }">
-            <t-tag size="small" :theme="statusTheme(row.status)" variant="light">
+            <M3Tag size="small" :theme="statusTheme(row.status)" variant="light">
               {{ STATUS_LABEL[row.status] }}
-            </t-tag>
+            </M3Tag>
           </template>
           <template #visibility="{ row }">
             {{ row.visibility === 'public' ? '公开' : '私有' }}
           </template>
           <template #sort_order="{ row }">
             <div class="flex items-center gap-1">
-              <t-button size="small" variant="text" @click="move(row, 1)" title="提前"><ChevronUpIcon /></t-button>
+              <M3Button size="small" variant="text" @click="move(row, 1)" title="提前"><ChevronUpIcon /></M3Button>
               <span class="w-6 text-center">{{ row.sort_order }}</span>
-              <t-button size="small" variant="text" @click="move(row, -1)" title="延后"><ChevronDownIcon /></t-button>
+              <M3Button size="small" variant="text" @click="move(row, -1)" title="延后"><ChevronDownIcon /></M3Button>
             </div>
           </template>
           <template #show_on_home="{ row }">
-            <t-button size="small" variant="text" :theme="row.show_on_home ? 'primary' : 'default'" @click="toggleHome(row, 'show_on_home')">
+            <M3Button size="small" variant="text" :theme="row.show_on_home ? 'primary' : 'default'" @click="toggleHome(row, 'show_on_home')">
               <StarIcon :style="{ fill: row.show_on_home ? 'currentColor' : 'none' }" />
-            </t-button>
+            </M3Button>
           </template>
           <template #updated_at="{ row }">{{ formatTime(row.updated_at) }}</template>
           <template #op="{ row }">
             <div class="flex flex-wrap items-center gap-1">
-              <t-button size="small" variant="text" @click="openEdit(row)"><EditIcon /> 编辑</t-button>
-              <t-button v-if="row.status !== 'published'" size="small" variant="text" theme="success" @click="changeStatus(row, 'publish')">发布</t-button>
-              <t-button v-if="row.status === 'published'" size="small" variant="text" theme="warning" @click="changeStatus(row, 'disable')">下架</t-button>
-              <t-button size="small" variant="text" theme="danger" @click="confirmDelete(row)"><DeleteIcon /></t-button>
+              <M3Button size="small" variant="text" @click="openEdit(row)"><EditIcon /> 编辑</M3Button>
+              <M3Button v-if="row.status !== 'published'" size="small" variant="text" theme="success" @click="changeStatus(row, 'publish')">发布</M3Button>
+              <M3Button v-if="row.status === 'published'" size="small" variant="text" theme="warning" @click="changeStatus(row, 'disable')">下架</M3Button>
+              <M3Button size="small" variant="text" theme="danger" @click="confirmDelete(row)"><DeleteIcon /></M3Button>
             </div>
           </template>
-        </t-table>
-      </t-tab-panel>
+        </M3Table>
+      </M3TabPanel>
 
       <!-- 分类管理 -->
-      <t-tab-panel value="categories" label="分类管理">
+      <M3TabPanel value="categories" label="分类管理">
         <div class="mt-4">
-          <t-card class="mb-4">
+          <M3Card class="mb-4">
             <div class="category-form">
               <label class="category-field">
                 <span class="category-label">编码</span>
-                <t-input v-model="catForm.code" placeholder="如 ai" class="w-[160px]" />
+                <M3Input v-model="catForm.code" placeholder="如 ai" class="w-[160px]" />
               </label>
               <label class="category-field">
                 <span class="category-label">名称</span>
-                <t-input v-model="catForm.name" placeholder="如 AI 工具" class="w-[180px]" />
+                <M3Input v-model="catForm.name" placeholder="如 AI 工具" class="w-[180px]" />
               </label>
               <label class="category-field">
                 <span class="category-label">排序</span>
-                <t-input-number v-model="catForm.sort_order" class="w-[120px]" />
+                <M3InputNumber v-model="catForm.sort_order" class="w-[120px]" />
               </label>
-              <t-button theme="primary" class="category-add" @click="addCategory"><AddIcon /> 新增分类</t-button>
+              <M3Button theme="primary" class="category-add" @click="addCategory"><AddIcon /> 新增分类</M3Button>
             </div>
-          </t-card>
+          </M3Card>
           <AppSkeleton v-if="loading" variant="table" :rows="5" :cols="6" />
-          <t-table
+          <M3Table
             v-else
             :data="categories"
             :columns="[
@@ -344,26 +344,26 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
             row-key="id" bordered stripe size="small"
           >
             <template #status="{ row }">
-              <t-tag size="small" :theme="row.status === 'enabled' ? 'success' : 'default'" variant="light">
+              <M3Tag size="small" :theme="row.status === 'enabled' ? 'success' : 'default'" variant="light">
                 {{ row.status === 'enabled' ? '启用' : '停用' }}
-              </t-tag>
+              </M3Tag>
             </template>
             <template #op="{ row }">
-              <t-button size="small" variant="text" @click="toggleCategory(row)">
+              <M3Button size="small" variant="text" @click="toggleCategory(row)">
                 {{ row.status === 'enabled' ? '停用' : '启用' }}
-              </t-button>
-              <t-button size="small" variant="text" theme="danger" @click="deleteCategory(row)"><DeleteIcon /></t-button>
+              </M3Button>
+              <M3Button size="small" variant="text" theme="danger" @click="deleteCategory(row)"><DeleteIcon /></M3Button>
             </template>
-          </t-table>
+          </M3Table>
         </div>
-      </t-tab-panel>
+      </M3TabPanel>
 
       <!-- 首页展示管理 -->
-      <t-tab-panel value="homepage" label="首页展示">
+      <M3TabPanel value="homepage" label="首页展示">
         <div class="mt-4">
           <p class="text-[13px] text-ink-3 mb-3">点击星标切换「首页推荐」，用箭头调整排序；保存后立即生效，无需重新构建前端。</p>
           <AppSkeleton v-if="loading" variant="table" :rows="6" :cols="4" />
-          <t-table
+          <M3Table
             v-else
             :data="apps"
             :columns="[
@@ -375,27 +375,27 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
             row-key="id" bordered stripe size="small"
           >
             <template #is_featured="{ row }">
-              <t-button size="small" variant="text" :theme="row.is_featured ? 'primary' : 'default'" @click="toggleHome(row, 'is_featured')">
+              <M3Button size="small" variant="text" :theme="row.is_featured ? 'primary' : 'default'" @click="toggleHome(row, 'is_featured')">
                 <StarIcon :style="{ fill: row.is_featured ? 'currentColor' : 'none' }" />
-              </t-button>
+              </M3Button>
             </template>
             <template #show_on_home="{ row }">
-              <t-switch :value="row.show_on_home" @change="() => toggleHome(row, 'show_on_home')" />
+              <M3Switch :value="row.show_on_home" @change="() => toggleHome(row, 'show_on_home')" />
             </template>
             <template #sort_order="{ row }">
               <div class="flex items-center gap-2">
                 <span>{{ row.sort_order }}</span>
-                <t-button size="small" variant="text" @click="move(row, 10)">+10</t-button>
-                <t-button size="small" variant="text" @click="move(row, -10)">-10</t-button>
+                <M3Button size="small" variant="text" @click="move(row, 10)">+10</M3Button>
+                <M3Button size="small" variant="text" @click="move(row, -10)">-10</M3Button>
               </div>
             </template>
-          </t-table>
+          </M3Table>
         </div>
-      </t-tab-panel>
-    </t-tabs>
+      </M3TabPanel>
+    </M3Tabs>
 
     <!-- 编辑抽屉 -->
-    <t-drawer
+    <M3Drawer
       v-model:visible="drawerVisible"
       :header="editingId ? '编辑应用' : '新增应用'"
       size="min(620px, 94vw)"
@@ -404,70 +404,70 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
       <div class="space-y-4">
         <div class="text-[13px] font-semibold text-ink-2">基本信息</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <t-form-item label="应用名称" required><t-input v-model="form.name" placeholder="如 AlphaQuant" /></t-form-item>
-          <t-form-item label="应用编码" required><t-input v-model="form.code" placeholder="如 ALPHA_QUANT" :disabled="!!editingId" /></t-form-item>
+          <M3FormItem label="应用名称" required><M3Input v-model="form.name" placeholder="如 AlphaQuant" /></M3FormItem>
+          <M3FormItem label="应用编码" required><M3Input v-model="form.code" placeholder="如 ALPHA_QUANT" :disabled="!!editingId" /></M3FormItem>
         </div>
-        <t-form-item label="副标题"><t-input v-model="form.subtitle" /></t-form-item>
-        <t-form-item label="简介"><t-textarea v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }" /></t-form-item>
-        <t-form-item label="详细介绍"><t-textarea v-model="form.detail" :autosize="{ minRows: 3, maxRows: 6 }" /></t-form-item>
-        <t-form-item label="应用类型">
-          <t-select v-model="form.app_type">
-            <t-option value="application" label="应用" /><t-option value="tool" label="工具" />
-            <t-option value="game" label="游戏" /><t-option value="service" label="服务" />
-          </t-select>
-        </t-form-item>
+        <M3FormItem label="副标题"><M3Input v-model="form.subtitle" /></M3FormItem>
+        <M3FormItem label="简介"><M3Textarea v-model="form.description" :autosize="{ minRows: 2, maxRows: 4 }" /></M3FormItem>
+        <M3FormItem label="详细介绍"><M3Textarea v-model="form.detail" :autosize="{ minRows: 3, maxRows: 6 }" /></M3FormItem>
+        <M3FormItem label="应用类型">
+          <M3Select v-model="form.app_type">
+            <M3Option value="application" label="应用" /><M3Option value="tool" label="工具" />
+            <M3Option value="game" label="游戏" /><M3Option value="service" label="服务" />
+          </M3Select>
+        </M3FormItem>
 
-        <t-divider />
+        <M3Divider />
         <div class="text-[13px] font-semibold text-ink-2">展示信息</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <t-form-item label="图标 URL"><t-input v-model="form.icon_url" placeholder="https://..." /></t-form-item>
-          <t-form-item label="封面 URL"><t-input v-model="form.cover_url" placeholder="https://..." /></t-form-item>
+          <M3FormItem label="图标 URL"><M3Input v-model="form.icon_url" placeholder="https://..." /></M3FormItem>
+          <M3FormItem label="封面 URL"><M3Input v-model="form.cover_url" placeholder="https://..." /></M3FormItem>
         </div>
-        <t-form-item label="所属分类">
-          <t-select v-model="form.categories" multiple placeholder="可多选">
-            <t-option v-for="c in categories" :key="c.id" :value="c.code" :label="c.name" />
-          </t-select>
-        </t-form-item>
+        <M3FormItem label="所属分类">
+          <M3Select v-model="form.categories" multiple placeholder="可多选">
+            <M3Option v-for="c in categories" :key="c.id" :value="c.code" :label="c.name" />
+          </M3Select>
+        </M3FormItem>
         <div class="flex flex-wrap gap-5">
-          <t-checkbox v-model="form.is_featured">首页推荐</t-checkbox>
-          <t-checkbox v-model="form.show_on_home">首页展示</t-checkbox>
-          <t-checkbox v-model="form.is_new">新品标识</t-checkbox>
-          <t-checkbox v-model="form.is_offline_soon">即将下线</t-checkbox>
+          <M3Checkbox v-model="form.is_featured">首页推荐</M3Checkbox>
+          <M3Checkbox v-model="form.show_on_home">首页展示</M3Checkbox>
+          <M3Checkbox v-model="form.is_new">新品标识</M3Checkbox>
+          <M3Checkbox v-model="form.is_offline_soon">即将下线</M3Checkbox>
         </div>
 
-        <t-divider />
+        <M3Divider />
         <div class="text-[13px] font-semibold text-ink-2">访问配置</div>
-        <t-form-item label="访问地址">
-          <t-input v-model="form.launch_url" placeholder="https://… 或本站相对路径 /wedesk/（留空表示未部署）" />
+        <M3FormItem label="访问地址">
+          <M3Input v-model="form.launch_url" placeholder="https://… 或本站相对路径 /wedesk/（留空表示未部署）" />
           <template #help>外部产品填完整 http(s) 地址；本站内页填以 / 开头的相对路径，用户打开时按当前域名解析</template>
-        </t-form-item>
+        </M3FormItem>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <t-form-item label="打开方式">
-            <t-select v-model="form.open_mode">
-              <t-option value="new_tab" label="新标签页" /><t-option value="same_tab" label="当前页面" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="展示范围">
-            <t-select v-model="form.visibility">
-              <t-option value="public" label="公开" /><t-option value="private" label="私有" />
-            </t-select>
-          </t-form-item>
+          <M3FormItem label="打开方式">
+            <M3Select v-model="form.open_mode">
+              <M3Option value="new_tab" label="新标签页" /><M3Option value="same_tab" label="当前页面" />
+            </M3Select>
+          </M3FormItem>
+          <M3FormItem label="展示范围">
+            <M3Select v-model="form.visibility">
+              <M3Option value="public" label="公开" /><M3Option value="private" label="私有" />
+            </M3Select>
+          </M3FormItem>
         </div>
-        <t-checkbox v-model="form.auth_required">需要登录才能访问</t-checkbox>
+        <M3Checkbox v-model="form.auth_required">需要登录才能访问</M3Checkbox>
 
-        <t-divider />
+        <M3Divider />
         <div class="text-[13px] font-semibold text-ink-2">发布设置</div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <t-form-item label="状态">
-            <t-select v-model="form.status">
-              <t-option value="draft" label="草稿" /><t-option value="published" label="发布" /><t-option value="disabled" label="暂停服务" />
-            </t-select>
-          </t-form-item>
-          <t-form-item label="排序权重"><t-input-number v-model="form.sort_order" class="w-full" /></t-form-item>
+          <M3FormItem label="状态">
+            <M3Select v-model="form.status">
+              <M3Option value="draft" label="草稿" /><M3Option value="published" label="发布" /><M3Option value="disabled" label="暂停服务" />
+            </M3Select>
+          </M3FormItem>
+          <M3FormItem label="排序权重"><M3InputNumber v-model="form.sort_order" class="w-full" /></M3FormItem>
         </div>
 
         <!-- 实时预览 -->
-        <t-divider />
+        <M3Divider />
         <div class="text-[13px] font-semibold text-ink-2 mb-2">卡片预览</div>
         <div class="rounded-lg border border-line p-3 bg-canvas">
           <div class="flex items-center gap-3">
@@ -490,11 +490,11 @@ const STATUS_LABEL: Record<string, string> = { draft: '草稿', published: '已�
         </div>
 
         <div class="flex justify-end gap-2 pt-3">
-          <t-button variant="outline" @click="drawerVisible = false">取消</t-button>
-          <t-button theme="primary" @click="save">保存</t-button>
+          <M3Button variant="outline" @click="drawerVisible = false">取消</M3Button>
+          <M3Button theme="primary" @click="save">保存</M3Button>
         </div>
       </div>
-    </t-drawer>
+    </M3Drawer>
   </main>
 
   <CopyRight />

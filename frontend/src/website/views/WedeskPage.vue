@@ -6,25 +6,25 @@
     >
       <div class="grid items-center gap-8 lg:grid-cols-2">
         <div>
-          <t-tag theme="primary" variant="light" class="mb-4">远程桌面 · 免费可用</t-tag>
+          <M3Tag theme="primary" variant="light" class="mb-4">远程桌面 · 免费可用</M3Tag>
           <h1 class="mb-3 text-3xl font-bold leading-tight sm:text-4xl">WeDesk 远程桌面</h1>
           <p class="mb-6 text-base text-white/80 sm:text-lg">
             4K 原画 · 60 帧流畅 · 毫秒级延迟。<br/>
             随时随地，安全连接你的电脑、服务器与移动设备。
           </p>
           <div class="flex flex-wrap items-center gap-3">
-            <t-button theme="primary" size="large" @click="onDownload">
+            <M3Button theme="primary" size="large" @click="onDownload">
               <template #icon>
                 <DownloadIcon/>
               </template>
               免费下载
-            </t-button>
-            <t-button theme="default" variant="outline" size="large" @click="onContact">
+            </M3Button>
+            <M3Button theme="default" variant="outline" size="large" @click="onContact">
               <template #icon>
                 <UsergroupIcon/>
               </template>
               了解企业版
-            </t-button>
+            </M3Button>
           </div>
           <p class="mt-4 text-sm text-white/60">当前系统：Windows · 个人版永久免费 · 无需注册即可连接</p>
         </div>
@@ -75,7 +75,7 @@
       <h2 class="mb-1 text-center text-2xl font-bold">自研传输架构，为远控而生</h2>
       <p class="mb-6 text-center text-sm text-gray-500">从编解码到网络选路全链路自研，弱网也能稳定流畅</p>
       <div class="grid gap-4 md:grid-cols-3">
-        <t-card v-for="(tech, index) in technologies" :key="index" :bordered="true" header-bordered>
+        <M3Card v-for="(tech, index) in technologies" :key="index" :bordered="true" header-bordered>
           <template #title>
             <div class="flex items-center gap-2">
               <component :is="tech.icon" size="22px" fill-color="#0052d9"/>
@@ -83,7 +83,7 @@
             </div>
           </template>
           <p class="text-sm leading-6 text-gray-600">{{ tech.desc }}</p>
-        </t-card>
+        </M3Card>
       </div>
     </section>
 
@@ -106,7 +106,7 @@
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">核心功能</h2>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <t-card v-for="(f, index) in features" :key="index" :bordered="true">
+        <M3Card v-for="(f, index) in features" :key="index" :bordered="true">
           <div class="flex items-start gap-3">
             <div class="rounded bg-brand/10 p-2 text-brand">
               <component :is="f.icon" size="20px"/>
@@ -116,15 +116,15 @@
               <p class="text-sm leading-6 text-gray-600">{{ f.desc }}</p>
             </div>
           </div>
-        </t-card>
+        </M3Card>
       </div>
     </section>
 
     <!-- 使用场景 -->
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">深入不同场景，解决真实问题</h2>
-      <t-tabs v-model="activeScene" class="mb-4">
-        <t-tab-panel v-for="(s, index) in scenes" :key="index" :value="index" :label="s.name">
+      <M3Tabs v-model="activeScene" class="mb-4">
+        <M3TabPanel v-for="(s, index) in scenes" :key="index" :value="index" :label="s.name">
           <div class="rounded-lg bg-gray-50 p-5">
             <p class="mb-3 text-sm text-gray-600">{{ s.summary }}</p>
             <ul class="space-y-2">
@@ -134,8 +134,8 @@
               </li>
             </ul>
           </div>
-        </t-tab-panel>
-      </t-tabs>
+        </M3TabPanel>
+      </M3Tabs>
     </section>
 
     <!-- 安全保障 -->
@@ -158,7 +158,7 @@
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">选择适合你的版本</h2>
       <div class="grid gap-4 md:grid-cols-3">
-        <t-card
+        <M3Card
             v-for="(plan, index) in plans"
             :key="index"
             :bordered="true"
@@ -168,7 +168,7 @@
           <template #title>
             <div class="flex items-center justify-between">
               <span class="font-semibold">{{ plan.name }}</span>
-              <t-tag v-if="plan.recommended" theme="primary" size="small">推荐</t-tag>
+              <M3Tag v-if="plan.recommended" theme="primary" size="small">推荐</M3Tag>
             </div>
           </template>
           <div class="mb-3 text-2xl font-bold text-brand">{{ plan.price }}</div>
@@ -178,21 +178,21 @@
               <span>{{ item }}</span>
             </li>
           </ul>
-          <t-button block class="mt-4" :theme="plan.recommended ? 'primary' : 'default'" variant="outline">
+          <M3Button block class="mt-4" :theme="plan.recommended ? 'primary' : 'default'" variant="outline">
             {{ plan.action }}
-          </t-button>
-        </t-card>
+          </M3Button>
+        </M3Card>
       </div>
     </section>
 
     <!-- 常见问题 -->
     <section class="mb-10">
       <h2 class="mb-6 text-center text-2xl font-bold">常见问题</h2>
-      <t-collapse v-model="activeFaq">
-        <t-collapse-panel v-for="(f, index) in faqs" :key="index" :value="index" :header="f.q">
+      <M3Collapse v-model="activeFaq">
+        <M3CollapsePanel v-for="(f, index) in faqs" :key="index" :value="index" :header="f.q">
           <p class="text-sm leading-6 text-gray-600">{{ f.a }}</p>
-        </t-collapse-panel>
-      </t-collapse>
+        </M3CollapsePanel>
+      </M3Collapse>
     </section>
 
     <!-- 底部引导 -->
@@ -202,18 +202,18 @@
       <h2 class="mb-2 text-2xl font-bold">现在开始，免费远程你的第一台设备</h2>
       <p class="mb-5 text-sm text-white/80">安装包不到 20MB，一分钟完成安装与连接</p>
       <div class="flex flex-wrap justify-center gap-3">
-        <t-button theme="default" size="large" @click="onDownload">
+        <M3Button theme="default" size="large" @click="onDownload">
           <template #icon>
             <DownloadIcon/>
           </template>
           下载 WeDesk
-        </t-button>
-        <t-button theme="default" variant="outline" size="large" @click="onContact">
+        </M3Button>
+        <M3Button theme="default" variant="outline" size="large" @click="onContact">
           <template #icon>
             <QrcodeIcon/>
           </template>
           联系我们
-        </t-button>
+        </M3Button>
       </div>
     </section>
   </PageLayout>
@@ -221,7 +221,7 @@
 
 <script setup>
 import {ref} from "vue";
-import {MessagePlugin} from "tdesign-vue-next";
+import { MessagePlugin } from "@/ui/feedback";
 import PageLayout from "@/website/components/PageLayout.vue";
 import {
   DownloadIcon,
@@ -249,7 +249,7 @@ import {
   LogoAppleIcon,
   LogoAndroidIcon,
   LogoChromeIcon,
-} from 'tdesign-icons-vue-next';
+} from '@/ui/icons';
 
 // 当前激活的场景 Tab
 const activeScene = ref(0);
@@ -419,3 +419,4 @@ function onContact() {
   window.location.href = 'mailto:contact@alsoapp.com?subject=WeDesk 咨询';
 }
 </script>
+

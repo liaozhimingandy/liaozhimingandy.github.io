@@ -100,7 +100,7 @@ export class AlsoClock extends LitElement {
     }
 
     .day--today {
-      background: var(--widget-accent, var(--td-brand-color, #0052d9));
+      background: var(--widget-accent, var(--md-sys-color-primary, #0061a4));
       color: #fff;
       border-radius: 6px;
       font-weight: 700;

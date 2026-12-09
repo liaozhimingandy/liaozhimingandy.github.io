@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AP（Also Apps）统一站点前端（应用门户 + alsoapp 官网）：Vue 3 + TypeScript + TDesign Vue Next + Tailwind CSS v4 + Vite，门户与官网页面统一 history 路由。",
+  "description": "AP（Also Apps）统一站点前端（应用门户 + alsoapp 官网）：Vue 3 + TypeScript + Material Design 3 + Tailwind CSS v4 + Vite，门户与官网页面统一 history 路由。",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.app.json && vite build",
@@ -14,11 +14,10 @@
   },
   "dependencies": {
     "@logto/browser": "3.1.2",
+    "@lucide/vue": "1.89.0",
     "flipclock": "^1.0.1",
     "lit": "^3.3.3",
     "markdown-it": "15.0.3",
-    "tdesign-icons-vue-next": "0.4.12",
-    "tdesign-vue-next": "1.20.11",
     "vue": "3.5.45",
     "vue-router": "4.5.1"
   },
@@ -30,7 +29,6 @@
     "@vue/compiler-dom": "^3.5.45",
     "@vue/compiler-sfc": "3.5.45",
     "happy-dom": "^21.0.4",
-    "less": "^4.9.1",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "unplugin-vue-components": "^32.1.0",

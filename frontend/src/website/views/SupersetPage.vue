@@ -3,8 +3,8 @@
     <h4 class="mb-3 text-xl font-semibold">可视化-Superset</h4>
 
     <!-- 轮播 -->
-    <t-swiper :duration="3000" :interval="5000" class="mb-4">
-      <t-swiper-item v-for="(item, index) in items.carousels" :key="index">
+    <M3Swiper :duration="3000" :interval="5000" class="mb-4">
+      <M3SwiperItem v-for="(item, index) in items.carousels" :key="index">
         <div class="relative">
           <img :src="item.image_src" :alt="item.alt" class="h-72 w-full object-cover"/>
           <div class="absolute inset-x-0 bottom-0 bg-black/40 p-4 text-white">
@@ -12,12 +12,12 @@
             <p class="text-sm">{{ item.text }}</p>
           </div>
         </div>
-      </t-swiper-item>
-    </t-swiper>
+      </M3SwiperItem>
+    </M3Swiper>
 
     <h5 class="pt-2 text-lg font-semibold">项目案例</h5>
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <t-card
+      <M3Card
           v-for="(item, index) in items.templates"
           :key="index"
           :bordered="true"
@@ -29,7 +29,7 @@
         </template>
         <img :src="item.image_src" :alt="item.alt" class="h-40 w-full object-cover"/>
         <p class="pt-2 text-sm text-gray-500">{{ item.text }}</p>
-      </t-card>
+      </M3Card>
     </div>
   </PageLayout>
 </template>

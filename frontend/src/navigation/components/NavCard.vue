@@ -4,7 +4,7 @@
  * 小组件内容由 widget 子组件渲染，卡片壳只负责交互与外观。
  */
 import { computed, type Component } from 'vue'
-import { EditIcon, DeleteIcon } from 'tdesign-icons-vue-next'
+import { EditIcon, DeleteIcon } from '@/ui/icons'
 import LitWidgetCell from './LitWidgetCell.vue'
 import { hostnameOf } from '../metadata.ts'
 import { useFaviconFallback } from '../faviconRuntime.ts'
@@ -295,7 +295,7 @@ function open(): void {
 .card-tool--danger:hover { background: var(--nav-error-container); color: var(--nav-on-error-container); }
 .nav-card--editing .card-resize-handle {
   position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
-  background: linear-gradient(135deg, transparent 50%, var(--td-brand-color) 50%);
+  background: linear-gradient(135deg, transparent 50%, var(--md-sys-color-primary) 50%);
   border-bottom-right-radius: var(--card-radius); opacity: 0.75;
 }
 </style>

@@ -93,7 +93,7 @@ test('多选话题批量生成：上限可配置 + 逐话题提交 + 批量进�
 })
 
 test('人工审核可配置：选题页开关 + 后端配置兜底', () => {
-  assert.match(studio, /t-checkbox v-model="needReview"/, '选题页缺少人工审核开关')
+  assert.match(studio, /M3Checkbox v-model="needReview"/, '选题页缺少人工审核开关')
   // 后端：配置项 + 审核节点自动通过 + 请求参数优先
   assert.match(config, /ARTICLE_HITL_ENABLED/, '后端缺少人工审核配置项')
   assert.match(nodesSrc, /need_review/, '工作流 state 缺少 need_review 字段')
@@ -174,7 +174,7 @@ test('任务中心：查任务列表 + 步骤文案 + 进行中提醒 + 可跳�
   assert.match(api, /current_step/, 'GenerationTask 缺少 current_step 字段')
   assert.match(studio, /listTasks/, '工作台未调用任务列表接口')
   assert.match(studio, /taskCenterVisible/, '任务中心抽屉未接线')
-  assert.match(studio, /t-drawer/, '任务中心未用抽屉展示')
+  assert.match(studio, /M3Drawer/, '任务中心未用抽屉展示')
   assert.match(studio, /STEP_TEXT/, '缺少步骤名 -> 中文文案映射，用户看不懂节点名')
   assert.match(studio, /步骤：\{\{ stepText\(t\) \}\}/, '进度页未展示当前步骤')
   assert.match(studio, /inProgressTasks/, '选题页缺少进行中任务提醒')
@@ -195,14 +195,14 @@ test('话题列表/卡片双视图 + 按采集源筛选 + 卡片展示来源', (
   assert.match(studio, /sourceOptions/, '筛选下拉未接线')
   assert.match(studio, /filteredTopics/, '筛选未作用到话题列表')
   assert.match(studio, /TOPICS_PAGE_SIZE/, '话题未按每页 10 条分页')
-  assert.match(studio, /t-pagination[\s\S]*?:total="filteredTopics\.length"/, '话题缺少分页器')
+  assert.match(studio, /M3Pagination[\s\S]*?:total="filteredTopics\.length"/, '话题缺少分页器')
   assert.match(
     studio, /v-for="topic in pagedTopics"[\s\S]*?v-for="topic in pagedTopics"/,
     '卡片/列表两个视图都应渲染分页后的话题',
   )
   // 视图切换（卡片/列表）必须与筛选器同一行左右排列，不允许换行堆叠成上下
   const switchIdx = studio.indexOf('class="view-switch"')
-  const selectIdx = studio.indexOf('<t-select')
+  const selectIdx = studio.indexOf('<M3Select')
   assert.ok(
     switchIdx >= 0 && selectIdx > switchIdx,
     '卡片/列表切换应排在采集源筛选左侧（同一行左右布局）',

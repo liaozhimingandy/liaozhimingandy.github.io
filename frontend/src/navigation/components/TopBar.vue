@@ -5,7 +5,7 @@
  * 品牌 Logo 移至左侧贴边栏顶部。
  */
 import { useRouter } from 'vue-router'
-import { AppIcon, CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon, SettingIcon } from 'tdesign-icons-vue-next'
+import { AppIcon, CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon, SettingIcon } from '@/ui/icons'
 
 defineProps<{
   editing: boolean

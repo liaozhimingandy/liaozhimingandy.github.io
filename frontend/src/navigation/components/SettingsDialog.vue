@@ -10,7 +10,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   AddIcon, CloseIcon, DeleteIcon, DownloadIcon, ImageIcon, InfoCircleIcon,
   PaletteIcon, TimeIcon, ToolsIcon, UploadIcon,
-} from 'tdesign-icons-vue-next'
+} from '@/ui/icons'
 import MacTrafficLights from './MacTrafficLights.vue'
 import PageClock from './PageClock.vue'
 import { BUILTIN_WALLPAPERS } from '../defaults.ts'

@@ -4,7 +4,7 @@
  * 回车/点击在新标签页打开搜索结果；纯网页实现，不依赖扩展 API。
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { CheckIcon, ChevronDownIcon, SearchIcon } from 'tdesign-icons-vue-next'
+import { CheckIcon, ChevronDownIcon, SearchIcon } from '@/ui/icons'
 import SearchEngineLogo from './SearchEngineLogo.vue'
 import { SEARCH_ENGINES } from '../search.ts'
 import type { SearchEngineId } from '../types.ts'

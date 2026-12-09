@@ -32,7 +32,7 @@ function resolve(action: 'merge' | 'local' | 'remote'): void {
 </script>
 
 <template>
-  <t-dialog
+  <M3Dialog
     :visible="visible"
     :close-btn="false"
     :footer="false"
@@ -74,33 +74,33 @@ function resolve(action: 'merge' | 'local' | 'remote'): void {
       </p>
 
       <div class="sync-conflict__actions">
-        <t-button theme="primary" :loading="busy" @click="resolve('merge')">智能合并并上传</t-button>
-        <t-button theme="default" :disabled="busy" @click="resolve('remote')">使用云端配置</t-button>
-        <t-button theme="default" :disabled="busy" @click="resolve('local')">保留本机并覆盖</t-button>
-        <t-button theme="default" variant="text" :disabled="busy" @click="emit('cancel')">稍后处理</t-button>
+        <M3Button theme="primary" :loading="busy" @click="resolve('merge')">智能合并并上传</M3Button>
+        <M3Button theme="default" :disabled="busy" @click="resolve('remote')">使用云端配置</M3Button>
+        <M3Button theme="default" :disabled="busy" @click="resolve('local')">保留本机并覆盖</M3Button>
+        <M3Button theme="default" variant="text" :disabled="busy" @click="emit('cancel')">稍后处理</M3Button>
       </div>
     </div>
-  </t-dialog>
+  </M3Dialog>
 </template>
 
 <style scoped>
-.sync-conflict__title { font-size: 17px; font-weight: 600; color: var(--td-text-color-primary); }
+.sync-conflict__title { font-size: 17px; font-weight: 600; color: var(--md-sys-color-on-surface); }
 .sync-conflict { display: flex; flex-direction: column; gap: 14px; }
-.sync-conflict__intro { margin: 0; font-size: 14px; line-height: 1.65; color: var(--td-text-color-secondary); }
+.sync-conflict__intro { margin: 0; font-size: 14px; line-height: 1.65; color: var(--md-sys-color-on-surface-variant); }
 .sync-conflict__compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sync-cmp-card {
-  padding: 14px 16px; border: 1px solid var(--td-component-stroke);
-  border-radius: 12px; background: var(--td-bg-color-container);
+  padding: 14px 16px; border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 12px; background: var(--md-sys-color-surface-container-lowest);
 }
 .sync-cmp-card--remote { border-color: rgba(0, 82, 217, 0.32); background: rgba(0, 82, 217, 0.04); }
-.sync-cmp-card__label { font-size: 12px; color: var(--td-text-color-placeholder); }
-.sync-cmp-card__version { margin-top: 4px; font-size: 22px; font-weight: 700; color: var(--td-brand-color); }
-.sync-cmp-card__meta { margin-top: 6px; font-size: 13px; color: var(--td-text-color-primary); }
-.sync-cmp-card__time { margin-top: 4px; font-size: 12px; color: var(--td-text-color-secondary); }
+.sync-cmp-card__label { font-size: 12px; color: var(--md-sys-color-outline); }
+.sync-cmp-card__version { margin-top: 4px; font-size: 22px; font-weight: 700; color: var(--md-sys-color-primary); }
+.sync-cmp-card__meta { margin-top: 6px; font-size: 13px; color: var(--md-sys-color-on-surface); }
+.sync-cmp-card__time { margin-top: 4px; font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
 .sync-conflict__hint {
   margin: 0; padding: 10px 12px; border-radius: 10px;
-  background: var(--td-bg-color-secondarycontainer);
-  font-size: 12px; line-height: 1.6; color: var(--td-text-color-secondary);
+  background: var(--md-sys-color-surface-container);
+  font-size: 12px; line-height: 1.6; color: var(--md-sys-color-on-surface-variant);
 }
 .sync-conflict__actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 </style>

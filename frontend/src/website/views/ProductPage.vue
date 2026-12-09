@@ -16,7 +16,7 @@
               class="text-gray-700 no-underline hover:text-brand"
           >{{ product.title }}
           </router-link>
-          <t-link v-else theme="default" hover="color" :href="product.href" target="_blank">{{ product.title }}</t-link>
+          <M3Link v-else theme="default" hover="color" :href="product.href" target="_blank">{{ product.title }}</M3Link>
         </div>
       </div>
     </div>

@@ -8,9 +8,9 @@
       <span>version:{{ APP_VERBOSE }}</span>&nbsp;&nbsp;
       <router-link :to="{'name': 'privacy'}" class="no-underline px-2 text-gray-500 hover:text-brand">隐私政策</router-link>
       &nbsp;|&nbsp;
-      <t-link theme="default" href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" hover="color">
+      <M3Link theme="default" href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" hover="color">
         licenses
-      </t-link>
+      </M3Link>
     </p>
     <p class="m-0 mt-1 text-xs">
       <BeianInfo/>

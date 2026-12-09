@@ -36,12 +36,12 @@ function open(): void {
         <div class="item-name">{{ app.name }}</div>
         <!-- 状态徽标放在列表项容器内、名称右侧；点徽标不触发启动应用 -->
         <div v-if="hasBadge" class="item-badges" @click.stop>
-          <t-tooltip v-if="app.is_new" :content="NEW_TIP" placement="top">
+          <M3Tooltip v-if="app.is_new" :content="NEW_TIP" placement="top">
             <span class="item-badge item-badge--new">新品</span>
-          </t-tooltip>
-          <t-tooltip v-if="app.is_offline_soon" :content="OFFLINE_TIP" placement="top">
+          </M3Tooltip>
+          <M3Tooltip v-if="app.is_offline_soon" :content="OFFLINE_TIP" placement="top">
             <span class="item-badge item-badge--offline">即将下线</span>
-          </t-tooltip>
+          </M3Tooltip>
         </div>
       </div>
       <div class="item-desc" :title="app.subtitle || app.description">

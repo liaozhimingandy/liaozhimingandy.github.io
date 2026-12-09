@@ -10,7 +10,7 @@
       </div>
 
       <!-- 概要 -->
-      <t-card class="mb-6">
+      <M3Card class="mb-6">
         <div class="flex items-start gap-3">
           <CheckCircleIcon size="24px" fill-color="#00a870" class="mt-0.5 shrink-0"/>
           <div>
@@ -39,10 +39,10 @@
             </ul>
           </div>
         </div>
-      </t-card>
+      </M3Card>
 
       <!-- 正文:目录式章节 -->
-      <t-card class="mb-6">
+      <M3Card class="mb-6">
         <template #title>
           <span class="text-base font-semibold">条款正文</span>
         </template>
@@ -82,7 +82,7 @@
         <p class="mt-2 text-sm leading-6 text-gray-600">
           对本条款有任何疑问,请联系 <a href="mailto:contact@alsoapp.com" class="text-brand hover:underline">contact@alsoapp.com</a>。
         </p>
-      </t-card>
+      </M3Card>
     </div>
   </PageLayout>
 </template>
@@ -90,7 +90,7 @@
 <script setup>
 import {computed} from "vue";
 import PageLayout from "@/website/components/PageLayout.vue";
-import {CheckCircleIcon} from 'tdesign-icons-vue-next';
+import {CheckCircleIcon} from '@/ui/icons';
 
 // 隐私政策内链(history 模式带尾斜杠,与路由表保持一致)
 const privacyHref = computed(() => '/privacy/');

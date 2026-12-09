@@ -6,7 +6,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { SearchIcon, StarIcon, HistoryIcon, ArrowRightIcon } from 'tdesign-icons-vue-next'
+import { SearchIcon, StarIcon, HistoryIcon, ArrowRightIcon } from '@/ui/icons'
 import PortalHeader from '@/components/PortalHeader.vue'
 import AppCard from '@/components/AppCard.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -15,7 +15,7 @@ import { usePortalStore } from '@/services/portal/store.ts'
 import { addFavorite, removeFavorite } from '@/services/portal/api.ts'
 import { useAppLaunch } from '@/services/portal/useAppLaunch.ts'
 import { isAuthenticated } from '@/services/auth/logto.ts'
-import { MessagePlugin } from 'tdesign-vue-next/es/message'
+import { MessagePlugin } from '@/ui/feedback'
 import type { PortalApp } from '@/services/portal/api.ts'
 
 const router = useRouter()
@@ -74,18 +74,18 @@ function goto(code: string): void { void router.push({ name: 'apps', query: { ca
           一个入口，找到 Also 生态的所有应用、工具与服务。收藏常用的，随时从这里出发。
         </p>
         <div class="mt-5 flex flex-col sm:flex-row gap-3 max-w-xl">
-          <t-input v-model="keyword" placeholder="搜索应用名称、编码或功能..." clearable size="large" @enter="search">
+          <M3Input v-model="keyword" placeholder="搜索应用名称、编码或功能..." clearable size="large" @enter="search">
             <template #prefix-icon><SearchIcon /></template>
-          </t-input>
-          <t-button theme="primary" size="large" @click="search">搜索应用</t-button>
+          </M3Input>
+          <M3Button theme="primary" size="large" @click="search">搜索应用</M3Button>
         </div>
       </div>
     </section>
 
     <!-- API 失败提示 -->
-    <t-alert v-if="state.error" theme="warning" class="mb-6">
+    <M3Alert v-if="state.error" theme="warning" class="mb-6">
       <template #message>{{ state.error }}。请确认后端服务可用后刷新页面。</template>
-    </t-alert>
+    </M3Alert>
 
     <AppSkeleton v-if="state.loading && !state.loaded" variant="grid" :rows="6" :cols="3" />
     <template v-else>
@@ -94,7 +94,7 @@ function goto(code: string): void { void router.push({ name: 'apps', query: { ca
         <section v-if="favorites.length" class="mt-10">
           <div class="flex items-center justify-between mb-4">
             <h2 class="section-title"><StarIcon size="18px" class="text-amber" /> 常用应用</h2>
-            <t-link theme="primary" @click="goto('all')">管理收藏 <ArrowRightIcon size="14px" /></t-link>
+            <M3Link theme="primary" @click="goto('all')">管理收藏 <ArrowRightIcon size="14px" /></M3Link>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <AppCard v-for="app in favorites" :key="app.id" :app="app" :favorited="true" @toggle-favorite="toggleFavorite" @launch="open" />
@@ -121,7 +121,7 @@ function goto(code: string): void { void router.push({ name: 'apps', query: { ca
       <section v-for="group in categorized" :key="group.category.code" class="mt-10">
         <div class="flex items-center justify-between mb-4">
           <h2 class="section-title">{{ group.category.name }}</h2>
-          <t-link theme="primary" size="small" @click="goto(group.category.code)">查看全部 <ArrowRightIcon size="14px" /></t-link>
+          <M3Link theme="primary" size="small" @click="goto(group.category.code)">查看全部 <ArrowRightIcon size="14px" /></M3Link>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <AppCard v-for="app in group.apps" :key="app.id" :app="app" :favorited="favoriteIds.has(app.id)" @toggle-favorite="toggleFavorite" @launch="open" />
@@ -154,3 +154,4 @@ function goto(code: string): void { void router.push({ name: 'apps', query: { ca
   color: var(--color-ink);
 }
 </style>
+

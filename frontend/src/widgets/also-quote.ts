@@ -36,7 +36,7 @@ export class AlsoQuote extends LitElement {
   static override styles = css`
     :host { display: block; width: 100%; height: 100%; }
     .widget { box-sizing: border-box; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 14px; overflow: hidden; background: var(--widget-bg, transparent); color: var(--widget-fg, var(--nav-text, #f8fafc)); border-radius: var(--widget-radius, inherit); }
-    .mark { font-size: 30px; line-height: .8; color: var(--widget-accent, var(--td-brand-color, #0052d9)); opacity: .5; }
+    .mark { font-size: 30px; line-height: .8; color: var(--widget-accent, var(--md-sys-color-primary, #0061a4)); opacity: .5; }
     .text { font-size: 14px; line-height: 1.7; font-weight: 500; }
     .foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--widget-muted, var(--nav-text-2, rgba(248,250,252,.72))); }
     button { border: 0; background: var(--widget-button-bg, rgba(255,255,255,.2)); border-radius: 6px; cursor: pointer; color: inherit; width: 22px; height: 22px; }

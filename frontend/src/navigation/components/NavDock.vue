@@ -8,7 +8,7 @@
  *  - 编辑模式下整栏高亮虚线，画布链接卡片直接拖入即可常驻（浏览态也接受）。
  */
 import { computed, ref } from 'vue'
-import { DeleteIcon, EditIcon, SettingIcon, ShopIcon } from 'tdesign-icons-vue-next'
+import { DeleteIcon, EditIcon, SettingIcon, ShopIcon } from '@/ui/icons'
 import { useFaviconFallback } from '../faviconRuntime.ts'
 import { nameInitial } from '../iconText.ts'
 import type { DockLink, NavSettings } from '../types.ts'
