@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AddRounded, DeleteRounded } from '@mui/icons-material'
 import type { DockLink, NavSettings } from './types'
 
@@ -9,6 +9,7 @@ function hostOf(url: string): string {
 function DockIcon({ link }: { link: DockLink }) {
   const [step, setStep] = useState(0)
   const [loaded, setLoaded] = useState(false)
+  const imgRef = useRef<HTMLImageElement | null>(null)
   const host = hostOf(link.url)
   const saved = link.favicon?.trim()
   const sources = [
@@ -25,17 +26,26 @@ function DockIcon({ link }: { link: DockLink }) {
     setLoaded(false)
   }, [link.url, link.favicon])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const img = imgRef.current
+      if (img?.complete && img.naturalWidth > 0) setLoaded(true)
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [src])
+
   return (
     <span className="wt-dock__icon">
       <span className="wt-dock__letter" aria-hidden="true">{first}</span>
       {src && (
         <img
           key={src}
+          ref={imgRef}
           src={src}
           alt={link.title}
           loading="eager"
           referrerPolicy="no-referrer"
-          className={loaded ? 'is-loaded' : ''}
+          style={{ opacity: loaded ? 1 : 0 }}
           onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true); else setStep((v) => v + 1) }}
           onError={() => setStep((v) => v + 1)}
         />
