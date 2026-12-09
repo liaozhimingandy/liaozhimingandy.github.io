@@ -10,6 +10,7 @@ import { hasRestoreIntent, sessionRestoreStore, shouldRestoreRoute } from '@/ser
 import 'tdesign-vue-next/es/style/index.css'
 // 主题与工具样式：顺序敏感——先令牌覆盖，再 Tailwind 工具类与少量复用样式
 import './styles/theme.css'
+import './styles/m3.css'
 import './styles/global.css'
 import './styles/navigation.css'
 

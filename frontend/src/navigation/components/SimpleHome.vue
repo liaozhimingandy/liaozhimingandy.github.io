@@ -51,8 +51,8 @@ function onSearch(query: string): void {
   <div class="simple-home">
     <!-- 右上角最小工具条：悬停显现，不破坏极简观感 -->
     <div class="simple-tools">
-      <button title="切换完整模式" @click="emit('switch-layout')"><DashboardIcon size="16px" /></button>
-      <button title="设置" @click="emit('open-settings')"><SettingIcon size="16px" /></button>
+      <button type="button" aria-label="切换到完整模式" title="切换完整模式" @click="emit('switch-layout')"><DashboardIcon size="16px" /></button>
+      <button type="button" aria-label="打开设置" title="设置" @click="emit('open-settings')"><SettingIcon size="16px" /></button>
     </div>
 
     <div class="simple-center">
@@ -74,21 +74,25 @@ function onSearch(query: string): void {
   display: flex; flex-direction: column; align-items: center;
 }
 
-/* 悬停显现的工具条：平时几乎透明，鼠标靠近右上角才亮起 */
+/* 悬停显现的工具条：M3 surfaceContainerHigh，平时透明，靠近右上角才亮起 */
 .simple-tools {
   position: fixed; top: 14px; right: 18px; z-index: 40;
-  display: flex; gap: 4px; padding: 4px;
-  border-radius: 999px; opacity: 0; transition: opacity 0.25s ease;
-  background: rgba(255, 255, 255, 0.28); border: 1px solid rgba(255, 255, 255, 0.4);
+  display: flex; gap: 2px; padding: 4px;
+  border-radius: var(--nav-shape-lg); opacity: 0;
+  transition: opacity var(--md-sys-motion-standard);
+  background: var(--nav-surface-high); border: 1px solid var(--nav-outline);
+  box-shadow: var(--nav-elevation-1);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
 }
-.simple-tools:hover { opacity: 1; }
+.simple-tools:hover, .simple-tools:focus-within { opacity: 1; }
 .simple-tools button {
-  width: 32px; height: 32px; border: 0; border-radius: 999px; cursor: pointer;
-  background: transparent; color: #fff; display: flex; align-items: center; justify-content: center;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--nav-shape-full); cursor: pointer;
+  background: transparent; color: var(--nav-text-2);
+  display: flex; align-items: center; justify-content: center;
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.simple-tools button:hover { background: rgba(255, 255, 255, 0.35); }
+.simple-tools button:hover { background: var(--nav-state-hover); color: var(--nav-text); }
+.simple-tools button:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
 /* 垂直居中以搜索框为基准：搜索框锚定视口正中，时钟固定在其上方一段距离 */
 .simple-center {

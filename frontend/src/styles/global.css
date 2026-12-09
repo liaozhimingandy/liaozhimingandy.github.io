@@ -13,10 +13,10 @@
 
 /* 设计 token：Tailwind 工具类（bg-brand / text-ink / border-line...）与自定义类共用 */
 @theme {
-  --color-brand: #027aff;
-  --color-brand-hover: #006ae0;
-  --color-brand-soft: #e1effe;   /* 浅蓝底 */
-  --color-brand-softer: #f0f7fe; /* 更浅底 */
+  --color-brand: #0061a4;
+  --color-brand-hover: #004f86;
+  --color-brand-soft: #d1e4ff;   /* M3 primaryContainer */
+  --color-brand-softer: #eef5ff; /* M3 primary 最浅 tonal */
   --color-ink: #1f2329;          /* 主文字 */
   --color-ink-2: #5c6673;        /* 次文字 */
   --color-ink-3: #9099a8;        /* 弱文字 */

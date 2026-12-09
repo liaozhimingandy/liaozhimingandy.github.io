@@ -8,7 +8,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
-  AddIcon, DeleteIcon, DownloadIcon, ImageIcon, InfoCircleIcon,
+  AddIcon, CloseIcon, DeleteIcon, DownloadIcon, ImageIcon, InfoCircleIcon,
   PaletteIcon, TimeIcon, ToolsIcon, UploadIcon,
 } from 'tdesign-icons-vue-next'
 import MacTrafficLights from './MacTrafficLights.vue'
@@ -27,6 +27,8 @@ const props = defineProps<{
   cloudStatus: string
   /** 登录者展示名（昵称/邮箱）；空 = 未登录，左上用户区显示「游客」。 */
   accountName?: string
+  /** 壁纸/主题判定的暗色：Teleport 到 body 后需要本地重挂 M3 暗色角色。 */
+  dark?: boolean
   initialTab?: SettingsTab
 }>()
 
@@ -191,7 +193,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <Teleport to="body">
     <Transition name="set-pop">
       <div v-if="visible" class="set-overlay" @click.self="close">
-        <div class="set-window" :class="{ 'set-window--zoom': zoomed }" role="dialog" aria-label="个性化设置">
+        <div
+          class="set-window"
+          :class="{ 'set-window--zoom': zoomed, 'm3-dark': dark }"
+          role="dialog"
+          aria-label="个性化设置"
+        >
           <!-- mac 红绿灯（右上角：红=关闭 黄=最小化 绿=放大/还原） -->
           <div class="set-lights">
             <MacTrafficLights
@@ -201,6 +208,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               @zoom="zoomed = !zoomed"
             />
           </div>
+          <!-- 紧凑全屏时用标准 M3 关闭按钮替代 mac 红绿灯（红绿灯命中区过小且会压住顶部导航）。 -->
+          <button type="button" class="set-close" aria-label="关闭设置" @click="close"><CloseIcon size="18px" /></button>
 
           <div class="set-layout">
             <!-- 左侧菜单：登录者（未登录显示游客）+ 菜单项 -->
@@ -269,11 +278,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   <div class="set-label set-label--group">搜索和标签打开方式</div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">标签新页面打开</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.openLinkNewTab }" @click="emit('update-settings', { openLinkNewTab: !settings.openLinkNewTab })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.openLinkNewTab" :class="{ 'ios-switch--on': settings.openLinkNewTab }" @click="emit('update-settings', { openLinkNewTab: !settings.openLinkNewTab })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">进入程序自动聚焦搜索</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.autoFocusSearch }" @click="emit('update-settings', { autoFocusSearch: !settings.autoFocusSearch })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.autoFocusSearch" :class="{ 'ios-switch--on': settings.autoFocusSearch }" @click="emit('update-settings', { autoFocusSearch: !settings.autoFocusSearch })" />
                   </div>
                 </section>
                 <section class="set-section">
@@ -376,29 +385,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">垃圾桶</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.trashEnabled }" @click="emit('update-settings', { trashEnabled: !settings.trashEnabled })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.trashEnabled" :class="{ 'ios-switch--on': settings.trashEnabled }" @click="emit('update-settings', { trashEnabled: !settings.trashEnabled })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">保留上次查看的分类</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.rememberBoard }" @click="emit('update-settings', { rememberBoard: !settings.rememberBoard })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.rememberBoard" :class="{ 'ios-switch--on': settings.rememberBoard }" @click="emit('update-settings', { rememberBoard: !settings.rememberBoard })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">页面首尾循环滚动</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.loopScroll }" @click="emit('update-settings', { loopScroll: !settings.loopScroll })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.loopScroll" :class="{ 'ios-switch--on': settings.loopScroll }" @click="emit('update-settings', { loopScroll: !settings.loopScroll })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">侧栏开关</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarExpanded }" @click="emit('update-settings', { sidebarExpanded: !settings.sidebarExpanded })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.sidebarExpanded" :class="{ 'ios-switch--on': settings.sidebarExpanded }" @click="emit('update-settings', { sidebarExpanded: !settings.sidebarExpanded })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">侧栏自动隐藏</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarAutoHide }" @click="emit('update-settings', { sidebarAutoHide: !settings.sidebarAutoHide })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.sidebarAutoHide" :class="{ 'ios-switch--on': settings.sidebarAutoHide }" @click="emit('update-settings', { sidebarAutoHide: !settings.sidebarAutoHide })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">侧栏位置</span>
                     <div class="mode-switch mode-switch--lr">
                       <span class="lr-label">左侧</span>
-                      <button class="ios-switch" :class="{ 'ios-switch--on': settings.sidebarPosition === 'right' }" @click="emit('update-settings', { sidebarPosition: settings.sidebarPosition === 'right' ? 'left' : 'right' })" />
+                      <button class="ios-switch" role="switch" :aria-checked="settings.sidebarPosition === 'right'" :class="{ 'ios-switch--on': settings.sidebarPosition === 'right' }" @click="emit('update-settings', { sidebarPosition: settings.sidebarPosition === 'right' ? 'left' : 'right' })" />
                       <span class="lr-label">右侧</span>
                     </div>
                   </div>
@@ -406,7 +415,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <span class="switch-label">个人中心位置</span>
                     <div class="mode-switch mode-switch--lr">
                       <span class="lr-label">左侧</span>
-                      <button class="ios-switch" :class="{ 'ios-switch--on': settings.profilePosition === 'right' }" @click="emit('update-settings', { profilePosition: settings.profilePosition === 'right' ? 'left' : 'right' })" />
+                      <button class="ios-switch" role="switch" :aria-checked="settings.profilePosition === 'right'" :class="{ 'ios-switch--on': settings.profilePosition === 'right' }" @click="emit('update-settings', { profilePosition: settings.profilePosition === 'right' ? 'left' : 'right' })" />
                       <span class="lr-label">右侧</span>
                     </div>
                   </div>
@@ -436,7 +445,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">图标背景</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.iconBgEnabled }" @click="emit('update-settings', { iconBgEnabled: !settings.iconBgEnabled })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.iconBgEnabled" :class="{ 'ios-switch--on': settings.iconBgEnabled }" @click="emit('update-settings', { iconBgEnabled: !settings.iconBgEnabled })" />
                   </div>
                   <div v-if="settings.iconBgEnabled" class="set-row set-row--switch">
                     <span class="switch-label">图标背景颜色</span>
@@ -497,7 +506,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">标签Tooltip文字提示</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.showTooltip }" @click="emit('update-settings', { showTooltip: !settings.showTooltip })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.showTooltip" :class="{ 'ios-switch--on': settings.showTooltip }" @click="emit('update-settings', { showTooltip: !settings.showTooltip })" />
                   </div>
                   <div class="layout-hint">列数「自动」按窗口宽度自适应；固定列数即 4×N、12×N 等网格密度；图标列距控制卡片之间的留白。</div>
                 </section>
@@ -520,6 +529,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <span class="switch-label">每天自动换 Bing 壁纸</span>
                     <button
                       class="ios-switch"
+                      role="switch"
+                      :aria-checked="settings.wallpaperAutoDaily"
                       :class="{ 'ios-switch--on': settings.wallpaperAutoDaily }"
                       title="开启后每天自动应用 Bing 当日图；选择固定或上传壁纸会自动关闭"
                       @click="toggleAutoDaily"
@@ -605,7 +616,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">显示时间</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShow }" @click="emit('update-settings', { clockShow: !settings.clockShow })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShow" :class="{ 'ios-switch--on': settings.clockShow }" @click="emit('update-settings', { clockShow: !settings.clockShow })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">日期字体颜色</span>
@@ -630,33 +641,33 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">加粗</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockBold }" @click="emit('update-settings', { clockBold: !settings.clockBold })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockBold" :class="{ 'ios-switch--on': settings.clockBold }" @click="emit('update-settings', { clockBold: !settings.clockBold })" />
                   </div>
 
                   <div class="set-label set-label--group">内容展示</div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">年月</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowDate }" @click="emit('update-settings', { clockShowDate: !settings.clockShowDate })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShowDate" :class="{ 'ios-switch--on': settings.clockShowDate }" @click="emit('update-settings', { clockShowDate: !settings.clockShowDate })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">秒</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowSeconds }" @click="emit('update-settings', { clockShowSeconds: !settings.clockShowSeconds })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShowSeconds" :class="{ 'ios-switch--on': settings.clockShowSeconds }" @click="emit('update-settings', { clockShowSeconds: !settings.clockShowSeconds })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">24小时制</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockUse24h }" @click="emit('update-settings', { clockUse24h: !settings.clockUse24h })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockUse24h" :class="{ 'ios-switch--on': settings.clockUse24h }" @click="emit('update-settings', { clockUse24h: !settings.clockUse24h })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">周</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowWeek }" @click="emit('update-settings', { clockShowWeek: !settings.clockShowWeek })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShowWeek" :class="{ 'ios-switch--on': settings.clockShowWeek }" @click="emit('update-settings', { clockShowWeek: !settings.clockShowWeek })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">农历</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowLunar }" @click="emit('update-settings', { clockShowLunar: !settings.clockShowLunar })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShowLunar" :class="{ 'ios-switch--on': settings.clockShowLunar }" @click="emit('update-settings', { clockShowLunar: !settings.clockShowLunar })" />
                   </div>
                   <div class="set-row set-row--switch">
                     <span class="switch-label">干支</span>
-                    <button class="ios-switch" :class="{ 'ios-switch--on': settings.clockShowGanzhi }" @click="emit('update-settings', { clockShowGanzhi: !settings.clockShowGanzhi })" />
+                    <button class="ios-switch" role="switch" :aria-checked="settings.clockShowGanzhi" :class="{ 'ios-switch--on': settings.clockShowGanzhi }" @click="emit('update-settings', { clockShowGanzhi: !settings.clockShowGanzhi })" />
                   </div>
                 </section>
               </template>
@@ -691,60 +702,72 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 .set-overlay {
   position: fixed; inset: 0; z-index: 80;
-  background: rgba(10, 14, 22, 0.4);
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
   display: flex; align-items: center; justify-content: center;
 }
 .set-window {
-  position: relative; width: 760px; max-width: 94vw; height: 560px; max-height: 88vh;
-  box-sizing: border-box; border-radius: 14px; overflow: hidden;
-  background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, 0.35);
+  position: relative; width: 780px; max-width: 94vw; height: 580px; max-height: 88vh;
+  box-sizing: border-box; border-radius: var(--md-sys-shape-corner-extra-large); overflow: hidden;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  box-shadow: var(--md-sys-elevation-3);
+  color: var(--md-sys-color-on-surface);
   display: flex; flex-direction: column;
 }
 .set-window--zoom { width: 94vw; height: 92vh; max-width: 94vw; max-height: 92vh; }
 .set-lights { position: absolute; top: 14px; right: 16px; z-index: 5; }
-.set-pop-enter-active, .set-pop-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.set-close { display: none; }
+.set-pop-enter-active, .set-pop-leave-active { transition: opacity var(--md-sys-motion-standard), transform var(--md-sys-motion-standard); }
 .set-pop-enter-from, .set-pop-leave-to { opacity: 0; transform: scale(0.96); }
 
 .set-layout { display: flex; flex: 1; min-height: 0; }
-/* 左侧菜单（对齐截图：白底、选中项圆角高亮） */
+/* 左侧菜单：surfaceContainer + secondaryContainer active indicator。 */
 .set-menu {
-  width: 178px; flex: none; box-sizing: border-box; padding: 18px 10px;
-  background: #f5f6f8; border-right: 1px solid #edf0f4;
+  width: 188px; flex: none; box-sizing: border-box; padding: 18px 10px;
+  background: var(--md-sys-color-surface-container); border-right: 1px solid var(--md-sys-color-outline-variant);
   display: flex; flex-direction: column; gap: 4px;
 }
 .set-user { display: flex; align-items: center; gap: 10px; padding: 0 8px 16px; }
 .set-user__avatar {
-  width: 34px; height: 34px; border-radius: 50%; background: #b9bfca; color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px;
+  width: 40px; height: 40px; border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-variant); color: var(--md-sys-color-on-surface-variant);
+  display: flex; align-items: center; justify-content: center; font: var(--md-sys-typescale-title-medium);
 }
-/* 已登录：品牌色头像；未登录游客为灰色 */
-.set-user__avatar--signed { background: #027aff; box-shadow: 0 2px 8px rgba(2, 122, 255, 0.35); }
-.set-user__name { font-size: 13.5px; font-weight: 600; color: #1f2329; }
+/* 已登录：primary 头像；未登录游客为 surfaceVariant。 */
+.set-user__avatar--signed { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.set-user__name { font: var(--md-sys-typescale-title-medium); color: var(--md-sys-color-on-surface); }
 .set-menu__item {
-  display: flex; align-items: center; gap: 9px; width: 100%;
-  border: 0; background: transparent; border-radius: 10px; cursor: pointer;
-  padding: 10px 12px; font-size: 16px; color: #3d4854; text-align: left;
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px;
+  border: 0; background: transparent; border-radius: var(--md-sys-shape-corner-medium); cursor: pointer;
+  padding: 0 12px; font-size: 16px; color: var(--md-sys-color-on-surface-variant); text-align: left;
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.set-menu__item:hover { background: rgba(2, 122, 255, 0.08); }
-.set-menu__item--active { background: #fff; color: #1f2329; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); }
-.set-menu__item--active :deep(svg) { color: #027aff; }
+.set-menu__item:hover { background: var(--md-sys-state-hover); }
+.set-menu__item:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.set-menu__item--active {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container); font-weight: 600;
+}
+.set-menu__item--active :deep(svg) { color: var(--md-sys-color-primary); }
 
 /* 右侧内容 */
 .settings-body {
-  flex: 1; min-width: 0; box-sizing: border-box; padding: 18px 22px;
+  flex: 1; min-width: 0; box-sizing: border-box; padding: 20px 24px;
   overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+  background: var(--md-sys-color-surface-container-lowest);
 }
-.set-title { font-size: 16px; font-weight: 700; color: #1f2329; margin-bottom: 4px; }
-.set-section { border-bottom: 1px solid #edf0f4; padding-bottom: 12px; }
-.set-label { font-size: 12px; color: #5c6673; font-weight: 600; margin-bottom: 8px; }
-.set-label--group { font-size: 14px; color: #1f2329; margin-top: 14px; }
+.set-title { font: var(--md-sys-typescale-title-medium); color: var(--md-sys-color-on-surface); margin-bottom: 4px; }
+.set-section { border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 12px; }
+.set-label { font: var(--md-sys-typescale-label-large); color: var(--md-sys-color-on-surface-variant); margin-bottom: 8px; }
+.set-label--group { font: var(--md-sys-typescale-title-medium); color: var(--md-sys-color-on-surface); margin-top: 14px; }
 .wallpaper-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
 .wallpaper-item {
-  height: 52px; border-radius: 10px; border: 2px solid transparent; cursor: pointer;
-  color: #fff; font-size: 10px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  height: 56px; border-radius: var(--md-sys-shape-corner-medium); border: 2px solid transparent; cursor: pointer;
+  color: #fff; font: var(--md-sys-typescale-label-large); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px;
 }
-.wallpaper-item--active { border-color: #027aff; }
+.wallpaper-item:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.wallpaper-item--active { border-color: var(--md-sys-color-primary); }
 /* Bing 近 8 天照片网格：400x240 缩略图铺满、右下角日期角标 */
 .wallpaper-grid--bing { margin-top: 8px; }
 .wallpaper-item--photo {
@@ -757,26 +780,27 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   align-items: center; justify-content: space-between;
   border-bottom: 1px solid #f0f2f5; padding: 11px 2px; flex-wrap: nowrap;
 }
-.switch-label { font-size: 13px; color: #1f2329; }
-/* iOS 风格开关 */
+.switch-label { font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-on-surface); }
+/* M3 switch：52×32 轨道、24 拇指；关闭 surfaceVariant，开启 primary。 */
 .ios-switch {
-  width: 40px; height: 24px; border-radius: 12px; border: 0; cursor: pointer; position: relative;
-  background: #d5dae1; transition: background 0.18s ease; flex: none;
+  width: 52px; height: 32px; border-radius: var(--md-sys-shape-corner-full); border: 0; cursor: pointer; position: relative;
+  background: var(--md-sys-color-surface-variant); transition: background-color var(--md-sys-motion-standard); flex: none;
 }
 .ios-switch::after {
-  content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
-  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: transform 0.18s ease;
+  content: ''; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--md-sys-color-on-surface);
+  transition: transform var(--md-sys-motion-emphasized), background-color var(--md-sys-motion-standard);
 }
-.ios-switch--on { background: #027aff; }
-.ios-switch--on::after { transform: translateX(16px); }
+.ios-switch:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.ios-switch--on { background: var(--md-sys-color-primary); }
+.ios-switch--on::after { transform: translateX(20px); background: var(--md-sys-color-on-primary); }
 /* 日期字体颜色色点 */
 .color-dots { display: flex; align-items: center; gap: 7px; }
 .color-dot {
   width: 20px; height: 20px; border-radius: 6px; border: 2px solid #e5e8ed; cursor: pointer; padding: 0;
   background: conic-gradient(#ccc, #fff); /* 空 = 默认（无自定义颜色） */
 }
-.color-dot--active { border-color: #027aff; box-shadow: 0 0 0 2px rgba(2, 122, 255, 0.18); }
+.color-dot--active { border-color: var(--md-sys-color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent); }
 .color-picker { width: 22px; height: 24px; border: 0; background: transparent; cursor: pointer; padding: 0; }
 /* 时间日期预览卡（对齐截图深色圆角卡） */
 .clock-preview {
@@ -786,18 +810,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 /* 壁纸设置（对齐截图：大预览图 + 在线壁纸/恢复默认） */
 .wallpaper-preview {
-  height: 200px; border-radius: 14px; margin-bottom: 14px;
-  border: 1px solid #edf0f4; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+  height: 200px; border-radius: var(--md-sys-shape-corner-large); margin-bottom: 14px;
+  border: 1px solid var(--md-sys-color-outline-variant); box-shadow: var(--md-sys-elevation-1);
 }
 .wallpaper-actions { display: flex; justify-content: center; gap: 12px; margin-bottom: 14px; }
 .wallpaper-btn {
-  min-width: 108px; height: 36px; border: 1px solid #dfe3e9; border-radius: 999px;
-  background: #fff; color: #1f2329; font-size: 13px; cursor: pointer;
+  min-width: 112px; min-height: 40px; padding: 0 18px; border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent; color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-label-large); cursor: pointer;
+  transition: background-color var(--md-sys-motion-standard), border-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.wallpaper-btn:hover { border-color: #027aff; color: #006ae0; }
-.wallpaper-btn--primary { background: #027aff; border-color: #027aff; color: #fff; }
-.wallpaper-btn--primary:hover { background: #0268d9; color: #fff; }
-.wallpaper-btn--open { background: #027aff; border-color: #027aff; color: #fff; }
+.wallpaper-btn:hover { background: var(--md-sys-state-hover); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); }
+.wallpaper-btn:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.wallpaper-btn--primary, .wallpaper-btn--open {
+  background: var(--md-sys-color-primary); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);
+}
+.wallpaper-btn--primary:hover, .wallpaper-btn--open:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 88%, var(--md-sys-color-on-primary));
+  color: var(--md-sys-color-on-primary);
+}
 /* 关于 - 隐私政策 */
 .about-privacy {
   margin-top: 10px; max-width: 420px; font-size: 11.5px; color: #9099a8;
@@ -806,34 +838,50 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 /* 关于 */
 .about-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0 8px; }
 .about-logo {
-  width: 52px; height: 52px; border-radius: 14px; background: #027aff; color: #fff;
+  width: 52px; height: 52px; border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);
   display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800;
 }
-.about-name { font-size: 15px; font-weight: 700; color: #1f2329; }
-.about-desc { font-size: 12px; color: #5c6673; text-align: center; max-width: 360px; line-height: 1.6; }
-.about-meta { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; color: #9099a8; margin-top: 6px; }
-.about-meta a { color: #027aff; text-decoration: none; }
+.about-name { font: var(--md-sys-typescale-title-medium); color: var(--md-sys-color-on-surface); }
+.about-desc { font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-on-surface-variant); text-align: center; max-width: 360px; line-height: 1.6; }
+.about-meta { display: flex; flex-direction: column; align-items: center; gap: 4px; font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-outline); margin-top: 6px; }
+.about-meta a { color: var(--md-sys-color-primary); text-decoration: none; }
 
 .ghost-btn {
-  display: inline-flex; align-items: center; gap: 5px; border: 1px solid #dfe3e9;
-  background: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; color: #1f2329;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 40px; padding: 0 16px; border: 1px solid var(--md-sys-color-outline);
+  background: transparent; border-radius: var(--md-sys-shape-corner-full);
+  cursor: pointer; font: var(--md-sys-typescale-label-large); color: var(--md-sys-color-on-surface);
+  transition: background-color var(--md-sys-motion-standard), border-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.ghost-btn:hover { border-color: #027aff; color: #006ae0; }
-.ghost-btn--active { border-color: #027aff; color: #027aff; }
-.ghost-btn--danger:hover { border-color: #e34d59; color: #e34d59; }
-.slider-row { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: #1f2329; }
+.ghost-btn:hover { background: var(--md-sys-state-hover); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); }
+.ghost-btn:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.ghost-btn--active { border-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); }
+.ghost-btn--danger { color: var(--md-sys-color-error); border-color: var(--md-sys-color-error); }
+.ghost-btn--danger:hover { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); border-color: var(--md-sys-color-error); }
+.slider-row { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-on-surface); }
 .slider-row--wide { grid-template-columns: 92px 1fr 44px; max-width: 420px; }
-.slider-row em { font-style: normal; color: #9099a8; text-align: right; font-size: 11px; }
-.slider-row input[type=range] { width: 100%; }
+.slider-row em { font-style: normal; color: var(--md-sys-color-outline); text-align: right; font: var(--md-sys-typescale-label-large); }
+.slider-row input[type=range] { width: 100%; accent-color: var(--md-sys-color-primary); }
 .mode-switch { display: flex; gap: 4px; flex-wrap: wrap; }
-.mode-switch--cols button { min-width: 34px; }
-/* 左/右切换（侧栏位置、个人中心位置，对齐截图） */
+.mode-switch--cols button { min-width: 40px; }
+/* 左右切换（侧栏位置、个人中心位置） */
 .mode-switch--lr { align-items: center; }
-.lr-label { font-size: 12px; color: #9099a8; padding: 0 2px; }
-.lr-label:first-child { color: #027aff; }
-.layout-hint { font-size: 11px; color: #9099a8; line-height: 1.5; margin-top: 2px; }
-.mode-switch button { border: 1px solid #dfe3e9; background: #fff; border-radius: 7px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; }
-.mode-switch button.active { border-color: #027aff; color: #006ae0; background: #e1effe; }
+.lr-label { font: var(--md-sys-typescale-label-large); color: var(--md-sys-color-outline); padding: 0 2px; }
+.lr-label:first-child { color: var(--md-sys-color-primary); }
+.layout-hint { font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-outline); line-height: 1.5; margin-top: 2px; }
+.mode-switch button {
+  border: 1px solid var(--md-sys-color-outline); background: transparent;
+  border-radius: var(--md-sys-shape-corner-full); min-height: 36px; padding: 0 12px;
+  cursor: pointer; font: var(--md-sys-typescale-label-large); color: var(--md-sys-color-on-surface);
+  transition: background-color var(--md-sys-motion-standard), border-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
+}
+.mode-switch button:hover { background: var(--md-sys-state-hover); }
+.mode-switch button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.mode-switch button.active {
+  border-color: transparent; color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+}
 .dock-list { display: flex; flex-direction: column; gap: 4px; max-height: 132px; overflow-y: auto; margin-top: 6px; }
 .dock-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .dock-row img { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; }
@@ -845,20 +893,56 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 /* 账号与云同步卡片 */
 .account-card {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin: 6px 0 8px; padding: 12px 14px; border-radius: 12px;
-  background: #f5f7fa;
+  margin: 6px 0 8px; padding: 12px 16px; border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container);
 }
 .account-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .account-dot {
   width: 8px; height: 8px; flex: none; border-radius: 50%;
-  background: #b9bfca;
+  background: var(--md-sys-color-outline);
 }
-.account-status--on .account-dot { background: #12b76a; box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.18); }
-.account-text { font-size: 12px; color: #444c59; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-hint { font-size: 11px; color: #8a93a2; line-height: 1.6; }
+.account-status--on .account-dot { background: var(--md-sys-color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent); }
+.account-text { font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-hint { font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-outline); line-height: 1.6; }
 
 @media (max-width: 720px) {
   .set-window { width: 96vw; height: 92vh; }
   .set-menu { width: 140px; }
+}
+
+/* 紧凑窗口：M3 full-screen dialog。菜单从侧栏改为顶部横向可滚动导航。 */
+@media (max-width: 640px) {
+  .set-overlay { padding: 0; }
+  .set-window {
+    width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+    border-radius: 0; border: 0; box-shadow: none;
+  }
+  .set-window--zoom { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; }
+  .set-layout { flex-direction: column; }
+  .set-lights { display: none; }
+  .set-close {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: absolute; top: 8px; right: 8px; z-index: 20;
+    width: 40px; height: 40px; border: 0; border-radius: var(--md-sys-shape-corner-full);
+    background: transparent; color: var(--md-sys-color-on-surface-variant);
+    font-size: 18px; cursor: pointer;
+  }
+  .set-close:hover { background: var(--md-sys-state-hover); }
+  .set-close:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+  .set-menu {
+    width: 100%; flex-direction: row; align-items: center;
+    gap: 2px; padding: 8px 60px 8px 8px;
+    border-right: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .set-menu::-webkit-scrollbar { display: none; }
+  .set-user { padding: 0 4px 0 0; flex: none; }
+  .set-user__avatar { width: 32px; height: 32px; }
+  .set-user__name { display: none; }
+  .set-menu__item {
+    width: auto; flex: none; min-height: 40px; padding: 0 8px;
+    gap: 6px; font-size: 14px; white-space: nowrap;
+  }
+  .settings-body { padding: 16px; }
 }
 </style>

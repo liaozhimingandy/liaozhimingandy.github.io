@@ -649,9 +649,9 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   .desk-item--editing :deep(.nav-card) { touch-action: manipulation; }
 }
 .desk-item--dragging { opacity: 0.35; }
-.desk-item--selected { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
+.desk-item--selected { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 /* 拖拽图标悬停文件夹：高亮提示「松手收纳」 */
-.desk-item--folder-target { outline: 2px dashed var(--td-brand-color); outline-offset: 2px; }
+.desk-item--folder-target { outline: 2px dashed var(--nav-primary); outline-offset: 2px; }
 .desk-item--folder-target :deep(.nav-card) { transform: scale(1.04); }
 
 /* TransitionGroup FLIP：重排时平滑移动（对齐 WeTab list-move .3s） */
@@ -667,52 +667,57 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 .desk-pager {
   position: fixed;
   left: 50%;
-  bottom: 76px;
+  bottom: 94px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 5px;
   z-index: 39;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.22);
+  padding: 4px 8px;
+  border-radius: var(--nav-shape-full);
+  background: var(--nav-surface-high);
+  border: 1px solid var(--nav-outline);
+  box-shadow: var(--nav-elevation-1);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 .desk-pager__nav {
   border: 0; background: none; cursor: pointer;
-  color: rgba(255, 255, 255, 0.85); font-size: 14px; line-height: 1;
-  padding: 2px 4px; border-radius: 6px;
+  color: var(--nav-text-2); font-size: 14px; line-height: 1;
+  min-width: 32px; min-height: 32px; border-radius: var(--nav-shape-full);
 }
+.desk-pager__nav:hover { background: var(--nav-state-hover); color: var(--nav-text); }
+.desk-pager__nav:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .desk-pager__nav:disabled { opacity: 0.3; cursor: default; }
 .desk-pager__dot {
   border: 0; padding: 0; cursor: pointer;
-  width: 6px; height: 6px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.4);
-  transition: all 0.18s ease;
+  width: 8px; height: 8px; border-radius: var(--nav-shape-full);
+  background: var(--nav-text-3);
+  transition: width var(--md-sys-motion-standard), background-color var(--md-sys-motion-standard);
 }
-.desk-pager__dot--on { width: 16px; background: #fff; }
+.desk-pager__dot:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
+.desk-pager__dot--on { width: 18px; background: var(--nav-primary); }
 
-/* 拖拽驻留提示条：出现在屏幕上缘/翻页条上方，蓝色药丸醒目但不抢焦点 */
+/* 拖拽驻留提示条：M3 primaryContainer toast */
 .desk-edge-hint {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
   pointer-events: none;
-  padding: 4px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #fff;
+  padding: 8px 16px;
+  border-radius: var(--nav-shape-full);
+  font: var(--md-sys-typescale-label-large);
+  color: var(--nav-on-primary-container);
   white-space: nowrap;
   user-select: none;
-  background: rgba(2, 122, 255, 0.88);
-  box-shadow: 0 6px 18px rgba(2, 122, 255, 0.35);
-  animation: edge-hint-in 0.16s ease;
+  background: var(--nav-primary-container);
+  border: 1px solid var(--nav-primary);
+  box-shadow: var(--nav-elevation-2);
+  animation: edge-hint-in var(--md-sys-motion-standard);
 }
 .desk-edge-hint--prev { top: 16px; }
-.desk-edge-hint--next { bottom: 112px; }
+.desk-edge-hint--next { bottom: 126px; }
 @keyframes edge-hint-in {
   from { opacity: 0; transform: translate(-50%, -4px); }
 }
@@ -733,14 +738,14 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
   aspect-ratio: 1;
   max-width: 100%;
   border-radius: var(--icon-radius, calc(var(--app-icon-size, 60px) * 0.3));
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
+  background: var(--md-sys-color-surface-container-lowest);
+  box-shadow: var(--nav-elevation-1);
   /* grid 双轴居中：加号在白块内水平垂直都精确居中（flex 行内基线可能带来偏移） */
   display: grid;
   place-items: center;
   font-size: calc(var(--app-icon-size, 60px) * 0.36);
-  color: #027aff;
-  transition: transform 0.15s ease;
+  color: var(--nav-primary);
+  transition: transform var(--md-sys-motion-standard);
 }
 .desk-add__icon :deep(svg) { display: block; }
 .desk-add:hover .desk-add__icon { transform: scale(1.06); }
@@ -757,24 +762,28 @@ function startSpanResize(e: PointerEvent, card: NavCardType): void {
 .nav-empty {
   position: absolute;
   inset: 24px 0 auto 0;
-  min-height: 220px;
+  min-height: 240px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border: 1px dashed rgba(255, 255, 255, 0.45);
-  border-radius: 18px;
-  color: rgba(255, 255, 255, 0.9);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  gap: 8px;
+  border: 1px dashed var(--nav-outline);
+  border-radius: var(--nav-shape-xl);
+  background: var(--nav-surface);
+  color: var(--nav-text);
+  box-shadow: var(--nav-elevation-1);
   pointer-events: auto;
 }
-.nav-empty__icon { font-size: 34px; opacity: 0.85; }
-.nav-empty__title { font-size: 15px; font-weight: 600; }
-.nav-empty__hint { font-size: 12px; opacity: 0.8; }
+.nav-empty__icon { font-size: 36px; opacity: 0.8; color: var(--nav-primary); }
+.nav-empty__title { font: var(--md-sys-typescale-title-medium); }
+.nav-empty__hint { font: var(--md-sys-typescale-body-medium); color: var(--nav-text-2); }
 .nav-empty__cta {
-  margin-top: 8px; border: 0; border-radius: 999px; cursor: pointer;
-  padding: 7px 16px; font-size: 12.5px; font-weight: 600;
-  background: #027aff; color: #fff; box-shadow: 0 6px 16px rgba(2, 122, 255, 0.3);
+  margin-top: 12px; border: 0; border-radius: var(--nav-shape-full); cursor: pointer;
+  min-height: 40px; padding: 0 20px; font: var(--md-sys-typescale-label-large);
+  background: var(--nav-primary); color: var(--nav-on-primary);
+  box-shadow: var(--nav-elevation-1);
 }
+.nav-empty__cta:hover { background: color-mix(in srgb, var(--nav-primary) 88%, var(--nav-on-primary)); }
+.nav-empty__cta:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 </style>

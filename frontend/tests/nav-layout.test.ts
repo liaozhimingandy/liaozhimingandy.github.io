@@ -791,7 +791,7 @@ test('移动端栅格模式：断点常量 + 视口检测 + 画布/侧栏/分类
   assert.match(view, /mobile-boards__toggle/, '点「全部分类」可展开')
   assert.match(view, /mobile-boards__sheet/, '展开后的完整分类网格')
   assert.match(view, /\.mobile-boards \{[\s\S]{0,160}position: absolute/, '分类条与右上角工具簇同排')
-  assert.match(view, /right: 236px/, '为悬浮工具簇预留横向空间')
+  assert.match(view, /right: 276px/, '为悬浮工具簇预留横向空间（含移动端设置入口）')
   assert.match(view, /width: calc\(100vw - 24px\)/, '展开面板按整屏宽度铺开')
   assert.match(view, /function selectMobileBoard/, '选择分类后自动收起')
   assert.match(view, /safe-area-inset-bottom/, '底部安全区适配（iPhone 刘海/横条）')
@@ -974,7 +974,7 @@ test('第三十轮：翻页指示条钉底贴近 Dock + 拖拽跨页（边缘停
   const canvas = read('navigation/components/NavCanvas.vue')
   // 指示条 fixed 钉在视口底部、Dock 顶缘（14+54=68px）上方，不随画布内容高度浮动
   assert.match(canvas, /\.desk-pager \{\n  position: fixed;/, '指示条 fixed 钉底')
-  assert.match(canvas, /bottom: 76px;/, '指示条贴近 Dock 上缘')
+  assert.match(canvas, /bottom: 94px;/, '指示条贴近 M3 Dock 上缘')
   // 拖拽跨页：window 级 dragover 边缘带检测 + 停留计时 + 搬移到目标页末尾
   assert.match(canvas, /onWindowDragOver/, 'window 级拖拽边缘检测')
   assert.match(canvas, /relocateDraggedToPage/, '被拖卡片搬移到目标页')
@@ -1074,7 +1074,7 @@ test('第三十七轮：favicon.im 占位假图 naturalWidth=0 识别 + 左侧�
   assert.match(sidebar, /width: 72px/, '侧栏随 16px 字体加宽')
   assert.match(sidebar, /size="20px"/, '分类图标放大')
   const settings = read('navigation/components/SettingsDialog.vue')
-  assert.match(settings, /font-size: 16px; color: #3d4854/, '设置弹窗左侧菜单 16px 字体')
+  assert.match(settings, /font-size: 16px; color: var\(--md-sys-color-on-surface-variant\)/, '设置弹窗左侧菜单 16px 字体 + M3 语义色')
   const home = read('navigation/views/NavHomeView.vue')
   assert.match(home, /padding: 0 var\(--desk-margin, 72px\) 12px calc\(80px \+ var\(--desk-margin, 72px\)\)/, '主区顶部不留白，首行与画布顶边对齐；两侧留白走设置变量')
   assert.match(home, /'--desk-margin': `\$\{nav\.settings\.value\.deskMargin\}px`/, '两侧留白设置注入 CSS 变量')

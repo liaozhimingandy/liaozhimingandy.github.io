@@ -5,13 +5,15 @@
  * 品牌 Logo 移至左侧贴边栏顶部。
  */
 import { useRouter } from 'vue-router'
-import { AppIcon, CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon } from 'tdesign-icons-vue-next'
+import { AppIcon, CheckIcon, DashboardIcon, EditIcon, ImageIcon, MoveIcon, SettingIcon } from 'tdesign-icons-vue-next'
 
 defineProps<{
   editing: boolean
   saveError: string
   /** 当前布局模式：full=完整 simple=简洁（按钮切到另一种） */
   layout: 'full' | 'simple'
+  /** 移动端没有左侧栏时，在顶部补一个设置入口。 */
+  showSettings?: boolean
 }>()
 
 const router = useRouter()
@@ -26,71 +28,123 @@ const emit = defineEmits<{
 
 <template>
   <header class="wt-topbar">
-    <div class="wt-topbar__actions">
+    <div class="wt-topbar__actions" role="toolbar" aria-label="页面操作">
       <span v-if="saveError" class="wt-topbar__error" :title="saveError">保存异常</span>
       <button
         class="wt-topbar__btn"
+        type="button"
+        :aria-label="layout === 'full' ? '切换到简洁模式' : '切换到完整模式'"
         :title="layout === 'full' ? '切换到简洁模式（纯壁纸 + 时钟 + 搜索）' : '切换到完整模式（卡片画布 + Dock）'"
         @click="emit('toggle-layout')"
       >
-        <DashboardIcon size="15px" />
+        <DashboardIcon size="16px" />
       </button>
       <button
         v-if="editing"
         class="wt-topbar__btn wt-topbar__btn--arrange"
+        type="button"
+        aria-label="一键整理"
         title="一键整理（苹果风格：大件有序、图标汇聚成整齐方阵）"
         @click="emit('arrange')"
       >
-        <MoveIcon size="15px" />
+        <MoveIcon size="16px" />
       </button>
       <button
         class="wt-topbar__btn wt-topbar__btn--edit"
         :class="{ 'wt-topbar__btn--done': editing }"
+        type="button"
+        :aria-label="editing ? '完成编辑' : '进入编辑'"
         :title="editing ? '完成编辑' : '进入编辑（拖拽卡片、调整布局）'"
         @click="emit('toggle-edit')"
       >
-        <CheckIcon v-if="editing" size="15px" />
-        <EditIcon v-else size="15px" />
+        <CheckIcon v-if="editing" size="16px" />
+        <EditIcon v-else size="16px" />
       </button>
-      <button class="wt-topbar__btn" title="Widget Studio（开发自己的小组件）" @click="router.push('/widget-studio/')">
+      <button
+        class="wt-topbar__btn"
+        type="button"
+        aria-label="打开小组件工作室"
+        title="Widget Studio（开发自己的小组件）"
+        @click="router.push('/widget-studio/')"
+      >
         <AppIcon size="16px" />
       </button>
-      <button class="wt-topbar__btn" title="壁纸" @click="emit('open-settings', 'wallpaper')">
+      <button
+        class="wt-topbar__btn"
+        type="button"
+        aria-label="打开壁纸设置"
+        title="壁纸"
+        @click="emit('open-settings', 'wallpaper')"
+      >
         <ImageIcon size="16px" />
       </button>
-      <!-- 设置入口收敛到左侧栏底部（右上角不再重复放置） -->
+      <button
+        v-if="showSettings"
+        class="wt-topbar__btn"
+        type="button"
+        aria-label="打开设置"
+        title="设置"
+        @click="emit('open-settings', 'general')"
+      >
+        <SettingIcon size="16px" />
+      </button>
+      <!-- 桌面端设置入口在左侧栏底部；移动端无侧栏时由上方按钮补位。 -->
     </div>
   </header>
 </template>
 
 <style scoped>
-/* 右上角悬浮图标组：不再铺满通栏，与壁纸直接融合 */
+/* M3 顶栏工具簇：surfaceContainerHigh + outlineVariant，形状用 large，不再堆阴影。 */
 .wt-topbar {
   position: fixed; top: 12px; right: 14px; z-index: 46;
   display: flex; align-items: center;
 }
 .wt-topbar__actions {
-  display: flex; align-items: center; gap: 6px;
-  padding: 5px 7px; border-radius: 999px;
-  background: rgba(17, 21, 28, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px; border-radius: var(--nav-shape-lg);
+  background: var(--nav-surface-high);
+  border: 1px solid var(--nav-outline);
+  box-shadow: var(--nav-elevation-1);
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
-.wt-topbar__error { font-size: 11px; color: #ffb4be; padding: 0 4px; }
-.wt-topbar__btn {
-  width: 32px; height: 32px; border: 0; border-radius: 999px; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: rgba(255, 255, 255, 0.85);
+.wt-topbar__error {
+  max-width: 88px; padding: 4px 8px; border-radius: var(--nav-shape-full);
+  background: var(--nav-error-container); color: var(--nav-on-error-container);
+  font: var(--md-sys-typescale-label-large); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
 }
-.wt-topbar__btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
-.wt-topbar__btn--edit { background: rgba(2, 122, 255, 0.9); color: #fff; }
-.wt-topbar__btn--edit:hover { background: #0268d9; color: #fff; }
-.wt-topbar__btn--done { background: #0a8756; }
+.wt-topbar__btn {
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--nav-shape-full); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--nav-text-2);
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard),
+    box-shadow var(--md-sys-motion-standard);
+}
+.wt-topbar__btn:hover {
+  background: var(--nav-state-hover); color: var(--nav-text);
+  box-shadow: inset 0 0 0 999px transparent;
+}
+.wt-topbar__btn:active { background: var(--nav-state-pressed); }
+.wt-topbar__btn:focus-visible {
+  outline: 2px solid var(--nav-primary);
+  outline-offset: 2px;
+}
+/* 编辑态是主操作：filled icon button（primary / onPrimary）。 */
+.wt-topbar__btn--edit,
+.wt-topbar__btn--done {
+  background: var(--nav-primary); color: var(--nav-on-primary);
+}
+.wt-topbar__btn--edit:hover,
+.wt-topbar__btn--done:hover {
+  background: color-mix(in srgb, var(--nav-primary) 88%, var(--nav-on-primary));
+  color: var(--nav-on-primary);
+}
 
-/* 移动端：贴边更紧 + 按钮加触摸热区（视觉缩小、命中区保持 ≥40px） */
+/* 移动端：贴边更紧；视觉 40、命中 44，仍高于旧版。 */
 @media (max-width: 768px) {
   .wt-topbar { top: calc(8px + env(safe-area-inset-top, 0px)); right: 10px; }
-  .wt-topbar__btn { width: 36px; height: 36px; }
+  .wt-topbar__actions { gap: 0; padding: 3px; }
+  .wt-topbar__btn { width: 44px; height: 44px; }
 }
 </style>

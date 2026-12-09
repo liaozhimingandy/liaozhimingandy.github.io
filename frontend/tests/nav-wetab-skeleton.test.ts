@@ -26,13 +26,14 @@ test('WeTab 五区骨架组件齐备且旧编辑面板已退役', () => {
   assert.ok(!existsSync(`${ROOT}/src/navigation/components/EditPanel.vue`), '旧编辑面板应已删除')
 })
 
-test('右上角工具簇：编辑/壁纸/设置图标悬浮，不再有通栏搜索', () => {
+test('右上角工具簇：编辑/壁纸图标悬浮，移动端补设置入口，不再有通栏搜索', () => {
   const topbar = read('navigation/components/TopBar.vue')
   assert.match(topbar, /wt-topbar__actions/)
   assert.match(topbar, /position: fixed; top: 12px; right: 14px/, '右上角悬浮，非通栏')
-  assert.match(topbar, /open-settings/, '壁纸快捷入口（设置已收敛到侧栏）')
+  assert.match(topbar, /open-settings/, '壁纸快捷入口')
   assert.match(topbar, /toggle-edit/, '编辑/完成切换')
-  assert.doesNotMatch(topbar, /SettingIcon/, '右上角不重复放设置按钮')
+  assert.match(topbar, /v-if="showSettings"/, '设置按钮仅在移动端补位')
+  assert.match(topbar, /aria-label="打开设置"/, '移动端设置入口可读')
   assert.doesNotMatch(topbar, /SearchBar/, '搜索已移到时钟下方居中')
 })
 

@@ -142,6 +142,8 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
         v-for="(link, index) in settings.dockLinks"
         :key="link.url"
         class="wt-dock__item"
+        type="button"
+        :aria-label="link.title"
         :class="{
           'wt-dock__item--dragging': draggingUrl === link.url,
           'wt-dock__item--drop-target': dropIndex === index && draggingUrl !== link.url,
@@ -179,7 +181,9 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
       <span class="wt-dock__divider" />
       <button
         class="wt-dock__trash"
+        type="button"
         :class="{ 'wt-dock__trash--hot': trashHot }"
+        aria-label="移除 Dock 图标"
         title="把图标拖到这里移除"
         @dragover.stop.prevent="trashHot = true"
         @dragleave.stop.prevent="trashHot = false"
@@ -198,6 +202,8 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
     >
       <button
         class="wt-dock__minimized"
+        type="button"
+        :aria-label="minimizedTitle"
         :title="minimizedTitle"
         @click="emit('restore-minimized')"
       >
@@ -209,57 +215,63 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
 </template>
 
 <style scoped>
-/* 两个独立 Dock：收藏 Dock 居中，最小化 Dock 单独停在右侧 */
+/* M3 悬浮 Dock：surfaceContainerHigh + large shape；容器负责层级，图标本身不再堆阴影。 */
 .wt-dock-group {
-  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 38;
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 38;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   max-width: calc(100vw - 16px);
 }
 .wt-dock {
-  max-width: min(calc(100vw - 78px), 760px); min-width: 0; height: 54px; box-sizing: border-box;
-  padding: 0 10px; border-radius: 20px;
-  background: rgba(17, 21, 28, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  max-width: min(calc(100vw - 84px), 780px); min-width: 0; height: 64px; box-sizing: border-box;
+  padding: 0 12px; border-radius: var(--nav-shape-xl);
+  background: var(--nav-surface-high);
+  border: 1px solid var(--nav-outline);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.3);
+  box-shadow: var(--nav-elevation-2);
   display: flex; align-items: center;
-  transition: box-shadow 0.2s ease, background 0.2s ease;
+  transition: box-shadow var(--md-sys-motion-standard), background-color var(--md-sys-motion-standard),
+    border-color var(--md-sys-motion-standard);
 }
 .wt-dock--solo {
-  flex: none; width: 54px; padding: 0 8px; justify-content: center; border-radius: 18px;
+  flex: none; width: 64px; padding: 0 8px; justify-content: center;
 }
-.wt-dock--editing { border: 1px dashed rgba(120, 190, 255, 0.65); }
-.wt-dock--drop { background: rgba(2, 122, 255, 0.35); border-color: #5db1ff; }
+.wt-dock--editing { border: 1px dashed var(--nav-primary); }
+.wt-dock--drop { background: var(--nav-primary-container); border-color: var(--nav-primary); }
 .wt-dock__inner {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 8px;
   overflow-x: auto; max-width: 100%; padding: 2px;
 }
 .wt-dock__item {
-  width: 38px; height: 38px; flex: none; border: 0; border-radius: 11px; cursor: pointer;
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--nav-shape-md); cursor: pointer;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
-  background: rgba(255, 255, 255, 0.92); color: #027aff; font-weight: 700; font-size: 16px;
-  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.18);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--nav-primary); font: var(--md-sys-typescale-title-medium);
+  box-shadow: var(--nav-elevation-1);
+  transition: transform var(--md-sys-motion-standard), box-shadow var(--md-sys-motion-standard),
+    background-color var(--md-sys-motion-standard);
 }
-.wt-dock__item:hover { transform: translateY(-4px) scale(1.08); box-shadow: 0 10px 18px rgba(15, 23, 42, 0.26); }
+.wt-dock__item:hover { transform: translateY(-2px) scale(1.04); box-shadow: var(--nav-elevation-2); }
+.wt-dock__item:active { transform: scale(0.98); }
+.wt-dock__item:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .wt-dock__item--dragging { opacity: 0.4; }
 .wt-dock__item--drop-target {
-  box-shadow: 0 0 0 3px rgba(93, 177, 255, 0.95), 0 6px 14px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 0 0 2px var(--nav-primary), var(--nav-elevation-2);
 }
 .wt-dock__item img { width: 100%; height: 100%; object-fit: cover; }
 .wt-dock__minimized {
-  position: relative; width: 38px; height: 38px; flex: none; border: 0; border-radius: 11px; cursor: pointer;
+  position: relative; width: 44px; height: 44px; flex: none; border: 0;
+  border-radius: var(--nav-shape-md); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, 0.92); color: #027aff;
-  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.18);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  background: var(--md-sys-color-surface-container-lowest); color: var(--nav-primary);
+  box-shadow: var(--nav-elevation-1);
+  transition: transform var(--md-sys-motion-standard), box-shadow var(--md-sys-motion-standard);
 }
-.wt-dock__minimized:hover { transform: translateY(-4px) scale(1.08); box-shadow: 0 10px 18px rgba(15, 23, 42, 0.26); }
+.wt-dock__minimized:hover { transform: translateY(-2px) scale(1.04); box-shadow: var(--nav-elevation-2); }
+.wt-dock__minimized:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .wt-dock__minimized-dot {
-  position: absolute; left: 50%; bottom: -4px; width: 3px; height: 3px; margin-left: -1.5px;
-  border-radius: 50%; background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 0 4px rgba(0, 0, 0, 0.35);
+  position: absolute; left: 50%; bottom: -4px; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: var(--nav-primary);
 }
 /* 加载中视觉隐藏图片，避免破图 X；骨架图呼吸微光 */
 .wt-dock__img--hidden { opacity: 0; }
@@ -273,32 +285,33 @@ function onIconLoad(link: DockLink, naturalWidth?: number): void {
   from { background-position: 180% 0; }
   to { background-position: -80% 0; }
 }
-.wt-dock__empty { font-size: 11px; color: rgba(255, 255, 255, 0.75); padding: 0 8px; white-space: nowrap; }
-.wt-dock__divider { width: 1px; height: 26px; flex: none; background: rgba(255, 255, 255, 0.25); }
+.wt-dock__empty { font: var(--md-sys-typescale-body-medium); color: var(--nav-text-2); padding: 0 8px; white-space: nowrap; }
+.wt-dock__divider { width: 1px; height: 28px; flex: none; background: var(--nav-outline); }
 .wt-dock__trash {
-  width: 38px; height: 38px; flex: none; border: 0; border-radius: 11px; cursor: pointer;
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: var(--nav-shape-md); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  background: transparent; color: rgba(255, 255, 255, 0.7);
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  background: transparent; color: var(--nav-text-2);
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard),
+    transform var(--md-sys-motion-standard);
 }
-.wt-dock__trash:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-.wt-dock__trash--hot { background: rgba(227, 77, 89, 0.85); color: #fff; transform: scale(1.1); }
+.wt-dock__trash:hover { background: var(--nav-state-hover); color: var(--nav-text); }
+.wt-dock__trash:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
+.wt-dock__trash--hot { background: var(--nav-error-container); color: var(--nav-on-error-container); transform: scale(1.06); }
 
-:global(.nav-page--dark) .wt-dock { background: rgba(24, 29, 38, 0.66); }
-
-/* 移动端：缩小尺寸并抬高，给左下角备案号让位；适配 iPhone 底部安全区 */
+/* 移动端：保留 M3 触控尺寸，抬高避开底部安全区。 */
 @media (max-width: 768px) {
   .wt-dock-group {
     bottom: calc(22px + env(safe-area-inset-bottom, 0px));
     gap: 6px;
   }
   .wt-dock {
-    height: 44px;
-    max-width: calc(100vw - 58px);
+    height: 52px;
+    max-width: calc(100vw - 64px);
+    padding: 0 8px;
   }
-  .wt-dock--solo { width: 44px; padding: 0 7px; }
-  .wt-dock__item { width: 30px; height: 30px; border-radius: 9px; }
-  .wt-dock__minimized { width: 30px; height: 30px; border-radius: 9px; }
-  .wt-dock__trash { width: 30px; height: 30px; border-radius: 9px; }
+  .wt-dock--solo { width: 52px; padding: 0 4px; }
+  .wt-dock__item { width: 40px; height: 40px; }
+  .wt-dock__minimized { width: 40px; height: 40px; }
+  .wt-dock__trash { width: 40px; height: 40px; }
 }
 </style>

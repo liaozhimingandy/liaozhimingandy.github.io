@@ -91,8 +91,13 @@ function open(): void {
       'nav-card--widget': card.kind === 'widget',
     }"
     :style="{ '--card-opacity': cardOpacity, '--card-radius': `${cardRadius}px`, width: '100%', height: '100%' }"
+    :role="!editing && card.kind === 'link' ? 'link' : undefined"
+    :tabindex="!editing && card.kind === 'link' ? 0 : undefined"
+    :aria-label="!editing && card.kind === 'link' ? (card.title || link.siteTitle || hostnameOf(link.url)) : undefined"
     @contextmenu.stop="emit('contextmenu', $event)"
     @click="open"
+    @keydown.enter="open"
+    @keydown.space.prevent="open"
     @dblclick.stop="editing && emit('edit')"
   >
     <!-- 网址链接卡片 -->
@@ -137,8 +142,8 @@ function open(): void {
     <!-- 编辑态：操作条 + 拖拽把手 + 缩放手柄 -->
     <template v-if="editing">
       <div class="card-tools" @pointerdown.stop @click.stop>
-        <button class="card-tool" title="编辑内容" @click="emit('edit')"><EditIcon size="14px" /></button>
-        <button class="card-tool card-tool--danger" title="删除卡片" @click="emit('remove')"><DeleteIcon size="14px" /></button>
+        <button class="card-tool" type="button" aria-label="编辑内容" title="编辑内容" @click="emit('edit')"><EditIcon size="14px" /></button>
+        <button class="card-tool card-tool--danger" type="button" aria-label="删除卡片" title="删除卡片" @click="emit('remove')"><DeleteIcon size="14px" /></button>
       </div>
       <div class="card-resize-handle" title="拖动调整大小" @pointerdown.stop="emit('pointerdown-resize', $event)" />
     </template>
@@ -155,14 +160,20 @@ function open(): void {
   /* 不给卡片描边：靠毛玻璃背景 + 投影区分层级（用户要求去掉格子外层线框） */
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  /* M3：层级优先靠 tonal surface，阴影只保留 elevation-1。 */
+  box-shadow: var(--nav-elevation-1);
   color: var(--nav-text);
   opacity: var(--card-opacity);
-  transition: box-shadow 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+  transition: box-shadow var(--md-sys-motion-standard), transform var(--md-sys-motion-standard),
+    opacity var(--md-sys-motion-standard);
   overflow: hidden;
 }
 .nav-card--link { cursor: pointer; }
-.nav-card--link:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+.nav-card--link:hover { transform: translateY(-2px); box-shadow: var(--nav-elevation-2); }
+.nav-card--link:focus-visible {
+  outline: 2px solid var(--nav-primary);
+  outline-offset: 3px;
+}
 /* 组件卡片：外壳只负责格子定位，背景/阴影落在「组件实际占位」上；
    组件高度 = 所占行高 - 最后一行图标文字带，名称与最后一行图标名称同基线 */
 .nav-card--widget {
@@ -182,11 +193,11 @@ function open(): void {
   background: var(--nav-card-bg);
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
-  transition: box-shadow 0.18s ease;
+  box-shadow: var(--nav-elevation-1);
+  transition: box-shadow var(--md-sys-motion-standard);
 }
 .nav-card--widget:hover { transform: translateY(-2px); }
-.nav-card--widget:hover::before { box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); }
+.nav-card--widget:hover::before { box-shadow: var(--nav-elevation-2); }
 .nav-card--widget .card-tools,
 .nav-card--widget .card-resize-handle { z-index: 3; }
 .widget-label {
@@ -217,7 +228,7 @@ function open(): void {
 .nav-card--app:hover { transform: translateY(-2px); }
 .nav-card--app .card-tools { background: rgba(255, 255, 255, 0.9); }
 .nav-card--editing { cursor: grab; }
-.nav-card--selected { outline: 2px solid var(--td-brand-color); outline-offset: 2px; }
+.nav-card--selected { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
 .link-inner { display: flex; align-items: center; gap: 11px; height: 100%; }
 /* 1x1 图标格（对齐 itab）：格子即图标 —— 图标填满整格（格子内间距 0），
@@ -230,7 +241,7 @@ function open(): void {
   border-radius: var(--icon-radius, 12px);
   display: flex; align-items: center; justify-content: center;
   background: var(--icon-bg-color, var(--nav-icon-bg));
-  color: var(--icon-font-color, var(--td-brand-color));
+  color: var(--icon-font-color, var(--nav-primary));
   font-weight: 700; font-size: 18px; overflow: hidden;
 }
 /* 1x1 应用图标：填满格子（高 = 格高，宽 = 高的正方形），上限走设置变量（默认 80px = 格高即填满） */
@@ -238,7 +249,7 @@ function open(): void {
   width: auto; height: min(100%, var(--app-icon-size, 60px));
   aspect-ratio: 1; max-width: 100%;
   border-radius: var(--icon-radius, calc(var(--app-icon-size, 60px) * 0.3));
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--nav-elevation-1);
 }
 .link-icon img { width: 100%; height: 100%; object-fit: contain; }
 /* 加载中视觉隐藏图片（布局仍在，避免破图 X 出现） */
@@ -271,14 +282,17 @@ function open(): void {
 }
 .link-url { font-size: 10.5px; color: var(--nav-text-2); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.card-tools { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
-.nav-card:hover .card-tools, .nav-card--selected .card-tools { opacity: 1; }
+.card-tools { position: absolute; top: 5px; right: 5px; display: flex; gap: 2px; opacity: 0; transition: opacity var(--md-sys-motion-standard); }
+.nav-card:hover .card-tools, .nav-card--selected .card-tools, .nav-card:focus-within .card-tools { opacity: 1; }
 .card-tool {
-  border: 0; background: var(--nav-tool-bg); color: var(--nav-text);
-  border-radius: 6px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--nav-outline); background: var(--nav-tool-bg); color: var(--nav-text);
+  border-radius: var(--nav-shape-full); width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
   cursor: pointer;
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.card-tool--danger:hover { color: #e34d59; }
+.card-tool:hover { background: var(--nav-state-hover); }
+.card-tool--danger:hover { background: var(--nav-error-container); color: var(--nav-on-error-container); }
 .nav-card--editing .card-resize-handle {
   position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, var(--td-brand-color) 50%);

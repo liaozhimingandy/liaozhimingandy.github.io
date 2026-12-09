@@ -14,11 +14,11 @@ const emit = defineEmits<{
 
 <template>
   <div class="mac-lights">
-    <button class="mac-light mac-light--min" title="最小化" @click="emit('minimize')"><span>—</span></button>
-    <button class="mac-light mac-light--zoom" :title="zoomed ? '还原' : '放大'" @click="emit('zoom')">
+    <button type="button" class="mac-light mac-light--min" aria-label="最小化设置窗口" title="最小化" @click="emit('minimize')"><span>—</span></button>
+    <button type="button" class="mac-light mac-light--zoom" :aria-label="zoomed ? '还原设置窗口' : '放大设置窗口'" :title="zoomed ? '还原' : '放大'" @click="emit('zoom')">
       <span>{{ zoomed ? '−' : '⤢' }}</span>
     </button>
-    <button class="mac-light mac-light--close" title="关闭" @click="emit('close')"><span>✕</span></button>
+    <button type="button" class="mac-light mac-light--close" aria-label="关闭设置窗口" title="关闭" @click="emit('close')"><span>✕</span></button>
   </div>
 </template>
 

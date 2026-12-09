@@ -77,6 +77,7 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
   <div
     class="folder-dialog"
     role="dialog"
+    aria-modal="false"
     :aria-label="title"
   >
     <section ref="panelEl" class="folder-dialog__panel">
@@ -85,7 +86,7 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
           <h2>{{ title }}</h2>
           <p>{{ countText }} · 拖到弹层外可移出文件夹</p>
         </div>
-        <button type="button" class="folder-dialog__close" title="关闭文件夹" @click="emit('close')">
+        <button type="button" class="folder-dialog__close" aria-label="关闭文件夹" title="关闭文件夹" @click="emit('close')">
           <CloseIcon size="18px" />
         </button>
       </header>
@@ -97,6 +98,7 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
           type="button"
           class="folder-dialog__item"
           draggable="true"
+          :aria-label="link.title"
           :title="`${link.title}（点击打开，拖到弹层外移出）`"
           @dragstart="onDragStart($event, link)"
           @click="emit('open-link', link.url)"
@@ -137,60 +139,61 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
   /* 非模态：只有面板接收指针，页面其他区域仍可点击/拖动；点外部由文档监听关闭。 */
   pointer-events: none;
 }
+/* M3 dialog surface：extra-large shape、tonal surface、elevation-3。 */
 .folder-dialog__panel {
   position: relative;
-  width: min(92vw, 460px);
-  max-height: min(72vh, 560px);
+  width: min(92vw, 480px);
+  max-height: min(76vh, 600px);
   display: flex;
   flex-direction: column;
-  padding: 16px;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(22, 27, 38, 0.9);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.38);
+  padding: 20px;
+  border-radius: var(--nav-shape-xl);
+  border: 1px solid var(--nav-outline);
+  background: var(--nav-surface-high);
+  box-shadow: var(--nav-elevation-3);
   backdrop-filter: blur(28px) saturate(160%);
   -webkit-backdrop-filter: blur(28px) saturate(160%);
-  color: #f8fafc;
+  color: var(--nav-text);
   pointer-events: auto;
-  animation: folder-dialog-in 0.2s ease;
+  animation: folder-dialog-in var(--md-sys-motion-emphasized);
 }
 .folder-dialog__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .folder-dialog__head h2 {
   margin: 0;
-  font-size: 18px;
-  line-height: 1.3;
-  font-weight: 700;
+  font: var(--md-sys-typescale-title-large);
+  color: var(--nav-text);
 }
 .folder-dialog__head p {
   margin: 4px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: rgba(248, 250, 252, 0.62);
+  font: var(--md-sys-typescale-body-medium);
+  color: var(--nav-text-2);
 }
 .folder-dialog__close {
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   flex: none;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--nav-shape-full);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: transparent;
+  color: var(--nav-text-2);
   cursor: pointer;
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard);
 }
-.folder-dialog__close:hover { background: rgba(255, 255, 255, 0.2); }
+.folder-dialog__close:hover { background: var(--nav-state-hover); color: var(--nav-text); }
+.folder-dialog__close:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .folder-dialog__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 8px;
   overflow-y: auto;
   min-height: 0;
   padding: 2px;
@@ -198,30 +201,31 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
 .folder-dialog__item {
   min-width: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--nav-shape-md);
   padding: 10px 6px 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
+  background: transparent;
+  color: var(--nav-text);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   cursor: grab;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background-color var(--md-sys-motion-standard), transform var(--md-sys-motion-standard);
 }
-.folder-dialog__item:hover { background: rgba(255, 255, 255, 0.14); transform: translateY(-2px); }
-.folder-dialog__item:active { cursor: grabbing; }
+.folder-dialog__item:hover { background: var(--nav-state-hover); transform: translateY(-2px); }
+.folder-dialog__item:active { cursor: grabbing; background: var(--nav-state-pressed); }
+.folder-dialog__item:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .folder-dialog__icon {
   position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 13px;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--nav-shape-md);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--md-sys-color-surface-container-lowest);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--nav-elevation-1);
 }
 .folder-dialog__icon img { width: 100%; height: 100%; object-fit: cover; }
 .folder-dialog__img--hidden { opacity: 0; }
@@ -233,18 +237,16 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
   animation: folder-dialog-shimmer 1.4s ease-in-out infinite;
 }
 .folder-dialog__letter {
-  font-size: 18px;
-  font-weight: 700;
-  color: #027aff;
+  font: var(--md-sys-typescale-title-large);
+  color: var(--nav-primary);
 }
 .folder-dialog__name {
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
-  line-height: 1.3;
-  color: rgba(248, 250, 252, 0.86);
+  font: var(--md-sys-typescale-label-large);
+  color: var(--nav-text-2);
 }
 .folder-dialog__empty {
   display: flex;
@@ -252,23 +254,36 @@ function onDragStart(e: DragEvent, link: FolderDialogLink): void {
   align-items: center;
   gap: 6px;
   padding: 34px 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(248, 250, 252, 0.72);
-  font-size: 13px;
+  border-radius: var(--nav-shape-lg);
+  background: var(--md-sys-color-surface-container);
+  color: var(--nav-text-2);
+  font: var(--md-sys-typescale-body-medium);
 }
-.folder-dialog__empty small { font-size: 11px; color: rgba(248, 250, 252, 0.5); }
+.folder-dialog__empty small { font: var(--md-sys-typescale-body-medium); color: var(--nav-text-3); }
 @keyframes folder-dialog-in {
-  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes folder-dialog-shimmer {
   from { background-position: 180% 0; }
   to { background-position: -80% 0; }
 }
-@media (max-width: 768px) {
-  .folder-dialog__panel { width: min(94vw, 420px); padding: 14px; border-radius: 18px; }
-  .folder-dialog__grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
-  .folder-dialog__icon { width: 40px; height: 40px; }
+/* 移动端：M3 bottom sheet，而不是把桌面弹窗缩小。 */
+@media (max-width: 600px) {
+  .folder-dialog { align-items: flex-end; }
+  .folder-dialog__panel {
+    width: 100%;
+    max-height: 78vh;
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--nav-shape-xl) var(--nav-shape-xl) 0 0;
+    border-bottom: 0;
+    animation: folder-dialog-sheet-in var(--md-sys-motion-emphasized);
+  }
+  .folder-dialog__grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+  .folder-dialog__icon { width: 46px; height: 46px; }
+}
+@keyframes folder-dialog-sheet-in {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
 }
 </style>

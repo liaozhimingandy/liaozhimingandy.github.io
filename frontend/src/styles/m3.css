@@ -1,0 +1,212 @@
+/**
+ * Material Design 3 语义令牌层。
+ *
+ * 设计原则：
+ *  - 先角色、后组件：页面/组件只消费 --md-sys-color-*，不再散落一次性色值；
+ *  - 层级优先用 tonal surface，阴影只给真正悬浮的浮层；
+ *  - 形状按组件语义使用，不把所有控件都做成胶囊；
+ *  - 状态层统一 hover/pressed/focus，暗色只换角色，不改布局。
+ *
+ * 现有产品保留照片壁纸与文件夹交互，M3 先接管组件层与浮层。
+ */
+:root {
+  color-scheme: light;
+
+  /* ---------- M3 color roles（light） ---------- */
+  --md-sys-color-primary: #0061a4;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #d1e4ff;
+  --md-sys-color-on-primary-container: #001d36;
+
+  --md-sys-color-secondary: #50606e;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d3e5f5;
+  --md-sys-color-on-secondary-container: #0b1d29;
+
+  --md-sys-color-tertiary: #63597c;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #e9ddff;
+  --md-sys-color-on-tertiary-container: #1f1635;
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-surface: #f8fafd;
+  --md-sys-color-on-surface: #191c20;
+  --md-sys-color-surface-variant: #e0e3ea;
+  --md-sys-color-on-surface-variant: #42474e;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f2f4f8;
+  --md-sys-color-surface-container: #eceef4;
+  --md-sys-color-surface-container-high: #e6e9f0;
+  --md-sys-color-surface-container-highest: #e0e3ea;
+  --md-sys-color-outline: #72777f;
+  --md-sys-color-outline-variant: #c2c7cf;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-inverse-surface: #2e3135;
+  --md-sys-color-inverse-on-surface: #eff0f4;
+
+  /* 半透明表面：只用于压在壁纸上的导航层，保证文字对比度。 */
+  --md-sys-color-surface-container-rgb: 236 238 244;
+  --md-sys-color-surface-container-high-rgb: 230 233 240;
+  --md-sys-color-surface-container-highest-rgb: 224 227 234;
+  --md-sys-color-on-surface-rgb: 25 28 32;
+  --md-sys-color-primary-rgb: 0 97 164;
+
+  /* ---------- 状态层 ---------- */
+  --md-sys-state-hover: rgba(25, 28, 32, 0.08);
+  --md-sys-state-pressed: rgba(25, 28, 32, 0.12);
+  --md-sys-state-focus: rgba(25, 28, 32, 0.10);
+  --md-sys-state-hover-on-primary: rgba(255, 255, 255, 0.08);
+  --md-sys-state-pressed-on-primary: rgba(255, 255, 255, 0.12);
+
+  /* ---------- 形状 ---------- */
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 999px;
+
+  /* ---------- 字阶（中文优先） ---------- */
+  --md-sys-typescale-label-large: 500 14px/20px var(--td-font-family);
+  --md-sys-typescale-body-medium: 400 14px/20px var(--td-font-family);
+  --md-sys-typescale-body-large: 400 16px/24px var(--td-font-family);
+  --md-sys-typescale-title-medium: 600 16px/24px var(--td-font-family);
+  --md-sys-typescale-title-large: 600 22px/28px var(--td-font-family);
+  --md-sys-typescale-headline-small: 600 24px/32px var(--td-font-family);
+
+  /* ---------- 高程：tonal 为主，阴影只给浮层 ---------- */
+  --md-sys-elevation-1: 0 1px 2px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --md-sys-elevation-2: 0 3px 8px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --md-sys-elevation-3: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+
+  /* ---------- 动效 ---------- */
+  --md-sys-motion-standard: 220ms cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-emphasized: 320ms cubic-bezier(0.05, 0.7, 0.1, 1);
+
+  /* ---------- TDesign 基础映射（让存量业务页也跟随 M3 语义） ---------- */
+  /* 品牌 10 级：从 primary 语义角色派生，第 7 级 = primary。 */
+  --td-brand-color-1: #eef5ff;
+  --td-brand-color-2: #d1e4ff;
+  --td-brand-color-3: #a6c9ff;
+  --td-brand-color-4: #7aafff;
+  --td-brand-color-5: #4f95ff;
+  --td-brand-color-6: #1f7bd0;
+  --td-brand-color-7: #0061a4;
+  --td-brand-color-8: #004f86;
+  --td-brand-color-9: #003f6d;
+  --td-brand-color-10: #002f52;
+
+  --td-brand-color: var(--md-sys-color-primary);
+  --td-brand-color-hover: color-mix(in srgb, var(--md-sys-color-primary) 88%, #000000);
+  --td-brand-color-active: color-mix(in srgb, var(--md-sys-color-primary) 76%, #000000);
+  --td-brand-color-light: var(--md-sys-color-primary-container);
+  --td-brand-color-light-hover: color-mix(in srgb, var(--md-sys-color-primary-container) 88%, #000000);
+  --td-brand-color-focus: color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+  --td-brand-color-disabled: color-mix(in srgb, var(--md-sys-color-primary) 38%, var(--md-sys-color-on-primary));
+  --td-text-color-brand: var(--md-sys-color-primary);
+  --td-text-color-link: var(--md-sys-color-primary);
+
+  --td-bg-color-page: var(--md-sys-color-surface-container-low);
+  --td-bg-color-container: var(--md-sys-color-surface-container-lowest);
+  --td-bg-color-container-hover: var(--md-sys-color-surface-container-low);
+  --td-bg-color-secondarycontainer: var(--md-sys-color-surface-container);
+  --td-bg-color-component: var(--md-sys-color-surface-container-low);
+  --td-bg-color-component-hover: var(--md-sys-color-surface-container);
+  --td-text-color-primary: var(--md-sys-color-on-surface);
+  --td-text-color-secondary: var(--md-sys-color-on-surface-variant);
+  --td-text-color-placeholder: var(--md-sys-color-outline);
+  --td-text-color-disabled: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+  --td-component-stroke: var(--md-sys-color-outline-variant);
+  --td-component-border: var(--md-sys-color-outline-variant);
+  --td-mask-active: rgba(0, 0, 0, 0.32);
+  --td-mask-disabled: rgba(255, 255, 255, 0.6);
+
+  --td-radius-small: var(--md-sys-shape-corner-extra-small);
+  --td-radius-default: var(--md-sys-shape-corner-small);
+  --td-radius-medium: var(--md-sys-shape-corner-medium);
+  --td-radius-large: var(--md-sys-shape-corner-large);
+  --td-radius-extra: var(--md-sys-shape-corner-extra-large);
+
+  --td-shadow-1: var(--md-sys-elevation-1);
+  --td-shadow-2: var(--md-sys-elevation-2);
+  --td-shadow-3: var(--md-sys-elevation-3);
+}
+
+/* 暗色只换角色；导航页暗色与 body 级浮层共用这一套。 */
+.nav-page--dark,
+.m3-dark {
+  color-scheme: dark;
+
+  --md-sys-color-primary: #9fcaff;
+  --md-sys-color-on-primary: #00344f;
+  --md-sys-color-primary-container: #00497a;
+  --md-sys-color-on-primary-container: #d1e4ff;
+
+  --md-sys-color-secondary: #b7c9d9;
+  --md-sys-color-on-secondary: #22323f;
+  --md-sys-color-secondary-container: #374956;
+  --md-sys-color-on-secondary-container: #d3e5f5;
+
+  --md-sys-color-tertiary: #cec0e8;
+  --md-sys-color-on-tertiary: #342b49;
+  --md-sys-color-tertiary-container: #4b4162;
+  --md-sys-color-on-tertiary-container: #e9ddff;
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #93000a;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  --md-sys-color-surface: #101418;
+  --md-sys-color-on-surface: #e1e2e8;
+  --md-sys-color-surface-variant: #42474e;
+  --md-sys-color-on-surface-variant: #c2c7cf;
+  --md-sys-color-surface-container-lowest: #0b0e11;
+  --md-sys-color-surface-container-low: #181c20;
+  --md-sys-color-surface-container: #1c2024;
+  --md-sys-color-surface-container-high: #262a2f;
+  --md-sys-color-surface-container-highest: #31353a;
+  --md-sys-color-outline: #8c9199;
+  --md-sys-color-outline-variant: #42474e;
+  --md-sys-color-inverse-surface: #e1e2e8;
+  --md-sys-color-inverse-on-surface: #2e3135;
+
+  --md-sys-color-surface-container-rgb: 28 32 36;
+  --md-sys-color-surface-container-high-rgb: 38 42 47;
+  --md-sys-color-surface-container-highest-rgb: 49 53 58;
+  --md-sys-color-on-surface-rgb: 225 226 232;
+  --md-sys-color-primary-rgb: 159 202 255;
+
+  --md-sys-state-hover: rgba(225, 226, 232, 0.08);
+  --md-sys-state-pressed: rgba(225, 226, 232, 0.12);
+  --md-sys-state-focus: rgba(225, 226, 232, 0.10);
+  --md-sys-state-hover-on-primary: rgba(0, 52, 79, 0.08);
+  --md-sys-state-pressed-on-primary: rgba(0, 52, 79, 0.12);
+
+  --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.22);
+  --md-sys-elevation-2: 0 3px 10px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --md-sys-elevation-3: 0 14px 38px rgba(0, 0, 0, 0.48), 0 3px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* 焦点环统一：只给键盘焦点，鼠标点击不出现。 */
+.m3-focusable:focus-visible,
+button:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-page *,
+  .nav-page *::before,
+  .nav-page *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -976,6 +976,7 @@ function onPageOverflow(dir: 1 | -1): void {
         :editing="nav.editing.value"
         :save-error="nav.saveError.value"
         :layout="nav.settings.value.layout"
+        :show-settings="isMobile"
         @toggle-edit="nav.toggleEdit()"
         @arrange="onArrange"
         @toggle-layout="nav.updateSettings({ layout: isSimple ? 'full' : 'simple' })"
@@ -1161,6 +1162,7 @@ function onPageOverflow(dir: 1 | -1): void {
       :settings="nav.settings.value"
       :cloud-status="cloudStatus"
       :account-name="accountName"
+      :dark="nav.effectiveMode.value === 'dark'"
       :initial-tab="settingsTab"
       @update-settings="nav.updateSettings"
       @account="onAccount"
@@ -1282,28 +1284,28 @@ function onPageOverflow(dir: 1 | -1): void {
 .mobile-boards__row::-webkit-scrollbar { display: none; }
 .mobile-boards__chip {
   flex: none;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 13px; font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(17, 24, 38, 0.38);
+  border: 1px solid var(--nav-outline);
+  border-radius: var(--nav-shape-full);
+  min-height: 40px;
+  padding: 0 14px;
+  font: var(--md-sys-typescale-label-large);
+  color: var(--nav-text);
+  background: var(--nav-surface-high);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background-color var(--md-sys-motion-standard), color var(--md-sys-motion-standard), border-color var(--md-sys-motion-standard);
 }
+.mobile-boards__chip:hover { background: var(--nav-state-hover); }
+.mobile-boards__chip:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 .mobile-boards__chip--active {
-  background: #027aff;
-  border-color: #027aff;
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(2, 122, 255, 0.35);
+  background: var(--nav-secondary-container);
+  border-color: transparent;
+  color: var(--nav-on-secondary-container);
 }
 .mobile-boards__toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: rgba(17, 24, 38, 0.52);
-  color: rgba(255, 255, 255, 0.94);
 }
 .mobile-boards__chevron { font-size: 10px; line-height: 1; opacity: 0.9; }
 .mobile-boards__sheet {
@@ -1311,11 +1313,12 @@ function onPageOverflow(dir: 1 | -1): void {
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
   gap: 8px;
   padding: 10px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(17, 24, 38, 0.5);
+  border-radius: var(--nav-shape-lg);
+  border: 1px solid var(--nav-outline);
+  background: var(--nav-surface);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  animation: mobile-boards-in 0.18s ease;
+  box-shadow: var(--nav-elevation-2);
+  animation: mobile-boards-in var(--md-sys-motion-standard);
 }
 .mobile-boards__sheet-chip {
   width: 100%;
@@ -1325,13 +1328,11 @@ function onPageOverflow(dir: 1 | -1): void {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mobile-boards__chip--add { padding: 6px 11px; font-size: 13px; line-height: 1.4; }
+.mobile-boards__chip--add { padding: 0 11px; line-height: 1.4; }
 @keyframes mobile-boards-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
-/* 深色模式分类条描边弱化 */
-:global(.nav-page--dark) .mobile-boards__chip { border-color: rgba(255, 255, 255, 0.22); }
 
 @media (max-width: 768px) {
   /* 整页允许纵向滚动（画布卡片多时正常翻页浏览）；壁纸 fixed 不受影响 */
@@ -1341,7 +1342,7 @@ function onPageOverflow(dir: 1 | -1): void {
     position: absolute;
     top: calc(8px + env(safe-area-inset-top, 0px));
     left: 12px;
-    right: 236px; /* 避开右上角悬浮工具簇（编辑态最多 5 枚按钮） */
+    right: 276px; /* 避开右上角悬浮工具簇（移动端：布局/整理/编辑/工作室/壁纸/设置） */
     width: auto;
     max-width: none;
     padding: 0;
