@@ -910,7 +910,48 @@
   border-bottom-right-radius: var(--card-radius); opacity: 0.75;
 }
 
-/* ===== frontend\src\navigation\components\PageClock.vue ===== */
+/* ===== 简明模式：只保留时钟与搜索框，右上角悬停才出现切换/设置 ===== */
+.nav-canvas-area.nav-canvas-area--simple {
+  height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  padding: 0 24px;
+  justify-content: center;
+  gap: 16px;
+}
+.nav-canvas-area--simple .nav-hero-search { width: min(600px, 92vw); }
+.nav-canvas-area--simple .wt-search { width: 100%; height: 52px; }
+.page-clock--simple { margin-bottom: 2px; }
+.page-clock--simple .clock-time { font-size: clamp(48px, 9vw, 72px); letter-spacing: 1.5px; }
+
+.simple-tools {
+  position: fixed; top: 14px; right: 18px; z-index: 40;
+  display: flex; gap: 2px; padding: 4px;
+  border-radius: 20px; opacity: 0;
+  transition: opacity 0.18s ease;
+  background: var(--nav-surface-high, rgba(28, 30, 36, 0.7));
+  border: 1px solid var(--nav-outline, rgba(255, 255, 255, 0.16));
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.simple-tools:hover, .simple-tools:focus-within, .simple-tools--open { opacity: 1; }
+.simple-tools__btn {
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--nav-text-2, rgba(255, 255, 255, 0.8));
+  display: flex; align-items: center; justify-content: center;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.simple-tools__btn:hover { background: var(--nav-state-hover, rgba(255, 255, 255, 0.1)); color: var(--nav-text, #fff); }
+.simple-tools__btn:focus-visible { outline: 2px solid var(--nav-primary, #6750a4); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .nav-canvas-area.nav-canvas-area--simple { padding: 0 16px; gap: 12px; }
+}
+/* 触屏设备没有悬停，工具条常显，避免切到简明模式后无法回到完整模式 */
+@media (hover: none) {
+  .simple-tools { opacity: 1; }
+}
+
 
 .page-clock { display: flex; flex-direction: column; align-items: center; gap: 4px; user-select: none; }
 /* 颜色自适应壁纸明暗：--page-ink 由 NavHomeView 按壁纸亮度检测设置（亮壁纸=深色字，

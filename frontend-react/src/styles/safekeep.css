@@ -194,11 +194,19 @@
 .sk-foot-note { margin-top: 14px !important; font-size: 11.5px; color: #9099a8; line-height: 1.7; }
 .sk-generated { padding: 12px; border-radius: 8px; background: #f5f7fa; font-family: ui-monospace, Consolas, monospace; font-size: 16px; word-break: break-all; text-align: center; }
 
-/* ≤991px：与 Vue 一致，侧栏从左侧竖栏变为顶部横向筛选条，内容落到下方 */
-@media (max-width: 991px) {
+/* ≤900px：仍保持「左侧菜单 + 右侧内容」双栏，只收窄侧栏，避免被拆成上下两块 */
+@media (max-width: 900px) {
   .sk-page { padding: 0 18px 64px; }
+  .sk-vault-grid { grid-template-columns: 200px minmax(0, 1fr); gap: 14px; }
+  .sk-side { position: static; padding: 8px; }
+  .sk-side-btn { font-size: 12px; padding: 5px 7px; }
+  .sk-toolbar { flex-wrap: wrap; }
+  .sk-search { min-width: 160px; }
+}
+/* 极窄手机屏才改为上下结构，并把侧栏折成横向筛选条 */
+@media (max-width: 600px) {
   .sk-vault-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .sk-side { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+  .sk-side { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
   .sk-side :where(.MuiDivider-root), .sk-side .sk-side-title, .sk-side .sk-side-empty { display: none; }
   .sk-side-btn { width: auto; padding: 5px 9px; font-size: 12px; }
   .sk-side-btn > i { margin-left: 3px; }

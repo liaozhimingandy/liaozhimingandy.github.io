@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AddRounded, CloseRounded, ExpandMoreRounded, FolderRounded } from '@mui/icons-material'
+import { AddRounded, CloseRounded, DashboardRounded, ExpandMoreRounded, FolderRounded, SettingsRounded } from '@mui/icons-material'
 import { DESK_DOCK_RESERVE, clampSpan, packGridPages } from '@/navigation/layout'
 import { Favicon } from '@/navigation/NavTile'
 import { useNavigation } from '@/navigation/useNavigation'
@@ -27,6 +27,7 @@ export function NavHomePage() {
   const [editorCardId, setEditorCardId] = useState<string | null>(null)
   const [settings, setSettings] = useState<{ open: boolean; tab?: string }>({ open: false })
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [simpleToolsOpen, setSimpleToolsOpen] = useState(false)
   const [vw, setVw] = useState(() => window.innerWidth)
   const [vh, setVh] = useState(() => window.innerHeight)
   const [gridTop, setGridTop] = useState(0)
@@ -46,8 +47,10 @@ export function NavHomePage() {
     return Math.min(14, Math.max(4, nav.settings.deskColumns || Math.floor(content / 100)))
   }, [vw, mobile, nav.settings.deskColumns, nav.settings.deskMargin])
   const rowHeight = mobile ? 64 : 80
-  const gap = mobile ? 10 : nav.settings.deskGap ?? 30
-  const iconSize = nav.settings.iconSize ?? 60
+  const gap = mobile ? 14 : nav.settings.deskGap ?? 30
+  // 移动端行高只有 64px；图标若保持 60px，下方标题会压到下一行图标上。
+  // 与 Vue 移动端观感对齐的同时把图标限制在 56px，给标题留出稳定的一条文字带。
+  const iconSize = mobile ? Math.min(nav.settings.iconSize ?? 60, 56) : nav.settings.iconSize ?? 60
 
   useEffect(() => {
     if (!isConfigured()) return
@@ -118,6 +121,7 @@ export function NavHomePage() {
     '--card-opacity': `${nav.settings.cardOpacity ?? 0.88}`,
     '--card-radius': `${nav.settings.cardRadius ?? 20}px`,
     '--nav-row-height': `${rowHeight}px`,
+    '--widget-label-band': `max(0px, calc(${rowHeight}px - ${iconSize}px))`,
   } as React.CSSProperties
 
   const openUrl = (url: string) => {
@@ -209,13 +213,28 @@ export function NavHomePage() {
         <NavRail nav={nav} accountName={account} onAccount={onAccount} onSettings={() => setSettings({ open: true, tab: 'general' })} />
       )}
 
-      <NavTopTools editing={nav.editing} layout={simple ? 'simple' : 'full'} error={nav.error}
-        onToggleEdit={() => nav.setEditing(!nav.editing)}
-        onArrange={() => nav.arrangeAppleStyle()}
-        onToggleLayout={() => nav.updateSettings({ layout: simple ? 'full' : 'simple' })}
-        onOpenSettings={(tab) => setSettings({ open: true, tab })} />
+      {!simple && (
+        <NavTopTools editing={nav.editing} layout="full" error={nav.error}
+          onToggleEdit={() => nav.setEditing(!nav.editing)}
+          onArrange={() => nav.arrangeAppleStyle()}
+          onToggleLayout={() => nav.updateSettings({ layout: 'simple' })}
+          onOpenSettings={(tab) => setSettings({ open: true, tab })} />
+      )}
 
-      {mobile && (
+      {simple && (
+        <header className={`simple-tools${simpleToolsOpen ? ' simple-tools--open' : ''}`} role="toolbar" aria-label="简明模式操作"
+          onMouseEnter={() => setSimpleToolsOpen(true)} onMouseLeave={() => setSimpleToolsOpen(false)}
+          onFocusCapture={() => setSimpleToolsOpen(true)} onBlurCapture={() => setSimpleToolsOpen(false)}>
+          <button className="simple-tools__btn" type="button" title="切换到完整模式" aria-label="切换到完整模式" onClick={() => nav.updateSettings({ layout: 'full' })}>
+            <DashboardRounded sx={{ fontSize: 18 }} />
+          </button>
+          <button className="simple-tools__btn" type="button" title="设置" aria-label="打开设置" onClick={() => setSettings({ open: true, tab: 'general' })}>
+            <SettingsRounded sx={{ fontSize: 18 }} />
+          </button>
+        </header>
+      )}
+
+      {mobile && !simple && (
         <div className="mobile-boards">
           <div className="mobile-boards__row">
             <button className="mobile-boards__chip mobile-boards__chip--active mobile-boards__toggle" type="button" onClick={() => setMobileOpen(!mobileOpen)}>
@@ -234,10 +253,10 @@ export function NavHomePage() {
         </div>
       )}
 
-      <main className={`nav-canvas-area${!showRail ? ' nav-canvas-area--no-rail' : ''}`}>
+      <main className={`nav-canvas-area${!showRail ? ' nav-canvas-area--no-rail' : ''}${simple ? ' nav-canvas-area--simple' : ''}`}>
         {nav.settings.clockShow !== false && (
-          <NavClock showSeconds={nav.settings.clockShowSeconds !== false} offsetTop={simple ? 120 : nav.settings.clockOffset ?? 24}
-            size={Number(nav.settings.clockSize ?? 56)} use24h={nav.settings.clockUse24h !== false} showDate={nav.settings.clockShowDate !== false}
+          <NavClock showSeconds={simple ? false : nav.settings.clockShowSeconds !== false} offsetTop={simple ? 0 : nav.settings.clockOffset ?? 24}
+            size={simple ? 72 : Number(nav.settings.clockSize ?? 56)} use24h={nav.settings.clockUse24h !== false} showDate={nav.settings.clockShowDate !== false}
             showWeek={nav.settings.clockShowWeek !== false} showLunar={nav.settings.clockShowLunar !== false}
             bold={!!nav.settings.clockBold} dateColor={nav.settings.clockDateColor as string} simple={simple} />
         )}
@@ -336,7 +355,7 @@ export function NavHomePage() {
           onReorder={(a, b) => nav.reorderDock(a, b)} />
       )}
 
-      {mobile && (
+      {mobile && !simple && (
         <div className="wt-dock-group">
           <nav className="wt-dock"><div className="wt-dock__inner">
             <button className="wt-dock__item" type="button" onClick={() => setMobileOpen(!mobileOpen)}>{activeBoardIndex + 1}</button>
@@ -411,7 +430,7 @@ export function NavHomePage() {
         onAccount={onAccount} onSignOut={onSignOut} onAddDock={() => { setSettings({ open: false }); setMarket(true) }}
         onClose={() => setSettings({ open: false })} update={(patch) => nav.updateSettings(patch)} onRefreshBing={refreshBing} />
 
-      <a className="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">粤ICP备2022143456号</a>
+      {!simple && <a className="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">粤ICP备2022143456号</a>}
     </div>
   )
 }
