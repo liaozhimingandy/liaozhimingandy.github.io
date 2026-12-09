@@ -1,0 +1,45 @@
+/* 只保留 MUI/M3 无法覆盖的全局基线：字体、滚动、链接焦点。 */
+@font-face {
+  font-family: 'Source Han Sans SC VF';
+  font-display: swap;
+  src:
+    local('Source Han Sans SC VF'),
+    local('SourceHanSansSC-VF'),
+    local('Source Han Sans SC'),
+    local('Noto Sans CJK SC');
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+}
+
+body {
+  min-width: 320px;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family:
+    'Source Han Sans SC VF',
+    'PingFang SC',
+    'Microsoft YaHei',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+a:focus-visible,
+button:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}

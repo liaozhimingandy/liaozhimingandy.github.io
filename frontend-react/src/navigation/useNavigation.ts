@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { DockLink, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types'
+import { SIZE_TO_GRID } from './types'
+import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults'
+import { exportJson, importJson, loadState, saveState, scopedKey } from './storage'
+
+/** 导航数据编排：localStorage 为唯一真源，变更立即落盘。 */
+export function useNavigation() {
+  const [scope, setScope] = useState(() => scopedKey(null))
+  const [state, setState] = useState<NavState>(() => loadState(scopedKey(null)))
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState('')
+
+  const persist = useCallback((next: NavState, key = scope) => {
+    try {
+      const saved = saveState(next, key)
+      setState(saved)
+      setError('')
+      return saved
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败')
+      return next
+    }
+  }, [scope])
+
+  const mutate = useCallback((fn: (draft: NavState) => void) => {
+    setState((prev) => {
+      const draft: NavState = JSON.parse(JSON.stringify(prev))
+      fn(draft)
+      return persist(draft)
+    })
+  }, [persist])
+
+  const activeBoard = useMemo(
+    () => state.boards.find((b) => b.id === state.activeBoardId) ?? state.boards[0],
+    [state],
+  )
+  const settings = state.settings
+
+  const setActiveBoard = useCallback((id: string) => {
+    mutate((d) => { d.activeBoardId = id })
+  }, [mutate])
+
+  const updateSettings = useCallback((patch: Partial<NavSettings>) => {
+    setState((prev) => persist({ ...prev, settings: { ...prev.settings, ...patch } }))
+  }, [persist])
+
+  function addBoard(name: string, icon?: string) {
+    const id = uid('board')
+    mutate((d) => {
+      const board: NavBoard = { id, name: name.trim() || `画布 ${d.boards.length + 1}`, cards: [], ...(icon ? { icon } : {}) }
+      d.boards.push(board)
+      d.activeBoardId = id
+    })
+  }
+
+  function renameBoard(id: string, name: string) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === id)
+      if (b && name.trim()) b.name = name.trim()
+    })
+  }
+
+  function removeBoard(id: string) {
+    if (state.boards.length <= 1) return
+    mutate((d) => {
+      const index = d.boards.findIndex((b) => b.id === id)
+      if (index < 0) return
+      d.boards.splice(index, 1)
+      if (d.activeBoardId === id) d.activeBoardId = d.boards[Math.max(0, index - 1)].id
+    })
+  }
+
+  function addLink(url: string, title: string, favicon?: string) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (!b || !url.trim()) return
+      b.cards.push({
+        id: uid('link'), kind: 'link', title: title.trim() || url, w: 1, h: 1, size: 'small',
+        data: { url, siteTitle: title, ...(favicon ? { favicon } : {}) },
+      })
+    })
+  }
+
+  function addWidget(kind: WidgetKind) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (!b) return
+      const size = kind === 'weather' || kind === 'offwork' ? 'large' : 'medium'
+      const grid = SIZE_TO_GRID[size]
+      b.cards.push({
+        id: uid('w'), kind: 'widget', widget: kind, title: kind, w: grid.w, h: grid.h, size,
+        data: kind === 'offwork' ? { workStartTime: '09:00', offworkTime: '18:00', workDays: [1, 2, 3, 4, 5] } : {},
+      })
+    })
+  }
+
+  function updateCard(id: string, patch: Partial<NavCard>) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      const index = b?.cards.findIndex((c) => c.id === id) ?? -1
+      if (b && index >= 0) b.cards[index] = { ...b.cards[index], ...patch, id }
+    })
+  }
+
+  function removeCard(id: string) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (b) b.cards = b.cards.filter((c) => c.id !== id)
+    })
+  }
+
+  function duplicateCard(id: string) {
+    const source = activeBoard?.cards.find((c) => c.id === id)
+    if (!source) return
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      b?.cards.push({ ...source, id: uid(source.kind === 'link' ? 'link' : 'w'), title: `${source.title} 副本`, data: source.data ? { ...source.data } : undefined })
+    })
+  }
+
+  function reorderCards(from: number, to: number) {
+    mutate((d) => {
+      const b = d.boards.find((x) => x.id === d.activeBoardId)
+      if (!b || from === to) return
+      const [moved] = b.cards.splice(from, 1)
+      if (moved) b.cards.splice(to, 0, moved)
+    })
+  }
+
+  function addDock(link: DockLink) {
+    if (!/^https?:\/\//i.test(link.url)) return
+    updateSettings({ dockLinks: [...settings.dockLinks.filter((l) => l.url !== link.url), link].slice(0, 12) })
+  }
+
+  function removeDock(url: string) {
+    updateSettings({ dockLinks: settings.dockLinks.filter((l) => l.url !== url) })
+  }
+
+  function resetAll() {
+    persist(createDefaultState())
+  }
+
+  function clearAll() {
+    persist(createEmptyState())
+  }
+
+  function backup() {
+    const text = exportJson(state)
+    const blob = new Blob([text], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `also-nav-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function restore(text: string): boolean {
+    try {
+      persist(importJson(text))
+      return true
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '导入失败')
+      return false
+    }
+  }
+
+  /** 登录用户切换命名空间；匿名保留全局数据。 */
+  function setUserScope(sub: string | null) {
+    const key = scopedKey(sub)
+    setScope(key)
+    setState(loadState(key))
+  }
+
+  useEffect(() => {
+    if (settings.mode !== 'system') return
+    const query = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.dataset.navScheme = query.matches ? 'dark' : 'light'
+    }
+    apply()
+    query.addEventListener('change', apply)
+    return () => query.removeEventListener('change', apply)
+  }, [settings.mode])
+
+  return {
+    state, activeBoard, settings, editing, error,
+    background: wallpaperCss(settings.wallpaperId, settings.customWallpaper, settings.bingWallpaper),
+    setEditing, setActiveBoard, setUserScope,
+    addBoard, renameBoard, removeBoard,
+    addLink, addWidget, updateCard, removeCard, duplicateCard, reorderCards,
+    updateSettings, addDock, removeDock, resetAll, clearAll, backup, restore, persist,
+  }
+}
+
+export type Navigation = ReturnType<typeof useNavigation>
