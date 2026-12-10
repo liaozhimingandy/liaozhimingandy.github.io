@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useDroppable } from '@dnd-kit/core'
 import { AddRounded, DeleteRounded, EditRounded, SettingsRounded, StorefrontRounded } from '@mui/icons-material'
 import type { DockLink, MinimizedDialog, NavSettings } from './types'
 
@@ -60,11 +61,10 @@ function DockIcon({ link }: { link: DockLink }) {
   )
 }
 
-export function NavDock({ settings, editing, minimized, dropActive, onOpen, onMarket, onRemoveDock, onRemoveCard, onReorder, onRestoreMinimized }: {
+export function NavDock({ settings, editing, minimized, onOpen, onMarket, onRemoveDock, onRemoveCard, onReorder, onRestoreMinimized }: {
   settings: NavSettings
   editing: boolean
   minimized?: MinimizedDialog | null
-  dropActive?: boolean
   onOpen: (url: string) => void
   onMarket: () => void
   onRemoveDock: (url: string) => void
@@ -73,12 +73,14 @@ export function NavDock({ settings, editing, minimized, dropActive, onOpen, onMa
   onRestoreMinimized: () => void
 }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const dockDrop = useDroppable({ id: 'nav-dock' })
+  const trashDrop = useDroppable({ id: 'nav-dock-trash' })
   if (!settings.bottomDockEnabled || settings.dockMode === 'off') return null
   const minimizedMeta = minimized ? MINIMIZED_META[minimized] : null
   const MinimizedIcon = minimizedMeta?.Icon
   return (
-    <div className="wt-dock-group">
-      <nav className={`wt-dock${editing ? ' wt-dock--editing' : ''}${dropActive ? ' wt-dock--drop' : ''}`} aria-label="常用应用 Dock">
+    <div className="wt-dock-group" ref={dockDrop.setNodeRef}>
+      <nav className={`wt-dock${editing ? ' wt-dock--editing' : ''}${dockDrop.isOver ? ' wt-dock--drop' : ''}`} aria-label="常用应用 Dock">
         <div className="wt-dock__inner">
           {settings.dockLinks.map((link, i) => (
             <button
@@ -98,7 +100,7 @@ export function NavDock({ settings, editing, minimized, dropActive, onOpen, onMa
           ))}
           {!settings.dockLinks.length && <span className="wt-dock__empty">{editing ? '把网址卡片拖到这里常驻' : '拖入卡片常驻，或点 + 添加'}</span>}
           <span className="wt-dock__divider" />
-          <button className="wt-dock__trash" type="button" aria-label="移除 Dock 图标" title="把图标拖到这里移除"
+          <button ref={trashDrop.setNodeRef} className="wt-dock__trash" type="button" aria-label="移除 Dock 图标" title="把图标拖到这里移除"
             onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }}
             onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const card = e.dataTransfer.getData('application/x-nav-card'); if (card) onRemoveCard(card); else if (dragFrom !== null) { const l = settings.dockLinks[dragFrom]; if (l) onRemoveDock(l.url) } setDragFrom(null) }}>
             <DeleteRounded sx={{ fontSize: 17 }} />

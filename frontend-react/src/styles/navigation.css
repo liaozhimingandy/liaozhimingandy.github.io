@@ -628,8 +628,42 @@
   .desk-item--editing { touch-action: manipulation; }
   .desk-item--editing .nav-card { touch-action: manipulation; }
 }
-.desk-item--dragging { opacity: 0.35; cursor: grabbing; }
+.desk-item--dragging { opacity: 0.25; cursor: grabbing; }
 .desk-item--dragging .nav-card { cursor: grabbing; }
+.card-drag-ghost {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 76px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--nav-card-bg);
+  color: var(--nav-text);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(18px) saturate(150%);
+  transform: rotate(2deg);
+  cursor: grabbing;
+  pointer-events: none;
+}
+.card-drag-ghost__icon {
+  display: grid;
+  place-items: center;
+  border-radius: var(--icon-radius);
+  background: var(--nav-surface-highest);
+  color: #fff;
+  font-weight: 700;
+  overflow: hidden;
+}
+.card-drag-ghost__title {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--md-sys-typescale-label-large);
+}
+.card-drag-ghost__widget { padding: 16px 20px; font: var(--md-sys-typescale-title-medium); }
 .desk-item--selected { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
 .desk-item--drop-target { outline: 2px solid var(--nav-primary); outline-offset: 2px; }

@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AddRounded, CloseRounded, DashboardRounded, ExpandMoreRounded, FolderRounded, SettingsRounded } from '@mui/icons-material'
+import {
+  DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor,
+  closestCenter, pointerWithin, useSensor, useSensors,
+  type CollisionDetection, type DragEndEvent, type DragStartEvent,
+} from '@dnd-kit/core'
+import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { DESK_DOCK_RESERVE, clampSpan, packGridPages } from '@/navigation/layout'
 import { Favicon } from '@/navigation/NavTile'
 import { useNavigation } from '@/navigation/useNavigation'
@@ -12,7 +19,7 @@ import { NavClock } from '@/navigation/NavClock'
 import { NavSearch } from '@/navigation/NavSearch'
 import { NavTile } from '@/navigation/NavTile'
 import { NavDock } from '@/navigation/NavDock'
-import type { MinimizedDialog } from '@/navigation/types'
+import type { MinimizedDialog, NavCard } from '@/navigation/types'
 import { NavMarket } from '@/navigation/NavMarket'
 import { CardEditorDialog } from '@/navigation/CardEditorDialog'
 import { NavSettings } from '@/navigation/NavSettings'
@@ -20,6 +27,61 @@ import '@/styles/navigation.css'
 
 const MOBILE = 768
 const MINIMIZED_LABELS: Record<MinimizedDialog, string> = { settings: '设置', editor: '编辑卡片', market: '组件市场' }
+
+/** 指针优先保证 Dock 和垃圾桶的精确命中，空位再回退到最近中心。 */
+const navCollisionDetection: CollisionDetection = (args) => {
+  const pointerHits = pointerWithin(args)
+  if (pointerHits.length) {
+    const trash = pointerHits.find((hit) => hit.id === 'nav-dock-trash')
+    return trash ? [trash] : pointerHits
+  }
+  return closestCenter(args)
+}
+
+function SortableCardItem({ card, editing, style, children }: {
+  card: NavCard
+  editing: boolean
+  style: React.CSSProperties
+  children: React.ReactNode
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver, active } = useSortable({
+    id: card.id,
+    data: { card },
+  })
+  const activeCard = active?.data.current?.card as NavCard | undefined
+  const folderTarget = isOver && card.widget === 'folder' && activeCard?.kind === 'link'
+  return (
+    <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      className={`desk-item${editing ? ' desk-item--editing' : ''}${isDragging ? ' desk-item--dragging' : ''}${isOver && !folderTarget && !isDragging ? ' desk-item--drop-target' : ''}${folderTarget ? ' desk-item--folder-target' : ''}`}
+      data-card-id={card.id}
+      style={{ ...style, transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 2 : undefined }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function CardDragPreview({ card, iconSize }: { card: NavCard; iconSize: number }) {
+  const link = card.kind === 'link' ? card.data as { url?: string; textIcon?: string; iconBg?: string } : null
+  return (
+    <div className="card-drag-ghost">
+      {link ? (
+        <>
+          <span className="card-drag-ghost__icon" style={{ width: iconSize, height: iconSize, ...(link.iconBg ? { background: link.iconBg } : {}) }}>
+            {link.url ? <Favicon url={link.url} title={card.title} textIcon={link.textIcon} size={iconSize * 0.6} /> : <span>{link.textIcon || card.title.slice(0, 1)}</span>}
+          </span>
+          <span className="card-drag-ghost__title">{card.title}</span>
+        </>
+      ) : (
+        <span className="card-drag-ghost__widget">{card.title}</span>
+      )}
+    </div>
+  )
+}
+
 
 export function NavHomePage() {
   const nav = useNavigation()
@@ -38,15 +100,13 @@ export function NavHomePage() {
   const [menu, setMenu] = useState<{ x: number; y: number; cardId: string | null } | null>(null)
   const [folderId, setFolderId] = useState<string | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
-  const cardDrag = useRef<{ id: string; pointerId: number; x: number; y: number; active: boolean } | null>(null)
   const suppressClickUntil = useRef(0)
-  const lastPageFlip = useRef(0)
-  const hoverReorder = useRef<{ id: string; timer: number } | null>(null)
-  const liveReordered = useRef(false)
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
-  const [folderTargetId, setFolderTargetId] = useState<string | null>(null)
-  const [dockDropActive, setDockDropActive] = useState(false)
+  const [activeDragId, setActiveDragId] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
   const autoDate = useRef('')
 
   const dark = nav.settings.mode === 'dark' || (nav.settings.mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
@@ -249,118 +309,66 @@ export function NavHomePage() {
     nav.addDock({ title: card.title, url, favicon: String(card.data?.favicon ?? '') })
   }
 
-  const clearHoverReorder = () => {
-    if (hoverReorder.current) window.clearTimeout(hoverReorder.current.timer)
-    hoverReorder.current = null
+  const clearDragState = () => {
+    setActiveDragId(null)
+    suppressClickUntil.current = performance.now() + 180
   }
 
-  /** 卡片拖拽：8px 后进入拖拽态，悬停换位；拖到文件夹卡片可收纳，拖到底部 Dock 可加入常驻。 */
-  const startCardDrag = (e: React.PointerEvent, cardId: string) => {
-    if (e.button !== 0) return
-    if ((e.target as Element).closest('.card-tools, .card-resize-handle')) return
-    liveReordered.current = false
-    cardDrag.current = { id: cardId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, active: false }
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    setActiveDragId(String(active.id))
   }
 
-  const moveCardDrag = (e: React.PointerEvent) => {
-    const d = cardDrag.current
-    if (!d || d.pointerId !== e.pointerId) return
-    if (!d.active) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return
-      d.active = true
-      setDragId(d.id)
-      canvasRef.current?.setPointerCapture?.(e.pointerId)
+  const handleDragCancel = () => {
+    clearDragState()
+  }
+
+  /** dnd-kit 统一处理排序、文件夹收纳和 Dock 投放，避免手写 Pointer 状态。 */
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    const activeId = String(active.id)
+    const overId = over ? String(over.id) : ''
+    clearDragState()
+    const source = activeBoard.cards.find((c) => c.id === activeId)
+    if (!source) return
+
+    // dnd-kit 对画布外的 Dock 命中不稳定；用最终拖拽矩形中心做一次 DOM 命中兜底。
+    const endRect = active.rect.current.translated
+    const hit = endRect ? document.elementFromPoint(endRect.left + endRect.width / 2, endRect.top + endRect.height / 2) : null
+
+    if (hit?.closest('[aria-label="移除 Dock 图标"]')) {
+      if (confirm(`删除「${source.title}」？`)) nav.removeCard(activeId)
+      return
     }
-    if (e.cancelable) e.preventDefault()
-
-    const hit = document.elementFromPoint(e.clientX, e.clientY)
     if (hit?.closest('.wt-dock')) {
-      setDockDropActive(true)
-      setDropTargetId(null)
-      setFolderTargetId(null)
-      clearHoverReorder()
+      addCardToDock(activeId)
       return
     }
-    setDockDropActive(false)
+    if (!overId) return
 
-    const rect = canvasRef.current?.getBoundingClientRect()
-    if (rect && pageCount > 1) {
-      const now = performance.now()
-      if (now - lastPageFlip.current > 520) {
-        if (e.clientY < rect.top + 32 && activePage > 0) {
-          lastPageFlip.current = now
-          setPage(activePage - 1)
-          return
-        }
-        if (e.clientY > rect.bottom - 32 && activePage < pageCount - 1) {
-          lastPageFlip.current = now
-          setPage(activePage + 1)
-          return
-        }
-      }
-    }
-
-    const targetId = (hit?.closest('.desk-item') as HTMLElement | null)?.dataset.cardId
-    if (!targetId || targetId === d.id) { setDropTargetId(null); setFolderTargetId(null); clearHoverReorder(); return }
-    const target = activeBoard.cards.find((c) => c.id === targetId)
-    const source = activeBoard.cards.find((c) => c.id === d.id)
-    if (target?.widget === 'folder' && source?.kind === 'link') {
-      setDropTargetId(null)
-      setFolderTargetId(targetId)
-      clearHoverReorder()
+    if (overId === 'nav-dock') {
+      addCardToDock(activeId)
       return
     }
-    setFolderTargetId(null)
-    setDropTargetId(targetId)
-    if (hoverReorder.current?.id !== targetId) {
-      clearHoverReorder()
-      hoverReorder.current = {
-        id: targetId,
-        timer: window.setTimeout(() => {
-          const from = activeBoard.cards.findIndex((c) => c.id === d.id)
-          const to = activeBoard.cards.findIndex((c) => c.id === targetId)
-          if (cardDrag.current?.active && from >= 0 && to >= 0 && from !== to) {
-            nav.reorderCards(from, to)
-            liveReordered.current = true
-          }
-          hoverReorder.current = null
-        }, 220),
-      }
+    if (overId === 'nav-dock-trash') {
+      if (confirm(`删除「${source.title}」？`)) nav.removeCard(activeId)
+      return
     }
+    if (overId === activeId) return
+
+    const target = activeBoard.cards.find((c) => c.id === overId)
+    if (target?.widget === 'folder' && source.kind === 'link') {
+      nav.moveIntoFolder(activeId, target.id)
+      return
+    }
+    const from = activeBoard.cards.findIndex((c) => c.id === activeId)
+    const to = activeBoard.cards.findIndex((c) => c.id === overId)
+    if (from >= 0 && to >= 0 && from !== to) nav.reorderCards(from, to)
   }
 
-  const endCardDrag = (e: React.PointerEvent) => {
-    const d = cardDrag.current
-    if (!d || d.pointerId !== e.pointerId) return
-    if (d.active) {
-      suppressClickUntil.current = performance.now() + 150
-      const hit = document.elementFromPoint(e.clientX, e.clientY)
-      if (hit?.closest('[aria-label="移除 Dock 图标"]')) {
-        nav.removeCard(d.id)
-      } else if (hit?.closest('.wt-dock')) {
-        addCardToDock(d.id)
-      } else {
-        const targetId = (hit?.closest('.desk-item') as HTMLElement | null)?.dataset.cardId
-        const target = targetId ? activeBoard.cards.find((c) => c.id === targetId) : null
-        const source = activeBoard.cards.find((c) => c.id === d.id)
-        if (target?.widget === 'folder' && source?.kind === 'link') {
-          nav.moveIntoFolder(d.id, target.id)
-        } else if (!liveReordered.current && targetId && targetId !== d.id) {
-          const from = activeBoard.cards.findIndex((c) => c.id === d.id)
-          const to = activeBoard.cards.findIndex((c) => c.id === targetId)
-          if (from >= 0 && to >= 0 && from !== to) nav.reorderCards(from, to)
-        }
-      }
-    }
-    clearHoverReorder()
-    cardDrag.current = null
-    setDragId(null)
-    setDropTargetId(null)
-    setFolderTargetId(null)
-    setDockDropActive(false)
-  }
+  const activeDragCard = activeDragId ? activeBoard.cards.find((c) => c.id === activeDragId) ?? null : null
 
   return (
+    <DndContext sensors={sensors} collisionDetection={navCollisionDetection}
+      onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
     <div className={`nav-page${dark ? ' nav-page--dark' : ''}${showRail && nav.settings.sidebarPosition === 'right' ? ' nav-page--rail-right' : ''}${showRail && nav.settings.sidebarAutoHide ? ' nav-page--rail-autohide' : ''}`} style={areaStyle}>
       <div className="nav-bg" style={{ background: nav.background, filter: `blur(${nav.settings.wallpaperBlur ?? 0}px)`, transform: 'scale(1.03)' }} />
       <div className="nav-overlay" style={{ background: `rgba(8,12,18,${nav.settings.overlay ?? 0.2})` }} />
@@ -425,9 +433,6 @@ export function NavHomePage() {
                 e.preventDefault(); e.stopPropagation(); suppressClickUntil.current = 0
               }
             }}
-            onPointerMove={moveCardDrag}
-            onPointerUp={endCardDrag}
-            onPointerCancel={endCardDrag}
             onDragStart={(e) => { if ((e.target as Element).closest('.desk-item')) { e.preventDefault(); e.stopPropagation() } }}
             onContextMenu={(e) => { if ((e.target as HTMLElement).closest('.nav-card')) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, cardId: null }) }}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
@@ -442,17 +447,14 @@ export function NavHomePage() {
               gap, gridAutoFlow: 'row dense', maxWidth: `min(100%, ${columns * 100 + (columns - 1) * gap}px)`,
               ...(packing ? { gridTemplateRows: `repeat(${availRows}, ${rowHeight}px)`, minHeight: availRows * rowHeight + (availRows - 1) * gap } : {}),
             }}>
+              <SortableContext items={pageCards.map((c) => c.id)} strategy={rectSortingStrategy}>
               {pageCards.map((card) => {
                 const pl = packing?.placements.get(card.id)
                 const style = pl
                   ? { gridColumn: `${pl.col + 1} / span ${pl.w}`, gridRow: `${pl.row + 1} / span ${pl.h}` }
                   : { gridColumn: `span ${Math.min(card.w ?? 1, columns)}`, gridRow: `span ${card.h ?? 1}` }
                 return (
-                <div key={card.id} className={`desk-item${nav.editing ? ' desk-item--editing' : ''}${dragId === card.id ? ' desk-item--dragging' : ''}${dropTargetId === card.id ? ' desk-item--drop-target' : ''}${folderTargetId === card.id ? ' desk-item--folder-target' : ''}`}
-                  data-card-id={card.id}
-                  style={style}
-                  onPointerDown={(e) => startCardDrag(e, card.id)}
-                >
+                <SortableCardItem key={card.id} card={card} editing={nav.editing} style={style}>
                   <NavTile card={card} editing={nav.editing}
                     onOpen={() => {
                       if (card.kind === 'link') openUrl(String(card.data?.url ?? ''))
@@ -465,7 +467,7 @@ export function NavHomePage() {
                     onMenu={(x, y) => setMenu({ x, y, cardId: card.id })}
                     onUpdateData={(data) => nav.updateCardData(card.id, data)}
                     onResizeStart={(e) => startResize(card.id, card.w ?? 1, card.h ?? 1, e)} />
-                </div>
+                </SortableCardItem>
               )})}
               {addCell && (
                 <div className="desk-item desk-add" title="打开组件市场，添加网址标签或小组件" onClick={() => setMarket(true)}
@@ -474,6 +476,7 @@ export function NavHomePage() {
                   <div className="desk-add__text">添加标签</div>
                 </div>
               )}
+              </SortableContext>
             </div>
             {!activeBoard.cards.length && (
               <div className="nav-empty" onClick={() => setMarket(true)}>
@@ -497,7 +500,7 @@ export function NavHomePage() {
       </main>
 
       {!simple && !mobile && nav.settings.bottomDockEnabled !== false && (
-        <NavDock settings={nav.settings} editing={nav.editing} minimized={minimized} dropActive={dockDropActive}
+        <NavDock settings={nav.settings} editing={nav.editing} minimized={minimized}
           onOpen={openUrl}
           onMarket={() => setMarket(true)}
           onRemoveDock={(url) => nav.removeDock(url)}
@@ -591,6 +594,10 @@ export function NavHomePage() {
 
       {!simple && <a className="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">粤ICP备2022143456号</a>}
     </div>
+    <DragOverlay>
+      {activeDragCard ? <CardDragPreview card={activeDragCard} iconSize={iconSize} /> : null}
+    </DragOverlay>
+    </DndContext>
   )
 }
 
