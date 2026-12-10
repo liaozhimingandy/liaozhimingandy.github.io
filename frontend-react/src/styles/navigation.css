@@ -627,6 +627,9 @@
 .desk-item--dragging { opacity: 0.35; }
 .desk-item--selected { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
+.desk-item--drop-target { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
+.desk-item--drop-target .nav-card { transform: scale(1.03); }
+
 .desk-item--folder-target { outline: 2px dashed var(--nav-primary); outline-offset: 2px; }
 .desk-item--folder-target .nav-card { transform: scale(1.04); }
 
