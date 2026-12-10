@@ -146,10 +146,11 @@ interface Props {
   open: boolean
   card: NavCard | null
   onClose: () => void
+  onMinimize?: () => void
   onSave: (cardId: string, patch: Partial<NavCard>) => void
 }
 
-export function CardEditorDialog({ open, card, onClose, onSave }: Props) {
+export function CardEditorDialog({ open, card, onClose, onMinimize, onSave }: Props) {
   const [form, setForm] = useState<EditorForm>(EMPTY_FORM)
   const [zoomed, setZoomed] = useState(false)
   const [resolvingIcon, setResolvingIcon] = useState(false)
@@ -272,7 +273,7 @@ export function CardEditorDialog({ open, card, onClose, onSave }: Props) {
         <header className="card-editor-head">
           <span className="card-editor-title">编辑卡片</span>
           <div className="mac-lights">
-            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={onClose}><span>—</span></button>
+            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={() => (onMinimize ? onMinimize() : onClose())}><span>—</span></button>
             <button className="mac-light mac-light--zoom" type="button" title={zoomed ? '还原' : '放大'} onClick={() => setZoomed(!zoomed)}><span>{zoomed ? '−' : '⤢'}</span></button>
             <button className="mac-light mac-light--close" type="button" title="关闭" onClick={onClose}><span>✕</span></button>
           </div>

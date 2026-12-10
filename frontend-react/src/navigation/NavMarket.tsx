@@ -58,6 +58,7 @@ const EMPTY_FORM: ManualForm = { url: '', name: '', desc: '', textIcon: '', picI
 interface Props {
   open: boolean
   onClose: () => void
+  onMinimize?: () => void
   addLink: (url: string, title: string, favicon?: string, meta?: Partial<LinkCardData>) => void
   addWidget: (kind: WidgetKind) => void
   addDock: (url: string, title: string) => void
@@ -105,7 +106,7 @@ function previewBoxStyle(kind: WidgetKind): React.CSSProperties {
   return { width, height, transform: `scale(${scale})` }
 }
 
-export function NavMarket({ open, onClose, addLink, addWidget, addDock, existingUrls = [], tags = [] }: Props) {
+export function NavMarket({ open, onClose, onMinimize, addLink, addWidget, addDock, existingUrls = [], tags = [] }: Props) {
   const [tab, setTab] = useState<'online' | 'manual' | 'widgets'>('online')
   const [zoomed, setZoomed] = useState(false)
   const [links, setLinks] = useState<StoreLink[]>([])
@@ -218,7 +219,7 @@ export function NavMarket({ open, onClose, addLink, addWidget, addDock, existing
     }
   }
 
-  // mac 红绿灯：红=关闭，黄=关闭（不改变画布），绿=放大/还原
+  // mac 红绿灯：红=关闭，黄=最小化，绿=放大/还原
   return (
     <div className="market-root" role="dialog" aria-modal="true" aria-label="组件市场">
       <div className="market-mask" onClick={onClose} />
@@ -231,7 +232,7 @@ export function NavMarket({ open, onClose, addLink, addWidget, addDock, existing
             ))}
           </div>
           <div className="mac-lights">
-            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={onClose}><span>—</span></button>
+            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={() => (onMinimize ? onMinimize() : onClose())}><span>—</span></button>
             <button className="mac-light mac-light--zoom" type="button" title={zoomed ? '还原' : '放大'} onClick={() => setZoomed(!zoomed)}><span>{zoomed ? '−' : '⤢'}</span></button>
             <button className="mac-light mac-light--close" type="button" title="关闭" onClick={onClose}><span>✕</span></button>
           </div>

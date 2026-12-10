@@ -16,6 +16,7 @@ interface Props {
   initialTab?: string
   settings: NavSettings
   onClose: () => void
+  onMinimize?: (tab: SettingsTab) => void
   update: (patch: Partial<NavSettings>) => void
   onRefreshBing: () => void
   nav: Navigation
@@ -97,7 +98,7 @@ function SwitchRow({ label, on, onChange }: { label: string; on: boolean; onChan
 }
 
 export function NavSettings({
-  open, initialTab, settings, onClose, update, onRefreshBing, nav,
+  open, initialTab, settings, onClose, onMinimize, update, onRefreshBing, nav,
   accountName, cloudStatus, onAccount, onSignOut, onAddDock,
 }: Props) {
   const [tab, setTab] = useState<SettingsTab>(normalizeTab(initialTab))
@@ -184,7 +185,7 @@ export function NavSettings({
       <div className={`set-window${zoomed ? ' set-window--zoom' : ''}`} role="dialog" aria-label="个性化设置">
         <div className="set-lights">
           <div className="mac-lights">
-            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={onClose}><span>—</span></button>
+            <button className="mac-light mac-light--min" type="button" title="最小化" onClick={() => (onMinimize ? onMinimize(tab) : onClose())}><span>—</span></button>
             <button className="mac-light mac-light--zoom" type="button" title={zoomed ? '还原' : '放大'} onClick={() => setZoomed(!zoomed)}><span>{zoomed ? '−' : '⤢'}</span></button>
             <button className="mac-light mac-light--close" type="button" title="关闭" onClick={onClose}><span>✕</span></button>
           </div>

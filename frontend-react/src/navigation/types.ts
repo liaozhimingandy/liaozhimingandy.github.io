@@ -48,6 +48,8 @@ export interface DockLink {
   favicon?: string
 }
 
+export type MinimizedDialog = 'settings' | 'editor' | 'market'
+
 export type SearchEngineId = 'baidu' | 'google' | 'bing' | 'sogou'
 
 export interface NavSettings {

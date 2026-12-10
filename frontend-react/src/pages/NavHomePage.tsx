@@ -12,12 +12,14 @@ import { NavClock } from '@/navigation/NavClock'
 import { NavSearch } from '@/navigation/NavSearch'
 import { NavTile } from '@/navigation/NavTile'
 import { NavDock } from '@/navigation/NavDock'
+import type { MinimizedDialog } from '@/navigation/types'
 import { NavMarket } from '@/navigation/NavMarket'
 import { CardEditorDialog } from '@/navigation/CardEditorDialog'
 import { NavSettings } from '@/navigation/NavSettings'
 import '@/styles/navigation-vue.css'
 
 const MOBILE = 768
+const MINIMIZED_LABELS: Record<MinimizedDialog, string> = { settings: '设置', editor: '编辑卡片', market: '组件市场' }
 
 export function NavHomePage() {
   const nav = useNavigation()
@@ -26,6 +28,7 @@ export function NavHomePage() {
   const [market, setMarket] = useState(false)
   const [editorCardId, setEditorCardId] = useState<string | null>(null)
   const [settings, setSettings] = useState<{ open: boolean; tab?: string }>({ open: false })
+  const [minimized, setMinimized] = useState<MinimizedDialog | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [simpleToolsOpen, setSimpleToolsOpen] = useState(false)
   const [vw, setVw] = useState(() => window.innerWidth)
@@ -129,6 +132,25 @@ export function NavHomePage() {
     if (nav.settings.openLinkNewTab === false) window.location.href = url
     else window.open(url, '_blank', 'noopener,noreferrer')
   }
+  /** 最小化弹窗：关闭当前浮层，并在 Dock 右侧留下一个可还原的品牌图标。 */
+  const minimizeSettings = (tab: string) => {
+    setSettings({ open: false, tab })
+    setMinimized('settings')
+  }
+  const minimizeEditor = () => setMinimized('editor')
+  const openEditor = (id: string) => {
+    setMinimized(null)
+    setEditorCardId(id)
+  }
+  const minimizeMarket = () => {
+    setMarket(false)
+    setMinimized('market')
+  }
+  const restoreMinimized = () => {
+    if (minimized === 'settings') setSettings((prev) => ({ open: true, tab: prev.tab || 'general' }))
+    else if (minimized === 'market') setMarket(true)
+    setMinimized(null)
+  }
   const onSearch = (q: string) => {
     const engine = { baidu: 'https://www.baidu.com/s?wd=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', sogou: 'https://www.sogou.com/web?query=' }[nav.settings.searchEngine || 'baidu']
     window.open(engine + encodeURIComponent(q), nav.settings.openLinkNewTab === false ? '_self' : '_blank', 'noopener,noreferrer')
@@ -144,6 +166,12 @@ export function NavHomePage() {
 
   useEffect(() => { setPage(0) }, [activeBoard?.id])
 
+  // 直接重新打开同一个弹窗时，清掉残留的 Dock 最小化图标。
+  useEffect(() => {
+    if (settings.open && minimized === 'settings') setMinimized(null)
+    if (market && minimized === 'market') setMinimized(null)
+  }, [settings.open, market, minimized])
+
   useEffect(() => {
     if (!menu) return
     const close = (e: PointerEvent) => { if (!(e.target as HTMLElement)?.closest?.('.wt-context')) setMenu(null) }
@@ -155,6 +183,7 @@ export function NavHomePage() {
 
   if (!activeBoard) return null
   const simple = nav.settings.layout === 'simple'
+  const showRestorePill = !!minimized && (simple || mobile || nav.settings.dockMode === 'off' || nav.settings.bottomDockEnabled === false)
   const gapRows = Math.max(6, gap - 12)
   const availRows = mobile ? 0 : Math.max(3, Math.floor(((vh || window.innerHeight) - (gridTop || 260) - DESK_DOCK_RESERVE + gapRows) / (rowHeight + gapRows)))
   const packing = mobile ? null : packGridPages(
@@ -306,7 +335,7 @@ export function NavHomePage() {
                       else if (card.widget === 'folder') setFolderId(card.id)
                       else if (card.community) navigate('/widget-studio/')
                     }}
-                    onEdit={() => setEditorCardId(card.id)}
+                    onEdit={() => openEditor(card.id)}
                     onRemove={() => { if (confirm(`删除「${card.title}」？`)) nav.removeCard(card.id) }}
                     onAddDock={() => {
                       const url = String(card.data?.url ?? '')
@@ -347,12 +376,13 @@ export function NavHomePage() {
       </main>
 
       {!simple && !mobile && nav.settings.bottomDockEnabled !== false && (
-        <NavDock settings={nav.settings} editing={nav.editing}
+        <NavDock settings={nav.settings} editing={nav.editing} minimized={minimized}
           onOpen={openUrl}
           onMarket={() => setMarket(true)}
           onRemoveDock={(url) => nav.removeDock(url)}
           onRemoveCard={(id) => nav.removeCard(id)}
-          onReorder={(a, b) => nav.reorderDock(a, b)} />
+          onReorder={(a, b) => nav.reorderDock(a, b)}
+          onRestoreMinimized={restoreMinimized} />
       )}
 
       {mobile && !simple && (
@@ -369,7 +399,7 @@ export function NavHomePage() {
         <div className="wt-context" style={{ left: Math.min(menu.x, vw - 210), top: Math.min(menu.y, vh - 260) }} onContextMenu={(e) => e.preventDefault()}>
           {menuCard ? (
             <>
-              <button className="wt-context__item" type="button" onClick={() => { setMenu(null); setEditorCardId(menuCard.id) }}>✎ 编辑卡片</button>
+              <button className="wt-context__item" type="button" onClick={() => { setMenu(null); openEditor(menuCard.id) }}>✎ 编辑卡片</button>
               <button className="wt-context__item" type="button" onClick={() => { nav.duplicateCard(menuCard.id); setMenu(null) }}>⧉ 复制卡片</button>
               {menuCard.kind === 'link' && <button className="wt-context__item" type="button" onClick={() => { const url = String(menuCard.data?.url ?? ''); if (url) nav.addDock({ title: menuCard.title, url, favicon: String(menuCard.data?.favicon ?? '') }); setMenu(null) }}>⬇ 加入底部 Dock</button>}
               <div className="wt-context__divider" />
@@ -411,11 +441,12 @@ export function NavHomePage() {
         </div>
       )}
 
-      <CardEditorDialog open={!!editorCard} card={editorCard}
+      <CardEditorDialog open={!!editorCard && minimized !== 'editor'} card={editorCard}
         onClose={() => setEditorCardId(null)}
+        onMinimize={minimizeEditor}
         onSave={(id, patch) => { nav.updateCard(id, patch); setEditorCardId(null) }} />
 
-      <NavMarket open={market} onClose={() => setMarket(false)}
+      <NavMarket open={market} onClose={() => setMarket(false)} onMinimize={minimizeMarket}
         existingUrls={[
           ...activeBoard.cards.filter((c) => c.kind === 'link').map((c) => String(c.data?.url ?? '')),
           ...(nav.settings.dockLinks ?? []).map((l) => l.url),
@@ -428,7 +459,14 @@ export function NavHomePage() {
       <NavSettings open={settings.open} initialTab={settings.tab} settings={nav.settings} nav={nav}
         accountName={account} cloudStatus={account ? `已登录：${account}` : '游客（未登录，仅本机保存）'}
         onAccount={onAccount} onSignOut={onSignOut} onAddDock={() => { setSettings({ open: false }); setMarket(true) }}
+        onMinimize={minimizeSettings}
         onClose={() => setSettings({ open: false })} update={(patch) => nav.updateSettings(patch)} onRefreshBing={refreshBing} />
+
+      {showRestorePill && minimized && (
+        <button className="restore-pill" type="button" title={`恢复${MINIMIZED_LABELS[minimized]}`} onClick={restoreMinimized}>
+          {MINIMIZED_LABELS[minimized]}（已最小化）
+        </button>
+      )}
 
       {!simple && <a className="nav-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">粤ICP备2022143456号</a>}
     </div>
