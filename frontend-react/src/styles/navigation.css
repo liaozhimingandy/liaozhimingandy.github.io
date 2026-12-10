@@ -495,6 +495,9 @@
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 38;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   max-width: calc(100vw - 16px);
+  /* 扩大拖拽命中区：Dock 上方和左右留出缓冲区，拖近即可识别，不改变视觉位置。 */
+  padding: 20px 48px 0;
+  margin: -20px -48px 0;
 }
 .wt-dock {
   max-width: min(calc(100vw - 84px), 780px); min-width: 0; height: 64px; box-sizing: border-box;

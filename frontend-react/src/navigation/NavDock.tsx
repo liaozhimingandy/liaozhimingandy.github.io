@@ -52,6 +52,7 @@ function DockIcon({ link }: { link: DockLink }) {
           alt={link.title}
           loading="eager"
           referrerPolicy="no-referrer"
+          draggable={false}
           style={{ opacity: loaded ? 1 : 0 }}
           onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true); else setStep((v) => v + 1) }}
           onError={() => setStep((v) => v + 1)}

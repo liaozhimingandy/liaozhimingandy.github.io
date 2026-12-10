@@ -439,7 +439,18 @@ export function NavHomePage() {
             e.preventDefault()
             const folderItem = e.dataTransfer.getData('application/x-nav-folder-item')
             if (folderItem) {
-              try { const p = JSON.parse(folderItem); if (p?.folderId && p?.url) nav.moveOutOfFolder(p.folderId, p.url) } catch { /* ignore */ }
+              try { const p = JSON.parse(folderItem); if (p?.folderId && p?.url) { nav.moveOutOfFolder(p.folderId, p.url); setFolderId(null) } } catch { /* ignore */ }
+              return
+            }
+            // Dock 图标拖回画布：复制为普通链接卡片，Dock 原图标保留。
+            const dockItem = e.dataTransfer.getData('application/x-nav-dock')
+            if (dockItem) {
+              try {
+                const link = JSON.parse(dockItem) as { url?: unknown; title?: unknown; favicon?: unknown }
+                if (typeof link.url === 'string' && /^https?:\/\//i.test(link.url)) {
+                  nav.addLink(link.url, typeof link.title === 'string' ? link.title : link.url, typeof link.favicon === 'string' ? link.favicon : undefined)
+                }
+              } catch { /* ignore */ }
             }
           }}>
             <div className="desk-grid" style={{

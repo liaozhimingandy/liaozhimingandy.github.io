@@ -10,6 +10,8 @@ export default defineConfig({
   },
   server: {
     port: 5175,
+    // 本地同时支持 localhost 与 127.0.0.1，避免浏览器解析 IPv6 时连不上。
+    host: true,
     proxy: {
       '/v1': {
         target: process.env.AP_DEV_API || 'http://127.0.0.1:8003',

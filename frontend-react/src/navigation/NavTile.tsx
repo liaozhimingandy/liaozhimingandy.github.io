@@ -22,7 +22,7 @@ export function Favicon({ url, title, textIcon, size = 26 }: { url: string; titl
   return (
     <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}>
       <span style={{ fontSize: Math.max(10, size * 0.5), fontWeight: 700, color: '#fff' }}>{textIcon || initialOf(title)}</span>
-      {step < sources.length && <img src={sources[step]} alt={title} loading="lazy" referrerPolicy="no-referrer"
+      {step < sources.length && <img src={sources[step]} alt={title} loading="lazy" referrerPolicy="no-referrer" draggable={false}
         onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true) }}
         onError={() => setStep(step + 1)}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: loaded ? 1 : 0, background: '#fff' }} />}
