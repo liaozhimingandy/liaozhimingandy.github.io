@@ -188,15 +188,24 @@ async def _fetch_one(url: str) -> tuple[bytes, str] | None:
 
 
 # 聚合源链：favicon.im 高清优先（后端过滤其占位图），再补直连苹果图标 / ico /
-# 国内 cccyun / DuckDuckGo / Google。全部由已校验的公网 host 拼出。
+# svg / 国内 cccyun / DuckDuckGo / Google。全部由已校验的公网 host 拼出。
+# 注意：favicon.im 根域会 302 到 a.favicon.im，而抓取为避免 SSRF 不跟随重定向，
+# 因此直接请求 a.favicon.im，避免这一条候选永远拿不到 200。
 FAVICON_CANDIDATE_TEMPLATES = (
-    "https://favicon.im/{host}?larger=true",
+    "https://a.favicon.im/{host}?larger=true",
     "https://{host}/apple-touch-icon.png",
     "https://{host}/favicon.ico",
+    "https://{host}/favicon.svg",
     "https://favicon.cccyun.cc/{host}",
     "https://icons.duckduckgo.com/ip3/{host}.ico",
     "https://www.google.com/s2/favicons?domain={host}&sz=128",
 )
+
+
+def parent_host(host: str) -> str | None:
+    """返回末两级父域；对 a.b.c 这类子域用于最后兜底品牌图标。"""
+    labels = host.split(".")
+    return ".".join(labels[-2:]) if len(labels) > 2 else None
 
 
 async def fetch_candidates(host: str) -> tuple[bytes, str] | None:
@@ -206,6 +215,11 @@ async def fetch_candidates(host: str) -> tuple[bytes, str] | None:
     7 天缓存保证 misses 不会反复打爆出站配额。
     """
     urls = [template.format(host=host) for template in FAVICON_CANDIDATE_TEMPLATES]
+    parent = parent_host(host)
+    if parent:
+        # 子域常没有独立图标（如 login.123pan.com）；父域品牌图通常可用。
+        # 只把父域作为第三方聚合源的查询参数，不直接请求父域站点，避免新增 SSRF 面。
+        urls.append(f"https://a.favicon.im/{parent}?larger=true")
     results = await asyncio.gather(*(_fetch_one(url) for url in urls), return_exceptions=True)
     for result in results:
         # _fetch_one 已过滤一次；这里再兜一层，避免 mock/代理层绕过导致假图被固化

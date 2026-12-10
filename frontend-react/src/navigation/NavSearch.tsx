@@ -25,7 +25,7 @@ function EngineLogo({ engine, size }: { engine: EngineDef; size: number }) {
   const [loaded, setLoaded] = useState(false)
   const lastHome = useRef(engine.home)
   const host = new URL(engine.home).hostname
-  const sources = [`/v1/favicon?host=${encodeURIComponent(host)}`, `https://favicon.im/${host}?larger=true`, `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`]
+  const sources = [`/v1/favicon?host=${encodeURIComponent(host)}`, `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`]
   useEffect(() => {
     if (lastHome.current === engine.home) return
     lastHome.current = engine.home
@@ -57,7 +57,7 @@ function EngineLogo({ engine, size }: { engine: EngineDef; size: number }) {
         <img
           src={sources[step]}
           alt={engine.name}
-          loading="lazy"
+          loading="eager"
           referrerPolicy="no-referrer"
           onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true) }}
           onError={() => setStep((v) => v + 1)}

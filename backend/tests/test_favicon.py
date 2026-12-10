@@ -196,7 +196,7 @@ class TestFaviconServing(unittest.TestCase):
         self.assertEqual(resp.headers["x-favicon-source"], "fetch")
 
     def test_candidates_are_fetched_concurrently_and_placeholder_skipped(self) -> None:
-        """6 个候选并发抓取；favicon.im 占位图被跳过，取下一个有效图标。"""
+        """候选并发抓取；favicon.im 占位图被跳过，取下一个有效图标。"""
         fake = (
             b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
             b'<circle cx="50" r="40" fill="#808080" /><text font-style="italic">f</text></svg>'
@@ -214,9 +214,15 @@ class TestFaviconServing(unittest.TestCase):
         with mock.patch.object(favicon, "_fetch_one", side_effect=fake_fetch):
             result = asyncio.run(favicon.fetch_candidates("a.example.com"))
         self.assertEqual(result, (b"apple-icon", "image/png"))
-        self.assertEqual(len(calls), len(favicon.FAVICON_CANDIDATE_TEMPLATES))
+        # 固定候选 + 子域的父域兜底候选
+        self.assertEqual(len(calls), len(favicon.FAVICON_CANDIDATE_TEMPLATES) + 1)
         self.assertTrue(any("apple-touch-icon" in u for u in calls))
         self.assertTrue(any("icons.duckduckgo.com" in u for u in calls))
+        self.assertTrue(any("a.favicon.im/example.com" in u for u in calls))
+
+    def test_parent_host_for_subdomain_fallback(self) -> None:
+        self.assertEqual(favicon.parent_host("login.123pan.com"), "123pan.com")
+        self.assertIsNone(favicon.parent_host("gptibo.com"))
 
 
 if __name__ == "__main__":

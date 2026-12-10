@@ -17,12 +17,12 @@ function initialOf(text: string): string {
 export function Favicon({ url, title, textIcon, size = 26 }: { url: string; title: string; textIcon?: string; size?: number }) {  const host = hostOf(url)
   const [step, setStep] = useState(0)
   const [loaded, setLoaded] = useState(false)
-  const sources = host ? [`/v1/favicon?host=${encodeURIComponent(host)}`, `https://favicon.im/${host}?larger=true`] : []
+  const sources = host ? [`/v1/favicon?host=${encodeURIComponent(host)}`, `https://${host}/favicon.ico`] : []
   if (!host) return <span style={{ fontSize: size * 0.55, fontWeight: 700 }}>{textIcon || initialOf(title)}</span>
   return (
     <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}>
       <span style={{ fontSize: Math.max(10, size * 0.5), fontWeight: 700, color: '#fff' }}>{textIcon || initialOf(title)}</span>
-      {step < sources.length && <img src={sources[step]} alt={title} loading="lazy" referrerPolicy="no-referrer" draggable={false}
+      {step < sources.length && <img src={sources[step]} alt={title} loading="eager" referrerPolicy="no-referrer" draggable={false}
         onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true) }}
         onError={() => setStep(step + 1)}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: loaded ? 1 : 0, background: '#fff' }} />}

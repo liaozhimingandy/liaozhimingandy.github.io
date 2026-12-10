@@ -19,11 +19,11 @@ function DockIcon({ link }: { link: DockLink }) {
   const imgRef = useRef<HTMLImageElement | null>(null)
   const host = hostOf(link.url)
   const saved = link.favicon?.trim()
+  const safeSaved = saved && !/favicon\.im/i.test(saved) ? saved : ''
   const sources = [
-    saved,
-    host ? `https://favicon.im/${host}?larger=true` : '',
-    host ? `https://${host}/favicon.ico` : '',
     host ? `/v1/favicon?host=${encodeURIComponent(host)}` : '',
+    safeSaved,
+    host ? `https://${host}/favicon.ico` : '',
   ].filter(Boolean) as string[]
   const src = sources[step]
   const first = link.title.slice(0, 1).toUpperCase()
