@@ -4,6 +4,16 @@ import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, WIDGET_LABEL, initialWidgetData } fro
 import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults'
 import { exportJson, importJson, loadState, saveState, scopedKey } from './storage'
 
+/** 链接去重键：忽略首尾空格和末尾斜杠，保证同一分类不会出现重复网址。 */
+function linkKey(url: string) {
+  return url.trim().replace(/\/+$/, '')
+}
+
+function hasLink(board: NavBoard, url: string) {
+  const key = linkKey(url)
+  return board.cards.some((card) => card.kind === 'link' && linkKey(String(card.data?.url ?? '')) === key)
+}
+
 /** 导航数据编排：localStorage 为唯一真源，变更立即落盘。 */
 export function useNavigation() {
   const [scope, setScope] = useState(() => scopedKey(null))
@@ -75,6 +85,7 @@ export function useNavigation() {
     mutate((d) => {
       const b = d.boards.find((x) => x.id === d.activeBoardId)
       if (!b || !url.trim()) return
+      if (hasLink(b, url)) return
       b.cards.push({
         id: uid('link'), kind: 'link', title: title.trim() || url, w: 1, h: 1, size: 'small',
         data: { url, siteTitle: title, ...(favicon ? { favicon } : {}), ...meta },
@@ -130,6 +141,7 @@ export function useNavigation() {
       const found = links.find((l) => l.url === url)
       if (!found) return
       folder.data = { ...data, links: links.filter((l) => l.url !== url) }
+      if (hasLink(b, found.url)) return
       b.cards.push({ id: uid('link'), kind: 'link', title: found.title, w: 1, h: 1, size: 'small', data: { url: found.url, favicon: found.favicon, siteTitle: found.title } })
     })
   }
@@ -198,7 +210,8 @@ export function useNavigation() {
 
   function addDock(link: DockLink) {
     if (!/^https?:\/\//i.test(link.url)) return
-    updateSettings({ dockLinks: [...settings.dockLinks.filter((l) => l.url !== link.url), link].slice(0, 12) })
+    const key = linkKey(link.url)
+    updateSettings({ dockLinks: [...settings.dockLinks.filter((l) => linkKey(l.url) !== key), link].slice(0, 12) })
   }
 
   function removeDock(url: string) {

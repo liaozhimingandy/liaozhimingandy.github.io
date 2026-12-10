@@ -50,10 +50,21 @@ function normalizeCard(raw: unknown): NavCard | null {
 
 function normalizeBoard(raw: unknown): NavBoard | null {
   if (!isObject(raw)) return null
+  const cards = Array.isArray(raw.cards) ? raw.cards.map(normalizeCard).filter((c): c is NavCard => !!c) : []
+  // 同一分类内只保留第一个相同网址，旧数据里的重复链接在加载时自动去重。
+  const seen = new Set<string>()
+  const uniqueCards = cards.filter((card) => {
+    if (card.kind !== 'link') return true
+    const key = str(card.data?.url).trim().replace(/\/+$/, '')
+    if (!key) return true
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
   const board: NavBoard = {
     id: str(raw.id) || uid('board'),
     name: str(raw.name, '新画布'),
-    cards: Array.isArray(raw.cards) ? raw.cards.map(normalizeCard).filter((c): c is NavCard => !!c) : [],
+    cards: uniqueCards,
   }
   if (str(raw.icon)) board.icon = str(raw.icon)
   if (str(raw.wallpaperId)) board.wallpaperId = str(raw.wallpaperId)
