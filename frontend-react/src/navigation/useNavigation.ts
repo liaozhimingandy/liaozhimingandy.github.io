@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DockLink, LinkCardData, NavBoard, NavCard, NavSettings, NavState, WidgetKind } from './types'
 import { SIZE_TO_GRID, WIDGET_DESCRIPTORS, WIDGET_LABEL, initialWidgetData } from './types'
 import { createDefaultState, createEmptyState, uid, wallpaperCss } from './defaults'
-import { exportJson, importJson, loadState, saveState, scopedKey } from './storage'
+import { exportJson, importJson, loadState, normalizeState, saveState, scopedKey } from './storage'
+import { stateFingerprint } from './syncFingerprint'
 
 /** 链接去重键：忽略首尾空格和末尾斜杠，保证同一分类不会出现重复网址。 */
 function linkKey(url: string) {
@@ -33,13 +34,24 @@ export function useNavigation() {
     }
   }, [scope])
 
+  /** 只有真实内容变化才递增 syncVersion；切分类、刷新回写等不伪装成新版本。 */
+  const withVersion = useCallback((prev: NavState, next: NavState): NavState => {
+    if (stateFingerprint(prev) === stateFingerprint(next)) return next
+    return { ...next, syncVersion: (prev.syncVersion ?? 0) + 1, savedAt: Date.now() }
+  }, [])
+
   const mutate = useCallback((fn: (draft: NavState) => void) => {
     setState((prev) => {
       const draft: NavState = JSON.parse(JSON.stringify(prev))
       fn(draft)
-      return persist(draft)
+      return persist(withVersion(prev, draft))
     })
-  }, [persist])
+  }, [persist, withVersion])
+
+  /** 应用云端/合并结果：保留远端 syncVersion，不在本机自增成“更新版本”。 */
+  const applyRemoteState = useCallback((remote: NavState) => {
+    setState(saveState(normalizeState(remote), scope))
+  }, [scope])
 
   const activeBoard = useMemo(
     () => state.boards.find((b) => b.id === state.activeBoardId) ?? state.boards[0],
@@ -52,8 +64,8 @@ export function useNavigation() {
   }, [mutate])
 
   const updateSettings = useCallback((patch: Partial<NavSettings>) => {
-    setState((prev) => persist({ ...prev, settings: { ...prev.settings, ...patch } }))
-  }, [persist])
+    setState((prev) => persist(withVersion(prev, { ...prev, settings: { ...prev.settings, ...patch } })))
+  }, [persist, withVersion])
 
   function addBoard(name: string, icon?: string) {
     const id = uid('board')
@@ -272,7 +284,7 @@ export function useNavigation() {
     addBoard, renameBoard, removeBoard,
     addLink, addWidget, updateCard, removeCard, duplicateCard, reorderCards,
     resizeCardSpan, moveIntoFolder, moveOutOfFolder, updateCardData, arrangeAppleStyle, reorderDock,
-    updateSettings, addDock, removeDock, resetAll, clearAll, backup, restore, persist,
+    updateSettings, addDock, removeDock, resetAll, clearAll, backup, restore, persist, applyRemoteState,
   }
 }
 

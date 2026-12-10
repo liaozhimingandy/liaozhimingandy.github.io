@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AddRounded, CloseRounded, DashboardRounded, ExpandMoreRounded, FolderRounded, SettingsRounded } from '@mui/icons-material'
 import {
@@ -11,7 +11,10 @@ import { CSS } from '@dnd-kit/utilities'
 import { DESK_DOCK_RESERVE, clampSpan, packGridPages } from '@/navigation/layout'
 import { Favicon } from '@/navigation/NavTile'
 import { useNavigation } from '@/navigation/useNavigation'
-import { displayUser, isConfigured, signIn, signOut } from '@/core/services/auth/logto'
+import { displayUser, initAuth, isConfigured, signIn, signOut } from '@/core/services/auth/logto'
+import { scopedKey } from '@/navigation/storage'
+import { navCloud } from '@/navigation/cloudSync'
+import { mergeNavStates } from '@/navigation/syncMerge'
 import { fetchBingWallpaper } from '@/navigation/bing'
 import { NavRail } from '@/navigation/NavRail'
 import { NavTopTools } from '@/navigation/NavTopTools'
@@ -87,6 +90,8 @@ export function NavHomePage() {
   const nav = useNavigation()
   const navigate = useNavigate()
   const [account, setAccount] = useState('')
+  const [sub, setSub] = useState('')
+  const [cloudStatus, setCloudStatus] = useState('游客（未登录，仅本机保存）')
   const [market, setMarket] = useState(false)
   const [editorCardId, setEditorCardId] = useState<string | null>(null)
   const [settings, setSettings] = useState<{ open: boolean; tab?: string }>({ open: false })
@@ -108,6 +113,130 @@ export function NavHomePage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const autoDate = useRef('')
+  const navRef = useRef(nav)
+  const subRef = useRef('')
+  const syncBusy = useRef(false)
+
+  useEffect(() => { navRef.current = nav }, [nav])
+  useEffect(() => { subRef.current = sub }, [sub])
+
+  /**
+   * 双向同步：先由 cloud.push 做「拉云端 + 基线比较」闸门。
+   * - 云端更新、本机没改 → 拉取覆盖本机；
+   * - 双方都改 → 保守并集合并后 CAS 提交；
+   * - 只有本机改 → 上传。未登录/失败只更新状态，不阻断页面。
+   */
+  const runSync = useCallback(async () => {
+    if (!subRef.current || syncBusy.current) return
+    syncBusy.current = true
+    try {
+      const local = navRef.current.state
+      const result = await navCloud.push(local)
+      if (!result.ok && result.conflict) {
+        const merged = mergeNavStates(result.conflict.local, result.conflict.remote)
+        merged.activeBoardId = local.activeBoardId
+        const committed = await navCloud.commit(merged, result.conflict.remoteRevision)
+        if (!committed.ok) {
+          setCloudStatus(`云端同步冲突：${committed.message}`)
+          return
+        }
+        navRef.current.applyRemoteState(merged)
+        await navCloud.markSynced(merged, committed.revision ?? 0)
+        setCloudStatus(`已自动合并本机与云端配置（v${committed.revision ?? 0}）`)
+        return
+      }
+      if (!result.ok) {
+        setCloudStatus(`云端同步失败：${result.message}`)
+        return
+      }
+      if (result.remoteOnly) {
+        const pulled = await navCloud.pull()
+        if (!pulled.ok || !pulled.payload) {
+          setCloudStatus(`拉取云端失败：${pulled.message}`)
+          return
+        }
+        const applied = { ...pulled.payload, activeBoardId: local.activeBoardId }
+        navRef.current.applyRemoteState(applied)
+        await navCloud.markSynced(applied, pulled.revision ?? 0)
+        setCloudStatus(`已同步云端最新配置（v${pulled.revision ?? 0}）`)
+        return
+      }
+      setCloudStatus(result.skipped ? '云端内容已是最新' : `已同步到云端（v${result.revision ?? 0}）`)
+    } catch {
+      setCloudStatus('云端同步失败（网络异常），当前仅本地保存')
+    } finally {
+      syncBusy.current = false
+    }
+  }, [])
+
+  // 登录后绑定用户作用域；本地数据按账号隔离。
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      await initAuth().catch(() => null)
+      if (cancelled) return
+      const user = await displayUser().catch(() => null)
+      if (!user) {
+        nav.setUserScope(null)
+        setSub('')
+        setAccount('')
+        setCloudStatus('游客（未登录，仅本机保存）')
+        return
+      }
+      setAccount(user.name || user.email || user.sub.slice(0, 8))
+      setSub(user.sub)
+      setCloudStatus(`已登录：${user.email || user.name || user.sub.slice(0, 8)} · 云端同步准备中`)
+      nav.setUserScope(user.sub)
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  // 新设备本地无数据时先从云端恢复；已有本地数据则进入正常双向同步。
+  useEffect(() => {
+    if (!sub) return
+    let cancelled = false
+    void (async () => {
+      const hadLocal = localStorage.getItem(scopedKey(sub)) !== null
+      if (!hadLocal) {
+        const pulled = await navCloud.pull()
+        if (cancelled) return
+        if (pulled.ok && pulled.payload) {
+          navRef.current.applyRemoteState(pulled.payload)
+          await navCloud.markSynced(pulled.payload, pulled.revision ?? 0)
+          setCloudStatus(`已从云端恢复配置（v${pulled.revision ?? 0}）`)
+        } else if (pulled.ok) {
+          setCloudStatus('云端暂无配置，等待首次同步')
+        } else {
+          setCloudStatus(`云端恢复失败：${pulled.message}`)
+        }
+        return
+      }
+      await runSync()
+    })()
+    return () => { cancelled = true }
+  }, [sub, runSync])
+
+  // 本地有未同步改动时，停止操作 5 秒后自动推送。
+  useEffect(() => {
+    if (!sub) return
+    const timer = window.setTimeout(() => { void runSync() }, 5000)
+    return () => window.clearTimeout(timer)
+  }, [nav.state, sub, runSync])
+
+  // 每 30 秒以及回到前台时拉取一次，保证另一台设备的改动能自动到达本机。
+  useEffect(() => {
+    if (!sub) return
+    const timer = window.setInterval(() => { void runSync() }, 30_000)
+    const onFocus = () => { void runSync() }
+    const onVisible = () => { if (document.visibilityState === 'visible') void runSync() }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [sub, runSync])
 
   const dark = nav.settings.mode === 'dark' || (nav.settings.mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   const mobile = vw <= MOBILE
@@ -122,11 +251,6 @@ export function NavHomePage() {
   // 移动端行高只有 64px；图标若保持 60px，下方标题会压到下一行图标上。
   // 与 Vue 移动端观感对齐的同时把图标限制在 56px，给标题留出稳定的一条文字带。
   const iconSize = mobile ? Math.min(nav.settings.iconSize ?? 60, 56) : nav.settings.iconSize ?? 60
-
-  useEffect(() => {
-    if (!isConfigured()) return
-    displayUser().then((u) => { if (u?.name) setAccount(u.name) }).catch(() => {})
-  }, [])
 
   useEffect(() => {
     const onResize = () => { setVw(window.innerWidth); setVh(window.innerHeight) }
@@ -223,11 +347,26 @@ export function NavHomePage() {
     const engine = { baidu: 'https://www.baidu.com/s?wd=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', sogou: 'https://www.sogou.com/web?query=' }[nav.settings.searchEngine || 'baidu']
     window.open(engine + encodeURIComponent(q), nav.settings.openLinkNewTab === false ? '_self' : '_blank', 'noopener,noreferrer')
   }
-  const onAccount = () => {
-    if (!account && isConfigured()) signIn().catch(() => navigate('/login/'))
-    else navigate('/apps-home/')
+  const onAccount = async () => {
+    if (account) { navigate('/apps-home/'); return }
+    if (!isConfigured()) { setCloudStatus('未配置账户中心，当前仅本地保存'); return }
+    const user = await displayUser().catch(() => null)
+    if (user) {
+      setAccount(user.name || user.email || user.sub.slice(0, 8))
+      setSub(user.sub)
+      nav.setUserScope(user.sub)
+      setCloudStatus(`已登录：${user.email || user.name || user.sub.slice(0, 8)} · 云端同步已开启`)
+      return
+    }
+    signIn().catch(() => navigate('/login/'))
   }
-  const onSignOut = () => { signOut().catch(() => {}); setAccount('') }
+  const onSignOut = () => {
+    setSub('')
+    setAccount('')
+    setCloudStatus('游客（未登录，仅本机保存）')
+    nav.setUserScope(null)
+    signOut().catch(() => {})
+  }
   const activeBoard = nav.activeBoard
   const activeBoardIndex = nav.state.boards.findIndex((b) => b.id === activeBoard?.id)
   const editorCard = editorCardId ? activeBoard?.cards.find((c) => c.id === editorCardId) ?? null : null
@@ -592,7 +731,7 @@ export function NavHomePage() {
         addDock={(url, title) => nav.addDock({ url, title })} />
 
       <NavSettings open={settings.open} initialTab={settings.tab} settings={nav.settings} nav={nav}
-        accountName={account} cloudStatus={account ? `已登录：${account}` : '游客（未登录，仅本机保存）'}
+        accountName={account} cloudStatus={cloudStatus}
         onAccount={onAccount} onSignOut={onSignOut} onAddDock={() => { setSettings({ open: false }); setMarket(true) }}
         onMinimize={minimizeSettings}
         onClose={() => setSettings({ open: false })} update={(patch) => nav.updateSettings(patch)} onRefreshBing={refreshBing} />

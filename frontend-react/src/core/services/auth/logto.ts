@@ -7,6 +7,7 @@ import { logtoConfig, type LogtoConfig } from '@/core/config'
 
 let client: LogtoClient | null = null
 let lastAuthState: AuthState | null = null
+let initPromise: Promise<AuthState> | null = null
 
 function cfg(): LogtoConfig {
   return logtoConfig()
@@ -60,7 +61,7 @@ function stripCallbackParams(): void {
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 }
 
-export async function initAuth(): Promise<AuthState> {
+async function runInitAuth(): Promise<AuthState> {
   let c: LogtoClient | null
   try {
     c = getClient()
@@ -89,6 +90,12 @@ export async function initAuth(): Promise<AuthState> {
   } finally {
     if (isCallback) stripCallbackParams()
   }
+}
+
+/** main.tsx 与导航页都可能触发初始化；共享同一个 Promise，避免回调被处理两次。 */
+export function initAuth(): Promise<AuthState> {
+  if (!initPromise) initPromise = runInitAuth()
+  return initPromise
 }
 
 export async function signIn(): Promise<void> {
