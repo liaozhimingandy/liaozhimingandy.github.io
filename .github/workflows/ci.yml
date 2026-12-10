@@ -54,6 +54,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
+      # 后端测试按本地运行契约读取 backend/.env（管理员白名单、路径锚点断言）；
+      # CI 没有该文件，测试会在管理员接口 403 与路径断言处失败。这里生成一份
+      # 仅用于测试的最小配置，不包含任何生产密钥。
+      - name: 生成 CI 测试用 .env
+        run: printf 'AP_STORE=memory\nPORTAL_ADMIN_SUBS=demo-admin\n' > .env
       - name: Unit tests
         env:
           PYTHONPATH: src
