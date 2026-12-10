@@ -28,7 +28,7 @@ export function ToolsHomePage() {
     <Box sx={{ minHeight: '100dvh', bgcolor: '#f5f7fa', color: '#1f2329' }}>
       <Box component="header" sx={{ height: 56, px: { xs: 2, sm: 3 }, bgcolor: '#fff', borderBottom: '1px solid #e5e8ed', display: 'flex', alignItems: 'center', gap: 1 }}>
         <Box component="span" sx={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>
-          <Box component="span" sx={{ color: '#0061a4' }}>tools</Box>
+          <Box component="span" sx={{ color: '#027aff' }}>tools</Box>
           <Box component="span" sx={{ color: '#9099a8', mx: 0.75 }}>·</Box>
           工具集
         </Box>
@@ -90,7 +90,7 @@ function ToolCard({ icon, title, subtitle, description, tags, onClick }: {
         '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 6px 20px rgba(15,23,42,.08)' },
       }}
     >
-      <Box sx={{ width: 48, height: 48, borderRadius: '12px', bgcolor: '#eef5ff', color: '#0061a4', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+      <Box sx={{ width: 48, height: 48, borderRadius: '12px', bgcolor: '#f2f8ff', color: '#027aff', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
         {icon}
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>

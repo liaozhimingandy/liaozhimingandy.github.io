@@ -71,7 +71,7 @@ export function AppShell({
           <>
             <Avatar
               onClick={(e) => setAnchor(e.currentTarget)}
-              sx={{ width: 32, height: 32, fontSize: 12, cursor: 'pointer', bgcolor: '#d1e4ff', color: '#0061a4' }}
+              sx={{ width: 32, height: 32, fontSize: 12, cursor: 'pointer', bgcolor: '#d9e9ff', color: '#027aff' }}
             >
               {(userLabel || '我').slice(0, 1).toUpperCase()}
             </Avatar>
@@ -86,9 +86,9 @@ export function AppShell({
             size="small"
             onClick={onLogin}
             sx={{
-              minWidth: 58, height: 32, px: 2, borderRadius: '8px', bgcolor: '#0061a4', color: '#fff',
+              minWidth: 58, height: 32, px: 2, borderRadius: '8px', bgcolor: '#027aff', color: '#fff',
               fontSize: 13, fontWeight: 600, textTransform: 'none', boxShadow: 'none',
-              '&:hover': { bgcolor: '#004f86', boxShadow: 'none' },
+              '&:hover': { bgcolor: '#0066d6', boxShadow: 'none' },
             }}
           >
             登录

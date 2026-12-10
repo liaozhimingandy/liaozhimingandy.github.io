@@ -26,7 +26,7 @@ const TABS: Array<{ id: 'online' | 'manual' | 'widgets'; label: string }> = [
   { id: 'widgets', label: '添加小组件' },
 ]
 
-const BG_COLORS = ['', '#ffffff', '#2f7bff', '#f5c542', '#f04a44', '#6b6f76', '#3aa257', '#2ab6c9', '#a98457', '#33363d', '#1d4ed8']
+const BG_COLORS = ['', '#ffffff', '#2f7bff', '#f5c542', '#f04a44', '#6b6f76', '#3aa257', '#2ab6c9', '#a98457', '#33363d', '#0066d6']
 
 const PREVIEW_BG: Record<WidgetKind, string> = {
   clock: 'linear-gradient(135deg, #1e293b, #0f172a)',

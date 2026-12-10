@@ -205,7 +205,7 @@ export function AppsCenterPage() {
                   variant="outlined"
                   startIcon={<SettingsRoundedIcon />}
                   onClick={() => navigate('/admin/apps/')}
-                  sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' }, height: 38, borderRadius: '9px', borderColor: '#cfe3ff', color: '#0061a4', fontSize: 12.5, bgcolor: '#eef5ff' }}
+                  sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' }, height: 38, borderRadius: '9px', borderColor: '#c7e0ff', color: '#027aff', fontSize: 12.5, bgcolor: '#f2f8ff' }}
                 >
                   后台维护
                 </Button>
@@ -226,7 +226,7 @@ export function AppsCenterPage() {
                   border: '1px solid #e5e8ed',
                   bgcolor: '#ffffff',
                   transition: 'border-color 220ms, box-shadow 220ms',
-                  '&:focus-within': { borderColor: '#0061a4', boxShadow: '0 0 0 3px rgba(0,97,164,.12)' },
+                  '&:focus-within': { borderColor: '#027aff', boxShadow: '0 0 0 3px rgba(2,122,255,.16)' },
                 }}
               >
                 <SearchRoundedIcon sx={{ color: '#5c6673', mr: 1, fontSize: 20 }} />
@@ -253,9 +253,9 @@ export function AppsCenterPage() {
               aria-label="应用视图"
               sx={{
                 minHeight: 44,
-                '& .MuiTabs-indicator': { height: 2, bgcolor: '#0061a4', borderRadius: 1 },
+                '& .MuiTabs-indicator': { height: 2, bgcolor: '#027aff', borderRadius: 1 },
                 '& .MuiTab-root': { minHeight: 44, px: { xs: 1.5, sm: 2 }, py: 0.5, textTransform: 'none', fontSize: 13, color: '#5c6673' },
-                '& .Mui-selected': { color: '#0061a4 !important', fontWeight: 600 },
+                '& .Mui-selected': { color: '#027aff !important', fontWeight: 600 },
               }}
             >
               <Tab value="all" label="全部应用" />
@@ -276,9 +276,9 @@ export function AppsCenterPage() {
                   onClick={() => setCategory(active ? 'all' : cat.code)}
                   sx={{
                     height: 32, px: 0.5, fontSize: 12.5, bgcolor: '#ffffff',
-                    color: active ? '#0061a4' : '#5c6673',
-                    border: active ? '1px solid #0061a4' : '1px solid #e5e8ed',
-                    '&:hover': { borderColor: '#0061a4', bgcolor: '#f5f9ff' },
+                    color: active ? '#027aff' : '#5c6673',
+                    border: active ? '1px solid #027aff' : '1px solid #e5e8ed',
+                    '&:hover': { borderColor: '#027aff', bgcolor: '#f7faff' },
                   }}
                 />
               )

@@ -38,7 +38,7 @@ export function AppCard({ app, onOpen, favorited, onToggleFavorite, compact = fa
       <Box sx={{ p: compact ? 1.75 : 2.5, display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
         <Box sx={{
           width: compact ? 36 : 48, height: compact ? 36 : 48, flexShrink: 0, borderRadius: compact ? '10px' : '12px',
-          bgcolor: '#d1e4ff', color: '#0061a4', fontWeight: 700, fontSize: compact ? 15 : 18,
+          bgcolor: '#d9e9ff', color: '#027aff', fontWeight: 700, fontSize: compact ? 15 : 18,
           display: 'grid', placeItems: 'center', overflow: 'hidden',
         }}>
           {app.icon_url
@@ -52,7 +52,7 @@ export function AppCard({ app, onOpen, favorited, onToggleFavorite, compact = fa
               {app.name}
             </Typography>
             {app.is_new && <Tag color="#0a8756" bg="#e6f6ee">新</Tag>}
-            {app.is_featured && <Tag color="#0061a4" bg="#eef5ff">推荐</Tag>}
+            {app.is_featured && <Tag color="#027aff" bg="#f2f8ff">推荐</Tag>}
             {app.is_offline_soon && <Tag color="#b26a00" bg="#fdf3e2">即将下线</Tag>}
             {app.auth_required && <LockOutlinedIcon sx={{ fontSize: 14, color: '#9099a8' }} />}
           </Box>
@@ -72,7 +72,7 @@ export function AppCard({ app, onOpen, favorited, onToggleFavorite, compact = fa
             <Tag color="#5c6673" bg="transparent" outline>{typeLabel}</Tag>
             {!compact && (
               <Box component="button" type="button" onClick={(e) => { e.stopPropagation(); navigate(`/apps/${encodeURIComponent(app.code)}/`) }}
-                sx={{ border: 0, bgcolor: 'transparent', p: 0, fontSize: 12.5, color: '#0061a4', cursor: 'pointer', font: 'inherit' }}>
+                sx={{ border: 0, bgcolor: 'transparent', p: 0, fontSize: 12.5, color: '#027aff', cursor: 'pointer', font: 'inherit' }}>
                 详情
               </Box>
             )}

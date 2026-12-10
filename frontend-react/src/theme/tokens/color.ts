@@ -1,5 +1,5 @@
 /**
- * M3 语义颜色令牌（与现有 Vue 端 m3.css 同一套角色值）。
+ * M3 语义颜色令牌。品牌主色固定为 #027aff，其余角色按 M3 层级配套。
  * 组件与页面只消费主题角色，不直接写十六进制色值。
  */
 export interface ColorRoles {
@@ -39,14 +39,14 @@ export interface ColorRoles {
 }
 
 export const lightColors: ColorRoles = {
-  primary: '#0061a4',
+  primary: '#027aff',
   onPrimary: '#ffffff',
-  primaryContainer: '#d1e4ff',
+  primaryContainer: '#d9e9ff',
   onPrimaryContainer: '#001d36',
   secondary: '#50606e',
   onSecondary: '#ffffff',
-  secondaryContainer: '#d3e5f5',
-  onSecondaryContainer: '#0b1d29',
+  secondaryContainer: '#d9e9ff',
+  onSecondaryContainer: '#001a3a',
   tertiary: '#63597c',
   onTertiary: '#ffffff',
   tertiaryContainer: '#e9ddff',
@@ -75,14 +75,14 @@ export const lightColors: ColorRoles = {
 }
 
 export const darkColors: ColorRoles = {
-  primary: '#9fcaff',
-  onPrimary: '#00344f',
-  primaryContainer: '#00497a',
-  onPrimaryContainer: '#d1e4ff',
+  primary: '#027aff',
+  onPrimary: '#ffffff',
+  primaryContainer: '#003a66',
+  onPrimaryContainer: '#d9e9ff',
   secondary: '#b7c9d9',
   onSecondary: '#22323f',
-  secondaryContainer: '#374956',
-  onSecondaryContainer: '#d3e5f5',
+  secondaryContainer: '#003a66',
+  onSecondaryContainer: '#d9e9ff',
   tertiary: '#cec0e8',
   onTertiary: '#342b49',
   tertiaryContainer: '#4b4162',

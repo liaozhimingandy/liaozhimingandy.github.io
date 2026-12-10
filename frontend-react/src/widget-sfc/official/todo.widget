@@ -213,7 +213,7 @@ export default {
 }
 
 .input:focus {
-  border-color: var(--widget-accent, #2563eb);
+  border-color: var(--widget-accent, #027aff);
 }
 
 .add-button {
@@ -221,7 +221,7 @@ export default {
   color: #fff;
   font: inherit;
   font-size: 13px;
-  background: var(--widget-accent, #2563eb);
+  background: var(--widget-accent, #027aff);
   border: 0;
   border-radius: 7px;
   cursor: pointer;
@@ -252,7 +252,7 @@ export default {
 
 .check {
   flex: none;
-  accent-color: var(--widget-accent, #2563eb);
+  accent-color: var(--widget-accent, #027aff);
 }
 
 .text {

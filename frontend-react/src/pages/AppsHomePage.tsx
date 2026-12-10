@@ -57,7 +57,7 @@ export function AppsHomePage() {
       <Box component="main" sx={{ maxWidth: 1180, mx: 'auto', px: 2, pb: 10 }}>
         <Box component="section" sx={{
           mt: 3, px: { xs: 2.5, sm: 5 }, py: { xs: 3.5, sm: 5.5 }, borderRadius: '18px',
-          background: 'linear-gradient(120deg, #eef5ff, #d1e4ff)',
+          background: 'linear-gradient(120deg, #f2f8ff, #d9e9ff)',
           border: '1px solid #e5e8ed',
         }}>
           <Typography component="h1" sx={{ fontSize: { xs: 28, sm: 34 }, fontWeight: 700, color: '#1f2329', letterSpacing: '-0.02em' }}>
@@ -71,16 +71,16 @@ export function AppsHomePage() {
             <Box sx={{
               flex: 1, display: 'flex', alignItems: 'center', height: 48, px: 1.75,
               bgcolor: '#fff', border: '1px solid #e5e8ed', borderRadius: '10px',
-              '&:focus-within': { borderColor: '#0061a4', boxShadow: '0 0 0 3px rgba(0,97,164,.12)' },
+              '&:focus-within': { borderColor: '#027aff', boxShadow: '0 0 0 3px rgba(2,122,255,.16)' },
             }}>
               <SearchRoundedIcon sx={{ fontSize: 19, color: '#5c6673', mr: 1 }} />
               <InputBase value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索应用名称、编码或功能..."
                 inputProps={{ 'aria-label': '搜索应用' }} sx={{ flex: 1, fontSize: 14 }} />
             </Box>
             <Button type="submit" disableElevation sx={{
-              height: 48, minWidth: { xs: '100%', sm: 112 }, px: 3, borderRadius: '10px', bgcolor: '#0061a4',
+              height: 48, minWidth: { xs: '100%', sm: 112 }, px: 3, borderRadius: '10px', bgcolor: '#027aff',
               color: '#fff', fontSize: 14, fontWeight: 600, textTransform: 'none',
-              '&:hover': { bgcolor: '#004f86' },
+              '&:hover': { bgcolor: '#0066d6' },
             }}>搜索应用</Button>
           </Box>
         </Box>
@@ -157,7 +157,7 @@ function SectionHead({ title, icon, action, onAction }: { title: string; icon?: 
       </Typography>
       {action && (
         <Box component="button" type="button" onClick={onAction}
-          sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, border: 0, bgcolor: 'transparent', color: '#0061a4', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', p: 0, font: 'inherit' }}>
+          sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, border: 0, bgcolor: 'transparent', color: '#027aff', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', p: 0, font: 'inherit' }}>
           {action}<ArrowForwardRoundedIcon sx={{ fontSize: 14 }} />
         </Box>
       )}

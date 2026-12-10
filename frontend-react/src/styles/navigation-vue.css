@@ -942,7 +942,7 @@
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 .simple-tools__btn:hover { background: var(--nav-state-hover, rgba(255, 255, 255, 0.1)); color: var(--nav-text, #fff); }
-.simple-tools__btn:focus-visible { outline: 2px solid var(--nav-primary, #6750a4); outline-offset: 2px; }
+.simple-tools__btn:focus-visible { outline: 2px solid var(--nav-primary, #027aff); outline-offset: 2px; }
 
 @media (max-width: 640px) {
   .nav-canvas-area.nav-canvas-area--simple { padding: 0 16px; gap: 12px; }
