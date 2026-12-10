@@ -616,7 +616,11 @@
   min-width: 0;
   min-height: 0;
   border-radius: 14px;
+  cursor: grab;
+  user-select: none;
 }
+.desk-item .nav-card { cursor: grab; }
+.desk-item img { -webkit-user-drag: none; user-select: none; }
 .desk-item--editing { cursor: grab; }
 .desk-item--editing:active { cursor: grabbing; }
 
@@ -624,7 +628,8 @@
   .desk-item--editing { touch-action: manipulation; }
   .desk-item--editing .nav-card { touch-action: manipulation; }
 }
-.desk-item--dragging { opacity: 0.35; }
+.desk-item--dragging { opacity: 0.35; cursor: grabbing; }
+.desk-item--dragging .nav-card { cursor: grabbing; }
 .desk-item--selected { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
 .desk-item--drop-target { outline: 2px solid var(--nav-primary); outline-offset: 2px; }

@@ -41,6 +41,8 @@ export function NavHomePage() {
   const cardDrag = useRef<{ id: string; pointerId: number; x: number; y: number; active: boolean } | null>(null)
   const suppressClickUntil = useRef(0)
   const lastPageFlip = useRef(0)
+  const hoverReorder = useRef<{ id: string; timer: number } | null>(null)
+  const liveReordered = useRef(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const [folderTargetId, setFolderTargetId] = useState<string | null>(null)
@@ -247,10 +249,16 @@ export function NavHomePage() {
     nav.addDock({ title: card.title, url, favicon: String(card.data?.favicon ?? '') })
   }
 
-  /** 卡片拖拽：8px 后进入拖拽态，松手时换位；拖到文件夹卡片可收纳，拖到底部 Dock 可加入常驻。 */
+  const clearHoverReorder = () => {
+    if (hoverReorder.current) window.clearTimeout(hoverReorder.current.timer)
+    hoverReorder.current = null
+  }
+
+  /** 卡片拖拽：8px 后进入拖拽态，悬停换位；拖到文件夹卡片可收纳，拖到底部 Dock 可加入常驻。 */
   const startCardDrag = (e: React.PointerEvent, cardId: string) => {
     if (e.button !== 0) return
     if ((e.target as Element).closest('.card-tools, .card-resize-handle')) return
+    liveReordered.current = false
     cardDrag.current = { id: cardId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, active: false }
   }
 
@@ -270,6 +278,7 @@ export function NavHomePage() {
       setDockDropActive(true)
       setDropTargetId(null)
       setFolderTargetId(null)
+      clearHoverReorder()
       return
     }
     setDockDropActive(false)
@@ -292,16 +301,32 @@ export function NavHomePage() {
     }
 
     const targetId = (hit?.closest('.desk-item') as HTMLElement | null)?.dataset.cardId
-    if (!targetId || targetId === d.id) { setDropTargetId(null); setFolderTargetId(null); return }
+    if (!targetId || targetId === d.id) { setDropTargetId(null); setFolderTargetId(null); clearHoverReorder(); return }
     const target = activeBoard.cards.find((c) => c.id === targetId)
     const source = activeBoard.cards.find((c) => c.id === d.id)
     if (target?.widget === 'folder' && source?.kind === 'link') {
       setDropTargetId(null)
       setFolderTargetId(targetId)
+      clearHoverReorder()
       return
     }
     setFolderTargetId(null)
     setDropTargetId(targetId)
+    if (hoverReorder.current?.id !== targetId) {
+      clearHoverReorder()
+      hoverReorder.current = {
+        id: targetId,
+        timer: window.setTimeout(() => {
+          const from = activeBoard.cards.findIndex((c) => c.id === d.id)
+          const to = activeBoard.cards.findIndex((c) => c.id === targetId)
+          if (cardDrag.current?.active && from >= 0 && to >= 0 && from !== to) {
+            nav.reorderCards(from, to)
+            liveReordered.current = true
+          }
+          hoverReorder.current = null
+        }, 220),
+      }
+    }
   }
 
   const endCardDrag = (e: React.PointerEvent) => {
@@ -320,13 +345,14 @@ export function NavHomePage() {
         const source = activeBoard.cards.find((c) => c.id === d.id)
         if (target?.widget === 'folder' && source?.kind === 'link') {
           nav.moveIntoFolder(d.id, target.id)
-        } else if (targetId && targetId !== d.id) {
+        } else if (!liveReordered.current && targetId && targetId !== d.id) {
           const from = activeBoard.cards.findIndex((c) => c.id === d.id)
           const to = activeBoard.cards.findIndex((c) => c.id === targetId)
           if (from >= 0 && to >= 0 && from !== to) nav.reorderCards(from, to)
         }
       }
     }
+    clearHoverReorder()
     cardDrag.current = null
     setDragId(null)
     setDropTargetId(null)
@@ -402,6 +428,7 @@ export function NavHomePage() {
             onPointerMove={moveCardDrag}
             onPointerUp={endCardDrag}
             onPointerCancel={endCardDrag}
+            onDragStart={(e) => { if ((e.target as Element).closest('.desk-item')) { e.preventDefault(); e.stopPropagation() } }}
             onContextMenu={(e) => { if ((e.target as HTMLElement).closest('.nav-card')) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, cardId: null }) }}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
             e.preventDefault()
