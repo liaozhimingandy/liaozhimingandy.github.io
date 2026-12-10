@@ -1,5 +1,5 @@
 /**
- * 前端构建期配置（与 Vue 端保持同一契约）。
+ * 前端构建期配置（与后端 API 契约保持一致）。
  * 业务代码不散读 import.meta.env；所有部署差异集中在这里做降级。
  */
 const ENV: ImportMetaEnv = import.meta.env

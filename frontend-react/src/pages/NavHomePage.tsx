@@ -16,7 +16,7 @@ import type { MinimizedDialog } from '@/navigation/types'
 import { NavMarket } from '@/navigation/NavMarket'
 import { CardEditorDialog } from '@/navigation/CardEditorDialog'
 import { NavSettings } from '@/navigation/NavSettings'
-import '@/styles/navigation-vue.css'
+import '@/styles/navigation.css'
 
 const MOBILE = 768
 const MINIMIZED_LABELS: Record<MinimizedDialog, string> = { settings: '设置', editor: '编辑卡片', market: '组件市场' }

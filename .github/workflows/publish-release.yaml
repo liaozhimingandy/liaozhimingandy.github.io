@@ -13,24 +13,24 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: frontend-react
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 与 frontend/package.json 的 engines（>=22.12.0）保持一致。
+      # 与 frontend-react/package.json 的 engines（>=22.12.0）保持一致。
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: frontend-react/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
-      # 配置读 frontend/.env.production，工作流不传 VITE_*，避免多处配置漂移。
+      # 配置读 frontend-react/.env.production，工作流不传 VITE_*，避免多处配置漂移。
       - name: Build
         run: npm run build
 
@@ -46,5 +46,5 @@ jobs:
         with:
           name: Release ${{ github.ref_name }}
           generate_release_notes: true
-          files: frontend/release.tar.gz
+          files: frontend-react/release.tar.gz
           fail_on_unmatched_files: true

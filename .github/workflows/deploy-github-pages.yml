@@ -1,23 +1,24 @@
 # =============================================================================
-# AP（Also Apps）前端部署：构建统一站点（门户 + 官网）并发布到 GitHub Pages
+# AP（Also Apps）前端部署：构建 React 统一站点（门户 + 官网）并发布到 GitHub Pages
 #
-# 部署形态（与 backend/.env.example、deploy-defaults.test.ts 的契约一致）：
-#   - 自定义域 www.alsoapp.com 根路径部署（Vite base=/，CNAME 在 frontend/public/CNAME）；
-#   - 前端 history 路由（/products/ 等），深路径靠构建产物 dist/404.html 兜底：
-#     构建后 cp dist/index.html dist/404.html，Pages 对未知路径返回同一份 SPA 入口，
-#     vue-router 按当前 URL 直接渲染，无需 sessionStorage 跳转；
+# 部署形态（与 backend/.env.example 的契约一致）：
+#   - 自定义域 www.alsoapp.com 根路径部署（Vite base=/，CNAME 在
+#     frontend-react/public/CNAME，构建时复制到 dist/CNAME）；
+#   - React 使用 BrowserRouter history 路由（/products/ 等），深路径靠构建产物
+#     dist/404.html 兜底：构建后 cp dist/index.html dist/404.html，Pages 对未知
+#     路径返回同一份 SPA 入口，React Router 按当前 URL 直接渲染；
 #   - API 根 https://api.alsoapp.com（后端镜像 fastapi-ap，跨源，CORS 白名单含本域）；
 #   - Logto 回调/登出回跳 = https://www.alsoapp.com/（与访问域同 origin，不带 fragment，
 #     否则 301 跨 origin 丢 sessionStorage 且未在 Logto 登记）。
 #
-# 生产配置唯一来源：frontend/.env.production（vite build 自动加载）。本工作流不注入
-# 任何 VITE_* 变量——同一份值分散在文件、GitHub Variables 和代码默认三处时，改一处
-# 忘另外两处正是配置漂移的根源。要换生产地址，改 .env.production 并提交即可。
+# 生产配置唯一来源：frontend-react/.env.production（vite build 自动加载）。本工作流
+# 不注入任何 VITE_* 变量——同一份值分散在文件、GitHub Variables 和代码默认三处时，
+# 改一处忘另外两处正是配置漂移的根源。要换生产地址，改 .env.production 并提交即可。
 # 敏感值不进前端产物。
 #
-# 触发：push main 且 frontend/** 或本工作流变化；workflow_dispatch 手动。
+# 触发：push main 且 frontend-react/** 或本工作流变化；workflow_dispatch 手动。
 # 二次判定：即便被触发（如只改了工作流自身或手动 dispatch），changes 作业仍用
-#   git diff 复核 frontend/** 是否真的变化；未变化则跳过 build/deploy。
+#   git diff 复核 frontend-react/** 是否真的变化；未变化则跳过 build/deploy。
 #   需要验证工作流改动时，手动触发即可（dispatch 始终构建）。
 # =============================================================================
 name: Deploy AP Frontend to Pages
@@ -26,7 +27,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'frontend/**'
+      - 'frontend-react/**'
       - '.github/workflows/deploy-github-pages.yml'
   workflow_dispatch:
 
@@ -55,7 +56,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: 判断 frontend/** 是否有变更
+      - name: 判断 frontend-react/** 是否有变更
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -78,14 +79,14 @@ jobs:
             FILES="$(git show --pretty=format: --name-only "$GITHUB_SHA")"
           fi
 
-          if grep -q '^frontend/' <<< "$FILES"; then
-            COUNT="$(grep -c '^frontend/' <<< "$FILES" || true)"
+          if grep -q '^frontend-react/' <<< "$FILES"; then
+            COUNT="$(grep -c '^frontend-react/' <<< "$FILES" || true)"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "检测到 ${COUNT} 个 frontend/** 文件变更：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
+            echo "检测到 ${COUNT} 个 frontend-react/** 文件变更：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "frontend=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=跳过前端部署::本次提交未修改 frontend/**"
-            echo "未检测到 frontend/** 变更：跳过构建与部署" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=跳过前端部署::本次提交未修改 frontend-react/**"
+            echo "未检测到 frontend-react/** 变更：跳过构建与部署" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build:
@@ -101,30 +102,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: frontend-react/package-lock.json
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
 
       - name: Install dependencies
-        working-directory: frontend
+        working-directory: frontend-react
         run: npm ci
 
-      # 配置读 frontend/.env.production；工作流不传 VITE_*，避免多处配置漂移。
-      - name: Build（配置读 frontend/.env.production）
-        working-directory: frontend
+      # 配置读 frontend-react/.env.production；工作流不传 VITE_*，避免多处配置漂移。
+      - name: Build（配置读 frontend-react/.env.production）
+        working-directory: frontend-react
         run: npm run build
 
       # history 路由深路径兜底：Pages 对找不到的路径返回 404.html，
-      # 内容直接等于 index.html，由 vue-router 按当前 URL 渲染对应页面。
+      # 内容直接等于 index.html，由 React Router 按当前 URL 渲染对应页面。
       - name: 生成 404.html（cp index.html）
-        working-directory: frontend/dist
+        working-directory: frontend-react/dist
         run: cp index.html 404.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: frontend/dist
+          path: frontend-react/dist
 
   deploy:
     environment:

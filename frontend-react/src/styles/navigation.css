@@ -1,4 +1,4 @@
-/* ===== frontend\src\styles\navigation.css ===== */
+/* ===== 导航首页共享样式 ===== */
 /**
  * 自定义导航首页的设计令牌与基础样式。
  * 只在 .nav-page 作用域生效，不影响现有门户 / 官网页面。
@@ -56,7 +56,7 @@
 
 .nav-page ::selection { background: rgba(0, 97, 164, 0.28); }
 
-/* ===== frontend\src\navigation\views\NavHomeView.vue ===== */
+/* ===== 导航首页布局 ===== */
 
 .nav-page { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
 .nav-bg, .nav-overlay { position: fixed; inset: 0; pointer-events: none; }
@@ -228,7 +228,7 @@
   .nav-icp { bottom: calc(1px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; max-width: 94vw; }
 }
 
-/* ===== frontend\src\navigation\components\SideBar.vue ===== */
+/* ===== 左侧分类栏 ===== */
 
 .wt-rail {
   position: fixed; left: 0; top: 0; bottom: 0; z-index: 45;
@@ -435,7 +435,7 @@
   .wt-flyout { left: 68px; width: 220px; }
 }
 
-/* ===== frontend\src\navigation\components\TopBar.vue ===== */
+/* ===== 顶部工具条 ===== */
 
 .wt-topbar {
   position: fixed; top: 12px; right: 14px; z-index: 46;
@@ -489,7 +489,7 @@
   .wt-topbar__btn { width: 44px; height: 44px; }
 }
 
-/* ===== frontend\src\navigation\components\NavDock.vue ===== */
+/* ===== 底部 Dock ===== */
 
 .wt-dock-group {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 38;
@@ -596,7 +596,7 @@
   .wt-dock__trash { width: 40px; height: 40px; }
 }
 
-/* ===== frontend\src\navigation\components\NavCanvas.vue ===== */
+/* ===== 卡片画布 ===== */
 
 .nav-canvas {
   position: relative;
@@ -760,7 +760,7 @@
 .nav-empty__cta:hover { background: color-mix(in srgb, var(--nav-primary) 88%, var(--nav-on-primary)); }
 .nav-empty__cta:focus-visible { outline: 2px solid var(--nav-primary); outline-offset: 2px; }
 
-/* ===== frontend\src\navigation\components\NavCard.vue ===== */
+/* ===== 导航卡片 ===== */
 
 .nav-card {
   position: absolute;
@@ -967,7 +967,7 @@
   text-shadow: var(--page-ink-shadow, 0 1px 8px rgba(0, 0, 0, 0.4));
 }
 
-/* ===== frontend\src\navigation\components\SearchBar.vue ===== */
+/* ===== 搜索框 ===== */
 
 .wt-search {
   display: flex; align-items: center; gap: 12px;
@@ -1031,7 +1031,7 @@
   .wt-search { height: 52px; padding-left: 14px; gap: 10px; }
 }
 
-/* ===== frontend\src\navigation\components\MarketPanel.vue ===== */
+/* ===== 组件市场 ===== */
 
 .market-root {
   position: fixed; inset: 0; z-index: 60;
@@ -1289,7 +1289,7 @@
   .manual-more, .manual-more-body { margin-left: 0; }
 }
 
-/* ===== frontend\src\navigation\components\SettingsDialog.vue ===== */
+/* ===== 设置弹窗 ===== */
 
 .set-overlay {
   position: fixed; inset: 0; z-index: 80;
@@ -1535,7 +1535,7 @@
   .settings-body { padding: 16px; }
 }
 
-/* ===== frontend\src\navigation\components\FolderDialog.vue ===== */
+/* ===== 文件夹弹窗 ===== */
 
 .folder-dialog {
   position: fixed;
@@ -1695,7 +1695,7 @@
   to { opacity: 1; transform: none; }
 }
 
-/* ===== frontend\src\navigation\components\ContextMenu.vue ===== */
+/* ===== 右键菜单 ===== */
 
 .wt-context {
   position: fixed; z-index: 200; min-width: 186px; padding: 6px;
@@ -1801,7 +1801,7 @@
 .widget-live--market .widget-cell { height: 100%; border-radius: 12px; }
 .widget-live--market .widget-cell > * { border-radius: 12px; }
 
-/* ===== CardEditorDialog（对齐 Vue CardEditorDialog.vue） ===== */
+/* ===== 卡片编辑弹窗 ===== */
 .card-editor-root { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; }
 .card-editor-mask { position: absolute; inset: 0; background: rgba(10, 14, 22, 0.34); }
 .card-editor-panel {

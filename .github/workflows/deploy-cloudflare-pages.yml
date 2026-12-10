@@ -1,11 +1,11 @@
 name: Deploy to Cloudflare Pages
 
 # =============================================================================
-# 用 GitHub Actions 构建前端，再以 Direct Upload 方式部署到 Cloudflare Pages。
+# 用 GitHub Actions 构建 React 前端，再以 Direct Upload 方式部署到 Cloudflare Pages。
 #
 # 为什么不在 Cloudflare 里连 Git 构建：
 #   1. Cloudflare 侧构建会强套框架预设，Vite 版本判断容易和仓库实际版本不一致；
-#      这里由 GitHub 按 frontend/package-lock.json 锁定依赖并构建。
+#      这里由 GitHub 按 frontend-react/package-lock.json 锁定依赖并构建。
 #   2. 不使用 Cloudflare 的「部署命令」字段（Authentication error [code: 10000]），
 #      改用官方 cloudflare/wrangler-action，Token 权限边界清楚。
 #
@@ -18,14 +18,14 @@ name: Deploy to Cloudflare Pages
 #     手动重跑，无需等待新的 push。
 #
 # 配置来源：
-#   生产配置唯一来源是 frontend/.env.production（vite build 自动加载）。
+#   生产配置唯一来源是 frontend-react/.env.production（vite build 自动加载）。
 #   本工作流不注入任何 VITE_*，避免同一份值散落在文件、Workflow 和代码默认三处。
 #   敏感值不进前端产物。
 # =============================================================================
 
-# 触发：push main 且 frontend/** 或本工作流变化；workflow_dispatch 手动。
+# 触发：push main 且 frontend-react/** 或本工作流变化；workflow_dispatch 手动。
 # 二次判定：即便被触发（如只改了工作流自身），changes 作业仍用 git diff 复核
-#   frontend/** 是否真的变化；未变化则跳过构建与部署（与 GitHub Pages /
+#   frontend-react/** 是否真的变化；未变化则跳过构建与部署（与 GitHub Pages /
 #   build-images 工作流同款逻辑）。需要验证工作流改动时，手动触发即可。
 
 on:
@@ -33,7 +33,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'frontend/**'
+      - 'frontend-react/**'
       - '.github/workflows/deploy-cloudflare-pages.yml'
   # 支持手动触发（用于验证工作流改动、补配 Secret 后重跑）
   workflow_dispatch:
@@ -63,7 +63,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: 判断 frontend/** 是否有变更
+      - name: 判断 frontend-react/** 是否有变更
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -86,14 +86,14 @@ jobs:
             FILES="$(git show --pretty=format: --name-only "$GITHUB_SHA")"
           fi
 
-          if grep -q '^frontend/' <<< "$FILES"; then
-            COUNT="$(grep -c '^frontend/' <<< "$FILES" || true)"
+          if grep -q '^frontend-react/' <<< "$FILES"; then
+            COUNT="$(grep -c '^frontend-react/' <<< "$FILES" || true)"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "检测到 ${COUNT} 个 frontend/** 文件变更：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
+            echo "检测到 ${COUNT} 个 frontend-react/** 文件变更：执行前端部署" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "frontend=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=跳过前端部署::本次提交未修改 frontend/**"
-            echo "未检测到 frontend/** 变更：跳过构建与部署" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=跳过前端部署::本次提交未修改 frontend-react/**"
+            echo "未检测到 frontend-react/** 变更：跳过构建与部署" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build-and-deploy:
@@ -106,28 +106,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Node 22 与 frontend/package.json 的 engines（>=22.12.0）一致，启用 npm 缓存
+      # Node 22 与 frontend-react/package.json 的 engines（>=22.12.0）一致，启用 npm 缓存
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: frontend-react/package-lock.json
 
       # 严格按 lockfile 安装依赖
       - name: Install dependencies
-        working-directory: frontend
+        working-directory: frontend-react
         run: npm ci
 
-      # 构建产物：frontend/dist；配置读 frontend/.env.production
-      - name: Build（配置读 frontend/.env.production）
-        working-directory: frontend
+      # 构建产物：frontend-react/dist；配置读 frontend-react/.env.production
+      - name: Build（配置读 frontend-react/.env.production）
+        working-directory: frontend-react
         run: npm run build
 
       # history 路由深路径兜底：Pages 找不到路径时返回 404.html，
-      # 内容与 index.html 相同，由 vue-router 按当前 URL 渲染。
+      # 内容与 index.html 相同，由 React Router 按当前 URL 渲染。
       - name: 生成 404.html（cp index.html）
-        working-directory: frontend/dist
+        working-directory: frontend-react/dist
         run: cp index.html 404.html
 
       # 用官方 wrangler-action 把产物上传到 Cloudflare Pages 项目 alsoapp
@@ -137,6 +137,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: frontend
+          workingDirectory: frontend-react
           command: pages deploy dist --project-name=alsoapp --branch=main
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}

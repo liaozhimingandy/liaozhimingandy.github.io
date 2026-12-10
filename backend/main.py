@@ -241,9 +241,10 @@ for _i, _mount_path in enumerate(_image_mount_paths):
 def spa_fallback(full_path: str):
     """SPA 回退：非 /v1 路径优先直出 dist 内真实文件，否则返回 index.html。
 
-    前端是 hash 路由（/#/safekeep），hash 不发给服务器，故这里主要兜底根路径、
-    /ap/ 前缀与 favicon 等静态文件。base 前缀（如 'tools/'）需先剥离，才能把
-    /ap/favicon.ico 映射到 dist/favicon.ico；同时保留目录穿越防护。
+    前端使用 BrowserRouter history 路由（/safekeep/）；深路径在 Pages/Cloudflare
+    由 404.html 兜底，本地由本函数优先直出 dist 内真实文件，否则返回 index.html。
+    base 前缀（如 'tools/'）需先剥离，才能把 /ap/favicon.ico 映射到 dist/favicon.ico；
+    同时保留目录穿越防护。
     """
     if full_path.startswith("v1/") or full_path == "v1":
         return JSONResponse(
@@ -272,7 +273,7 @@ def spa_fallback(full_path: str):
 
     return JSONResponse(
         status_code=503,
-        content=_error_body(503, "FRONTEND_NOT_BUILT", "前端尚未构建，请先在 frontend/ 执行 npm run build"),
+        content=_error_body(503, "FRONTEND_NOT_BUILT", "前端尚未构建，请先在 frontend-react/ 执行 npm run build"),
     )
 
 

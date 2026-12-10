@@ -8,7 +8,7 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import { displayUser, isAuthenticated, signIn } from '@/core/services/auth/logto'
 
-/** 对齐 Vue HomeView：独立 tools 顶栏 + 我的工具集列表。 */
+/** 独立 tools 顶栏 + 我的工具集列表。 */
 export function ToolsHomePage() {
   const navigate = useNavigate()
   const [authed, setAuthed] = useState(false)
@@ -41,7 +41,7 @@ export function ToolsHomePage() {
           {authed ? (userLabel || '已登录同步') : '登录以同步'}
         </Button>
         <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, px: 1.25, height: 24, alignItems: 'center', borderRadius: '6px', border: '1px solid #e5e8ed', bgcolor: '#fff', color: '#5c6673', fontSize: 11.5, fontFamily: 'ui-monospace, Consolas, monospace' }}>
-          Vue 3 · FastAPI
+          React 19 · FastAPI
         </Box>
       </Box>
 

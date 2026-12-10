@@ -1,7 +1,7 @@
 # React 与 Vue 原站页面一致性核对
 
 日期：2026-12-09
-基线：`frontend/src`（Vue 原站）逐页对照 `frontend-react/src`
+基线：`frontend/src`（Vue 原站，已于 2026-12-10 移除；本文件保留为迁移期历史审计）逐页对照 `frontend-react/src`
 对照方式：源码结构 + 本地同时启动 Vue(5174) / React(5175) 截图比对。
 
 ## 本轮已完成

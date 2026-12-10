@@ -2,7 +2,7 @@
 
 日期：2026-12-09  
 分支：`main`  
-迁移方式：独立 `frontend-react` 工程承接全量页面；原 `frontend` Vue 站点保留为回滚基线。
+迁移方式：独立 `frontend-react` 工程承接全量页面；Vue `frontend` 已于 2026-12-10 移除，不再参与构建与部署。
 
 ## 总体状态
 
