@@ -1,0 +1,4 @@
+# Cloudflare Pages 的 SPA 兜底：未知路径（含 /apps/:code、/resumes/:userId）
+# 返回根 index.html 且状态 200，由 React Router 渲染；固定路由另有
+# scripts/spa-fallbacks.mjs 生成的目录入口，命中时无需走重写。
+/* /index.html 200
