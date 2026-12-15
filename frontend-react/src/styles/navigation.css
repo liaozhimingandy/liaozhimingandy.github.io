@@ -907,7 +907,9 @@
   border-radius: var(--icon-radius, calc(var(--app-icon-size, 60px) * 0.3));
   box-shadow: var(--nav-elevation-1);
 }
-.link-icon img { width: 100%; height: 100%; object-fit: contain; }
+/* 图标填充方式统一由 Favicon 组件的 fit 参数内联控制（近正方形 cover 填满、
+   长条 logo contain 保完整）；这里只兜底尺寸，不再写 object-fit，避免与内联冲突。 */
+.link-icon img { width: 100%; height: 100%; }
 
 .link-icon__img--hidden { opacity: 0; }
 
@@ -922,7 +924,7 @@
   from { background-position: 180% 0; }
   to { background-position: -80% 0; }
 }
-.link-inner--app .link-icon img { object-fit: cover; }
+/* 1x1 应用图标填充方式见 Favicon 组件（fit='auto'）：容器圆角负责裁切，图标铺满无白边。 */
 
 .link-icon__text { font-size: 15px; font-weight: 700; color: inherit; line-height: 1; }
 .link-text { min-width: 0; flex: 1; }

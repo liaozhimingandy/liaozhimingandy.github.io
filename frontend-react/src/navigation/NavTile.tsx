@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AddRounded, DeleteRounded, EditRounded, FolderRounded } from '@mui/icons-material'
 import type { LinkCardData, NavCard } from './types'
 import { LitWidgetHost } from './LitWidgetHost'
@@ -14,18 +14,96 @@ function initialOf(text: string): string {
   return clean.slice(0, 1).toUpperCase()
 }
 
-export function Favicon({ url, title, textIcon, size = 26 }: { url: string; title: string; textIcon?: string; size?: number }) {  const host = hostOf(url)
+/**
+ * 裁掉图标自带的透明/留白边距，让图案真正占满格子。
+ * 只处理同源图（后端 /v1/favicon 固化）——跨域图会污染 canvas，getImageData 抛错时回退原图。
+ * 返回裁剪后的 data URL；图案本就占满（>92%）或全透明时返回 null，避免无谓替换。
+ */
+function trimTransparent(img: HTMLImageElement): string | null {
+  try {
+    const w = img.naturalWidth
+    const h = img.naturalHeight
+    if (!w || !h) return null
+    const scale = Math.min(1, 128 / Math.max(w, h)) // 限额，避免超大图 OOM
+    const cw = Math.max(1, Math.round(w * scale))
+    const ch = Math.max(1, Math.round(h * scale))
+    const c = document.createElement('canvas')
+    c.width = cw; c.height = ch
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, cw, ch)
+    const data = ctx.getImageData(0, 0, cw, ch).data
+    let minX = cw, minY = ch, maxX = -1, maxY = -1
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (data[(y * cw + x) * 4 + 3] > 16) {
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+    if (maxX < 0) return null // 全透明，保留原图交给兜底文字
+    const tw = maxX - minX + 1
+    const th = maxY - minY + 1
+    if (tw / cw > 0.92 && th / ch > 0.92) return null // 已占满，无需裁剪
+    const out = document.createElement('canvas')
+    out.width = tw; out.height = th
+    out.getContext('2d')?.drawImage(c, minX, minY, tw, th, 0, 0, tw, th)
+    return out.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
+
+export function Favicon({ url, title, textIcon, size = 26, fit = 'auto' }: {
+  url: string; title: string; textIcon?: string; size?: number; fit?: 'auto' | 'cover' | 'contain'
+}) {
+  const host = hostOf(url)
   const [step, setStep] = useState(0)
   const [loaded, setLoaded] = useState(false)
+  const [src, setSrc] = useState('')
+  const [imgFit, setImgFit] = useState<'cover' | 'contain'>(fit === 'contain' ? 'contain' : 'cover')
+  const trimmed = useRef(false)
+
   const sources = host ? [`/v1/favicon?host=${encodeURIComponent(host)}`, `https://${host}/favicon.ico`] : []
-  if (!host) return <span style={{ fontSize: size * 0.55, fontWeight: 700 }}>{textIcon || initialOf(title)}</span>
+  const base = sources[step] ?? ''
+
+  // 源切换（换 host / 换候选源 / 改 fit）时重置加载态与裁剪标记
+  useEffect(() => {
+    setLoaded(false)
+    trimmed.current = false
+    setSrc(base)
+    setImgFit(fit === 'contain' ? 'contain' : 'cover')
+  }, [base, fit])
+
+  if (!host) return <span style={{ fontSize: Math.max(12, size * 0.6), fontWeight: 700 }}>{textIcon || initialOf(title)}</span>
+
+  const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget
+    if (img.naturalWidth <= 0) return
+    // 同源固化图标：裁掉透明边距后再填满（仅一次，避免 data URL 回环）
+    if (!trimmed.current && fit === 'auto' && img.src.startsWith('/v1/favicon')) {
+      trimmed.current = true
+      const compact = trimTransparent(img)
+      if (compact) { setSrc(compact); return }
+    }
+    // 自适应填充：近正方形用 cover 填满并让容器圆角裁切；长条 logo 用 contain 保持完整
+    if (fit === 'auto') {
+      const ratio = img.naturalWidth / img.naturalHeight
+      setImgFit(ratio >= 0.72 && ratio <= 1.38 ? 'cover' : 'contain')
+    }
+    setLoaded(true)
+  }
+
   return (
     <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: '100%', height: '100%' }}>
-      <span style={{ fontSize: Math.max(10, size * 0.5), fontWeight: 700, color: '#fff' }}>{textIcon || initialOf(title)}</span>
-      {step < sources.length && <img src={sources[step]} alt={title} loading="eager" referrerPolicy="no-referrer" draggable={false}
-        onLoad={(e) => { if ((e.target as HTMLImageElement).naturalWidth > 0) setLoaded(true) }}
+      <span style={{ fontSize: Math.max(11, size * 0.55), fontWeight: 700, color: '#fff', opacity: loaded ? 0 : 1 }}>{textIcon || initialOf(title)}</span>
+      {src && <img key={src} src={src} alt={title} loading="eager" referrerPolicy="no-referrer" draggable={false}
+        onLoad={onLoad}
         onError={() => setStep(step + 1)}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: loaded ? 1 : 0, background: '#fff' }} />}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: imgFit, opacity: loaded ? 1 : 0 }} />}
     </span>
   )
 }
