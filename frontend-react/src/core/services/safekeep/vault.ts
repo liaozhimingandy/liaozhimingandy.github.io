@@ -108,7 +108,14 @@ export async function unlock(store: StorageAdapter, secret: string, useRecovery:
 export async function saveItem(store: StorageAdapter, vk: Uint8Array, p: PlainItem): Promise<PlainItems> {
   const rec = await VC.encryptJSON(vk, p)
   const items = getItems(store)
-  const stored: StoredItem = { id: p.id, rev: nextRev(store), iv: rec.iv, ct: rec.ct, deleted: !!p._deleted }
+  const stored: StoredItem = {
+    id: p.id,
+    rev: nextRev(store),
+    iv: rec.iv,
+    ct: rec.ct,
+    deleted: !!p._deleted,
+    updatedAt: p.updatedAt || VC.now(),
+  }
   items[p.id] = stored
   setItems(store, items)
   return { [p.id]: p }
@@ -126,7 +133,10 @@ export async function deleteItem(
   if (!items[id]) return
   const p = plain[id]
   if (purge) {
-    delete items[id]
+    // 彻底删除：抹掉密文，但留一条不含内容的墓碑（iv/ct 为空）。
+    // 墓碑让「删除」这一动作能同步到其它设备（否则会被对方旧副本复活），
+    // 而空 ct 让解密流程直接跳过它，不会出现在列表与回收站里。
+    items[id] = { id, rev: nextRev(store), iv: '', ct: '', deleted: true, updatedAt: VC.now() }
     delete plain[id]
   } else {
     items[id]!.deleted = true
@@ -134,9 +144,12 @@ export async function deleteItem(
     if (p) {
       p._deleted = true
       p.updatedAt = VC.now()
+      items[id]!.updatedAt = p.updatedAt
       const rec = await VC.encryptJSON(vk, p)
       items[id]!.iv = rec.iv
       items[id]!.ct = rec.ct
+    } else {
+      items[id]!.updatedAt = VC.now()
     }
   }
   setItems(store, items)
@@ -152,9 +165,12 @@ export async function restoreItem(store: StorageAdapter, vk: Uint8Array, plain: 
   if (p) {
     p._deleted = false
     p.updatedAt = VC.now()
+    items[id]!.updatedAt = p.updatedAt
     const rec = await VC.encryptJSON(vk, p)
     items[id]!.iv = rec.iv
     items[id]!.ct = rec.ct
+  } else {
+    items[id]!.updatedAt = VC.now()
   }
   setItems(store, items)
 }

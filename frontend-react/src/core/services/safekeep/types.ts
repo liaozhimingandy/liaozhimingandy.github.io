@@ -69,6 +69,12 @@ export interface StoredItem {
   iv: string
   ct: string
   deleted: boolean
+  /**
+   * 条目最后修改时间（毫秒）：跨设备合并用的明文元数据。
+   * 只暴露「某条目何时被改过」，不含标题/账号等任何内容；旧版本记录没有此字段，
+   * 合并时按 0 处理（视为最旧），保证新写条目永远能覆盖旧记录。
+   */
+  updatedAt?: number
 }
 
 export type StoredItems = Record<string, StoredItem>

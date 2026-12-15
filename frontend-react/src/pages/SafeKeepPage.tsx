@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert,
@@ -35,10 +35,12 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded'
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
 import FolderSpecialRoundedIcon from '@mui/icons-material/FolderSpecialRounded'
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded'
-import CloudOffRoundedIcon from '@mui/icons-material/CloudOffRounded'
+import CloudSyncRoundedIcon from '@mui/icons-material/CloudSyncRounded'
+import CloudDownloadRoundedIcon from '@mui/icons-material/CloudDownloadRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import * as VC from '@/core/services/safekeep/crypto'
 import * as vault from '@/core/services/safekeep/vault'
+import { useCloudSync } from '@/core/services/safekeep/useCloudSync'
 import { browserStorage, curRev, getAccount, getItems, getPrefs, rawSnapshot, setPrefs, wipeAll } from '@/core/services/safekeep/storage'
 import type { Account, GeneratedPassword, PlainItem, PlainItems, Prefs } from '@/core/services/safekeep/types'
 import { ColorModeContext } from '@/theme/ThemeProvider'
@@ -144,6 +146,35 @@ export function SafeKeepPage() {
     if (reason) setToast(reason)
   }
 
+  // 密钥放 ref：云同步回调里要能拿到当前密钥解密远端合并进来的密文
+  const vkRef = useRef<Uint8Array | null>(null)
+  useEffect(() => { vkRef.current = vk }, [vk])
+
+  /** 从本地存储重读明文条目（本地保存后、以及远端合并落地后都走这里） */
+  const refreshItems = useCallback(async () => {
+    const key = vkRef.current
+    if (!key) return
+    const all = await vault.decryptAll(store, key)
+    setItems(all.plain)
+  }, [])
+
+  /** 云端保险库与本机不同 / 首次从云端恢复：清空内存明文并回到锁定态 */
+  const handleNeedUnlock = useCallback((message: string) => {
+    setVk(null)
+    setItems({})
+    setRevealed({})
+    setScreen('locked')
+    setToast(message)
+  }, [])
+
+  /** 云端同步：登录后自动跟随（30s 轮询 + 切回前台立即拉 + 本地改动 3s 内上传） */
+  const cloud = useCloudSync({
+    store,
+    enabled: screen === 'vault',
+    onRemoteApplied: () => { void refreshItems() },
+    onNeedUnlock: handleNeedUnlock,
+  })
+
   async function create() {
     if (password.length < 10) { setError('主密码至少 10 位，建议用一句长口令'); return }
     if (password !== confirm) { setError('两次输入不一致'); return }
@@ -197,12 +228,6 @@ export function SafeKeepPage() {
     }
   }
 
-  async function refreshItems() {
-    if (!vk) return
-    const all = await vault.decryptAll(store, vk)
-    setItems(all.plain)
-  }
-
   async function saveItem(item: PlainItem) {
     if (!vk) return
     setBusy(true)
@@ -210,7 +235,8 @@ export function SafeKeepPage() {
       await vault.saveItem(store, vk, item)
       await refreshItems()
       setEditor(null)
-      setToast('已加密保存到本地')
+      cloud.schedulePush()
+      setToast(cloud.canSync ? '已加密保存，正在同步到云端' : '已加密保存到本地')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -222,6 +248,7 @@ export function SafeKeepPage() {
     if (!vk) return
     await vault.deleteItem(store, vk, items, item.id, purge)
     await refreshItems()
+    cloud.schedulePush()
     setToast(purge ? '已彻底删除' : '已移入回收站')
   }
 
@@ -229,6 +256,7 @@ export function SafeKeepPage() {
     if (!vk) return
     await vault.restoreItem(store, vk, items, item.id)
     await refreshItems()
+    cloud.schedulePush()
     setToast('已恢复条目')
   }
 
@@ -267,6 +295,7 @@ export function SafeKeepPage() {
       setItems({})
       setScreen('locked')
       setShowBackup(false)
+      cloud.resetLocal() // 备份替换了本机保险库，同步记账（旧库的 revision/签名）一并归零
       setToast('备份已导入，请用对应主密码解锁')
     } catch (e) {
       if ((e as Error).message === 'CONFIRM_OVERWRITE') {
@@ -280,11 +309,36 @@ export function SafeKeepPage() {
   function wipe() {
     if (!window.confirm('彻底清空本机保险库？所有密文将不可恢复，请确认已经备份。')) return
     wipeAll(store)
+    cloud.resetLocal()
     setAccount(null)
     setVk(null)
     setItems({})
     setScreen('welcome')
     setToast('本机密文已清空')
+  }
+
+  /** 立即同步一次（面板按钮）：把结果直接回显给用户 */
+  async function syncNowManual() {
+    const r = await cloud.syncNow()
+    setToast(r.message)
+  }
+
+  /** 用云端保险库覆盖本机（首次在新设备恢复 / 冲突时选用云端） */
+  async function restoreFromCloud() {
+    if (!cloud.canSync) {
+      setToast('请先登录，再从云端恢复保险库')
+      return
+    }
+    if (!window.confirm('用云端保险库覆盖本机？本机现有密文将被替换（建议先导出备份）。')) return
+    const r = await cloud.pullRemote()
+    if (!r.ok) setToast(r.message)
+  }
+
+  /** 冲突时以本机为准：强制覆盖云端 */
+  async function keepLocal() {
+    if (!window.confirm('用本机保险库覆盖云端？云端那份将被替换。')) return
+    const r = await cloud.pushLocal()
+    setToast(r.message)
   }
 
   const health = useMemo(() => VC.health(Object.values(items)), [items])
@@ -328,6 +382,17 @@ export function SafeKeepPage() {
         </Box>
         <Box className="sk-topbar__spacer" />
         <Box component="span" className="sk-top-pill">{statusText}</Box>
+        {screen === 'vault' && (
+          <Button
+            size="small"
+            className="sk-top-link"
+            onClick={() => setCloudOpen(true)}
+            startIcon={<CloudSyncRoundedIcon sx={{ fontSize: 16 }} />}
+            sx={{ color: cloud.status === 'conflict' ? '#d97706' : undefined }}
+          >
+            {cloud.statusText}
+          </Button>
+        )}
         {vk && <Button size="small" className="sk-top-link" onClick={() => lock('已手动锁定')}>锁定</Button>}
       </Box>
 
@@ -336,7 +401,7 @@ export function SafeKeepPage() {
           <Box className="sk-auth-card">
             <Box className="sk-auth-icon"><LockRoundedIcon sx={{ fontSize: 26 }} /></Box>
             <Typography component="h1">创建本地保险库</Typography>
-            <Typography className="sk-auth-desc">免注册、免登录。所有条目在这台设备上加密后写入浏览器本地存储，不会上传到任何服务器。</Typography>
+            <Typography className="sk-auth-desc">所有条目都先在这台设备上加密，再写入浏览器本地存储。登录后可开启多端云同步，但服务端只保存密文——你的主密码与明文永远不会上传。</Typography>
             <label className="sk-field-label">主密码（解锁的唯一钥匙）</label>
             <TextField fullWidth size="small" type="password" autoComplete="new-password" placeholder="至少 10 位，建议用一句长口令" value={password} onChange={(e) => setPassword(e.target.value)} />
             <Box className="sk-strength"><i style={{ width: `${Math.min(100, password.length * 5)}%` }} /></Box>
@@ -349,7 +414,12 @@ export function SafeKeepPage() {
               <Button variant="contained" disabled={busy} onClick={() => void create()} sx={{ flex: 1 }}>{busy ? '正在加密…' : '创建保险库'}</Button>
               <Button variant="outlined" sx={{ flex: 1 }} onClick={() => setShowBackup(true)}>从备份恢复</Button>
             </Box>
-            <Typography className="sk-hint sk-hint--foot">本版本数据默认只保存在当前浏览器。清理浏览器数据、换设备或换浏览器都会丢失，请定期导出加密备份。</Typography>
+            {cloud.canSync && (
+              <Button size="small" className="sk-sub-link" startIcon={<CloudDownloadRoundedIcon />} onClick={() => void restoreFromCloud()}>
+                已在其它设备建过保险库？从云端恢复
+              </Button>
+            )}
+            <Typography className="sk-hint sk-hint--foot">未登录时数据只保存在当前浏览器；登录后会自动在多端之间同步密文。换设备或清理浏览器数据前，请先导出加密备份。</Typography>
           </Box>
         )}
 
@@ -395,6 +465,12 @@ export function SafeKeepPage() {
             </Button>
             <Divider sx={{ my: 2 }} />
             <Button size="small" startIcon={<UploadRoundedIcon />} onClick={() => setShowBackup(true)} fullWidth>从加密备份文件恢复</Button>
+            {cloud.canSync && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Button size="small" startIcon={<CloudDownloadRoundedIcon />} onClick={() => void restoreFromCloud()} fullWidth>从云端恢复保险库（换设备时用）</Button>
+              </>
+            )}
             <Divider sx={{ my: 2 }} />
             <Button size="small" color="error" onClick={wipe} fullWidth>忘记全部密码？清空本机数据，重新创建</Button>
             <Typography className="sk-hint">连续输错会增加等待时间。本地模式没有服务端限流，真正抵御离线爆破靠的是主密码强度与 PBKDF2 600k 迭代。</Typography>
@@ -442,7 +518,7 @@ export function SafeKeepPage() {
                 <SideTool icon={<SecurityRoundedIcon />} label="安全体检" onClick={() => setHealthOpen(true)} />
                 <SideTool icon={<FolderSpecialRoundedIcon />} label="备份与恢复" onClick={() => setShowBackup(true)} />
                 <SideTool icon={<SettingsRoundedIcon />} label="设置" onClick={() => setShowSettings(true)} />
-                <SideTool icon={<CloudOffRoundedIcon />} label="账号与云端同步" onClick={() => setCloudOpen(true)} />
+                <SideTool icon={<CloudSyncRoundedIcon />} label="账号与云端同步" onClick={() => setCloudOpen(true)} />
                 <SideTool icon={<StorageRoundedIcon />} label="本地存储自检" onClick={() => setStorageOpen(true)} />
               </Box>
 
@@ -630,11 +706,43 @@ export function SafeKeepPage() {
         <DialogTitle>账号与云端同步</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={1.5}>
-            <Typography variant="body2">React 版本前仍以本地保险库为准，云端同步尚未接入。你的主密码和明文本就不上传，本地数据不受影响。</Typography>
-            <Typography variant="caption" color="text.secondary">可以先用「备份与恢复」导出加密文件，在另一台设备导入。</Typography>
+            {!cloud.canSync ? (
+              <>
+                <Alert severity="info">未登录：保险库只保存在这台设备，浏览器数据被清理就会丢失。登录后可自动在多台设备之间同步密文。</Alert>
+                <Button variant="contained" startIcon={<KeyRoundedIcon />} onClick={() => void cloud.login()}>登录并开启云端同步</Button>
+              </>
+            ) : (
+              <>
+                <Alert severity={cloud.status === 'error' ? 'error' : cloud.status === 'conflict' ? 'warning' : 'success'}>
+                  {cloud.status === 'conflict'
+                    ? '云端保险库与本机不是同一个（可能是在另一台设备创建的），请选择保留哪一份。'
+                    : cloud.status === 'error'
+                      ? (cloud.lastError || '同步失败，请重试')
+                      : `已登录（${(cloud.sub ?? '').slice(0, 8)}…）· ${cloud.statusText}`}
+                </Alert>
+                <Stack spacing={0.5}>
+                  <Typography variant="body2">上次同步：{cloud.lastSyncedAt ? new Date(cloud.lastSyncedAt).toLocaleString('zh-CN') : '尚未同步'}</Typography>
+                  <Typography variant="body2">云端版本号：{cloud.cloudRev || '—'}{cloud.remote?.exists ? ` · 云端条目 ${cloud.remote.itemCount} 条` : ''}</Typography>
+                  <Typography variant="body2">本机条目：{counts.all} 条（回收站 {counts.trash} 条）</Typography>
+                </Stack>
+                <Button variant="contained" startIcon={<RefreshRoundedIcon />} disabled={cloud.busy} onClick={() => void syncNowManual()}>
+                  {cloud.busy ? '正在同步…' : '立即同步'}
+                </Button>
+                {cloud.status === 'conflict' && (
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <Button variant="outlined" startIcon={<CloudDownloadRoundedIcon />} onClick={() => void restoreFromCloud()} sx={{ flex: 1 }}>以云端为准</Button>
+                    <Button variant="outlined" color="warning" onClick={() => void keepLocal()} sx={{ flex: 1 }}>以本机为准</Button>
+                  </Stack>
+                )}
+                <Button size="small" onClick={() => void cloud.logout()}>退出登录（保留本机数据）</Button>
+              </>
+            )}
+            <Alert severity="success" variant="outlined">
+              同步的只有密文：条目用你的主密码派生的密钥加密后才上传，服务端无法解密，也拿不到主密码与明文。跨设备恢复时用同一把主密码解锁即可。
+            </Alert>
           </Stack>
         </DialogContent>
-        <DialogActions><Button onClick={() => setCloudOpen(false)}>知道了</Button></DialogActions>
+        <DialogActions><Button onClick={() => setCloudOpen(false)}>关闭</Button></DialogActions>
       </Dialog>
 
       <Snackbar open={!!toast} autoHideDuration={3000} onClose={() => setToast('')} message={toast} />
@@ -673,7 +781,17 @@ function ItemEditorDialog({ item, onClose, onSave, onGenerate }: {
   const setField = (key: string, value: string) => setDraft({ ...draft, fields: { ...draft.fields, [key]: value } })
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    // 点遮罩、按 ESC 都不关闭：填到一半的表单不能被误触丢掉，
+    // 只有明确的「取消」或「保存」才会退出。
+    <Dialog
+      open
+      onClose={(_event, reason) => {
+        if (reason === 'backdropClick' || reason === 'escapeKeyDown') return
+        onClose()
+      }}
+      fullWidth
+      maxWidth="sm"
+    >
       <DialogTitle>{draft.title ? '编辑条目' : '新增条目'}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -703,6 +821,9 @@ function ItemEditorDialog({ item, onClose, onSave, onGenerate }: {
         </Stack>
       </DialogContent>
       <DialogActions>
+        <Typography variant="caption" color="text.secondary" sx={{ mr: 'auto', pl: 2 }}>
+          点遮罩或按 ESC 不会关闭表单，避免误触丢失已填写内容
+        </Typography>
         <Button onClick={onClose}>取消</Button>
         <Button variant="contained" disabled={!draft.title.trim()} onClick={() => onSave({ ...draft, title: draft.title.trim(), updatedAt: Date.now() })}>保存</Button>
       </DialogActions>
