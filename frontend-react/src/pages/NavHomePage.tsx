@@ -13,6 +13,7 @@ import { Favicon } from '@/navigation/NavTile'
 import { useNavigation } from '@/navigation/useNavigation'
 import { displayUser, initAuth, isConfigured, signIn, signOut } from '@/core/services/auth/logto'
 import { scopedKey } from '@/navigation/storage'
+import { withSourceTag } from '@/core/services/portal/sourceTag'
 import { navCloud } from '@/navigation/cloudSync'
 import { mergeNavStates } from '@/navigation/syncMerge'
 import { fetchBingWallpaper } from '@/navigation/bing'
@@ -321,8 +322,10 @@ export function NavHomePage() {
 
   const openUrl = (url: string) => {
     if (!url) return
-    if (nav.settings.openLinkNewTab === false) window.location.href = url
-    else window.open(url, '_blank', 'noopener,noreferrer')
+    // 所有站内图标跳转统一带来源标记（utm_source=当前域名），对齐旧版导航行为
+    const target = withSourceTag(url)
+    if (nav.settings.openLinkNewTab === false) window.location.href = target
+    else window.open(target, '_blank', 'noopener,noreferrer')
   }
   /** 最小化弹窗：关闭当前浮层，并在 Dock 右侧留下一个可还原的品牌图标。 */
   const minimizeSettings = (tab: string) => {
@@ -345,7 +348,8 @@ export function NavHomePage() {
   }
   const onSearch = (q: string) => {
     const engine = { baidu: 'https://www.baidu.com/s?wd=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', sogou: 'https://www.sogou.com/web?query=' }[nav.settings.searchEngine || 'baidu']
-    window.open(engine + encodeURIComponent(q), nav.settings.openLinkNewTab === false ? '_self' : '_blank', 'noopener,noreferrer')
+    const target = withSourceTag(engine + encodeURIComponent(q))
+    window.open(target, nav.settings.openLinkNewTab === false ? '_self' : '_blank', 'noopener,noreferrer')
   }
   const onAccount = async () => {
     if (account) { navigate('/apps-home/'); return }

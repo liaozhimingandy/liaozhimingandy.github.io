@@ -8,6 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc -b --noEmit",
     "check:cloud": "node scripts/check-safekeep-cloud.mjs",
+    "check:utm": "node scripts/check-source-tag.mjs",
     "build": "tsc -b --noEmit && vite build && node scripts/spa-fallbacks.mjs",
     "preview": "vite preview"
   },

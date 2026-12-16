@@ -8,6 +8,7 @@ import {
   UploadRounded,
 } from '@mui/icons-material'
 import { fetchLinkStore, STORE_CATEGORIES, type StoreCategoryId, type StoreLink } from './linkStore'
+import { withSourceTag } from '@/core/services/portal/sourceTag'
 import { LitWidgetHost } from './LitWidgetHost'
 import { DESK_CELL_MAX, DESK_GAP, DESK_ROW_HEIGHT } from './layout'
 import type { LinkCardData } from './types'
@@ -273,7 +274,7 @@ export function NavMarket({ open, onClose, onMinimize, addLink, addWidget, addDo
                         <span className="store-card__ops">
                           {isAdded(link.url) && <span className="store-card__added"><CheckCircleRounded sx={{ fontSize: 13 }} /> 已添加</span>}
                           <button className="store-card__open" type="button" title={`打开 ${link.name}`}
-                            onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}><LinkRounded sx={{ fontSize: 13 }} /></button>
+                            onClick={() => window.open(withSourceTag(link.url), '_blank', 'noopener,noreferrer')}><LinkRounded sx={{ fontSize: 13 }} /></button>
                           <button className="store-card__add" type="button" title="加入 Dock"
                             onClick={() => addDock(link.url, link.name)}><AddRounded sx={{ fontSize: 13 }} /></button>
                           <button className="store-card__add" type="button" disabled={isAdded(link.url)} onClick={() => addOnline(link)}>
