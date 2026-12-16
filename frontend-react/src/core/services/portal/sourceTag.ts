@@ -1,16 +1,33 @@
 /**
- * 出站跳转来源标记：默认取当前访问域名，而不是写死某个部署域名。
+ * 出站跳转来源标记：默认取当前访问域名的一级域名（可注册根域），而不是写死某个部署域名。
  *
- * 例：部署在 openaim.cn 时跳转外链带 ?utm_source=openaim.cn，
- *     部署在 www.alsoapp.com 时带 ?utm_source=www.alsoapp.com。
+ * 例：部署在 go.openaim.cn 时跳转外链带 ?utm_source=openaim.cn，
+ *     部署在 www.alsoapp.com 时带 ?utm_source=alsoapp.com。
  * 保留 alsoapp.com 作为无 window 环境（Node 单测 / SSR）的兜底。
  */
 export const DEFAULT_UTM_SOURCE = 'alsoapp.com'
 
-/** 当前部署域名；浏览器里取 hostname，Node/SSR 回退默认域名。 */
+/** 常见二级公共后缀：这些要保留三段（如 www.baidu.com.cn -> baidu.com.cn）。 */
+const SECOND_LEVEL_SUFFIXES = new Set([
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'com.hk', 'com.tw', 'com.sg', 'co.jp', 'co.uk',
+])
+
+/** 取一级域名（eTLD+1）：go.openaim.cn -> openaim.cn，www.alsoapp.com -> alsoapp.com。 */
+export function registrableDomain(host: string): string {
+  const h = host.toLowerCase().trim().replace(/\.$/, '')
+  // 单段（localhost）或 IP 地址原样返回
+  if (!h.includes('.') || /^\d+(\.\d+){3}$/.test(h)) return h
+  const parts = h.split('.')
+  const last2 = parts.slice(-2).join('.')
+  if (parts.length >= 3 && SECOND_LEVEL_SUFFIXES.has(last2)) return parts.slice(-3).join('.')
+  return last2
+}
+
+/** 当前部署域名的一级域名；浏览器里取 hostname，Node/SSR 回退默认域名。 */
 export function currentUtmSource(): string {
   if (typeof window !== 'undefined' && window.location?.hostname) {
-    return window.location.hostname
+    return registrableDomain(window.location.hostname)
   }
   return DEFAULT_UTM_SOURCE
 }
@@ -25,7 +42,6 @@ export function withSourceTag(url: string): string {
       if (key.toLowerCase() === 'utm_source') return url
     }
     target.searchParams.set('utm_source', currentUtmSource())
-    if (!target.searchParams.has('utm_medium')) target.searchParams.set('utm_medium', 'portal')
     return target.toString()
   } catch {
     return url

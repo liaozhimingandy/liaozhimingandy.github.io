@@ -50,10 +50,29 @@ check('当前域名为 openaim.cn 时utm_source 取 openaim.cn', () => {
   assert.equal(out.searchParams.get('utm_source'), 'openaim.cn')
 })
 
-check('带端口的域名取 hostname 不含端口', () => {
+check('go.openaim.cn 收敛到一级域名 openaim.cn', () => {
+  setHost('go.openaim.cn')
+  assert.equal(tag.currentUtmSource(), 'openaim.cn')
+  const out = new URL(tag.withSourceTag('https://target.com'))
+  assert.equal(out.searchParams.get('utm_source'), 'openaim.cn')
+})
+
+check('www.alsoapp.com 收敛到 alsoapp.com（去 www）', () => {
   setHost('www.alsoapp.com')
   const out = new URL(tag.withSourceTag('https://target.com'))
-  assert.equal(out.searchParams.get('utm_source'), 'www.alsoapp.com')
+  assert.equal(out.searchParams.get('utm_source'), 'alsoapp.com')
+})
+
+check('二级公共后缀保留三段：www.baidu.com.cn -> baidu.com.cn', () => {
+  setHost('www.baidu.com.cn')
+  assert.equal(tag.currentUtmSource(), 'baidu.com.cn')
+})
+
+check('IP 与 localhost 原样返回', () => {
+  setHost('8.134.58.183')
+  assert.equal(tag.currentUtmSource(), '8.134.58.183')
+  setHost('localhost')
+  assert.equal(tag.currentUtmSource(), 'localhost')
 })
 
 check('已有 utm_source 则不覆盖原链接', () => {
@@ -68,13 +87,13 @@ check('已有大写 UTM_SOURCE 同样不重复添加（大小写不敏感）', (
   assert.equal(tag.withSourceTag(original), original)
 })
 
-check('保留原有查询参数并补 utm_medium=portal', () => {
+check('保留原有查询参数且不添加 utm_medium', () => {
   setHost('openaim.cn')
   const out = new URL(tag.withSourceTag('https://target.com/a?x=1&y=2'))
   assert.equal(out.searchParams.get('x'), '1')
   assert.equal(out.searchParams.get('y'), '2')
   assert.equal(out.searchParams.get('utm_source'), 'openaim.cn')
-  assert.equal(out.searchParams.get('utm_medium'), 'portal')
+  assert.equal(out.searchParams.has('utm_medium'), false)
 })
 
 check('非 http(s) 链接原样返回（mailto/相对路径/javascript）', () => {
