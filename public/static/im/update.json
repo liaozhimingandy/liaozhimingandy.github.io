@@ -1,0 +1,67 @@
+
+{
+  "schema_version": 1,
+  "channel": "stable",
+  "platforms": {
+    "android": {
+      "enabled": true,
+      "version": "26.12.1-beta",
+      "build": 2601201,
+      "min_build": 2601200,
+      "force_update": false,
+      "published_at": "2026-12-20T10:00:00Z",
+      "url": "https://download.alsoapp.com/aim/android/26.12.1/aim.apk",
+      "size": 125829120,
+      "sha256": "",
+      "release_notes": "优化消息体验，修复已知问题"
+    },
+    "ios": {
+      "enabled": false,
+      "version": "",
+      "build": 0,
+      "min_build": 0,
+      "force_update": false,
+      "published_at": null,
+      "url": "",
+      "size": 0,
+      "sha256": "",
+      "release_notes": ""
+    },
+    "windows": {
+      "enabled": false,
+      "version": "",
+      "build": 0,
+      "min_build": 0,
+      "force_update": false,
+      "published_at": null,
+      "url": "",
+      "size": 0,
+      "sha256": "",
+      "release_notes": ""
+    },
+    "macos": {
+      "enabled": false,
+      "version": "",
+      "build": 0,
+      "min_build": 0,
+      "force_update": false,
+      "published_at": null,
+      "url": "",
+      "size": 0,
+      "sha256": "",
+      "release_notes": ""
+    },
+    "linux": {
+      "enabled": false,
+      "version": "",
+      "build": 0,
+      "min_build": 0,
+      "force_update": false,
+      "published_at": null,
+      "url": "",
+      "size": 0,
+      "sha256": "",
+      "release_notes": ""
+    }
+  }
+}
